@@ -2247,6 +2247,50 @@ How high above the sea snow patches begin in taigas and windswept biomes, blocks
 
 Type `u32`, default `24`, range `0..=200`.
 
+### `surface.materials`
+
+Wonder surfaces: vivid strata, glacier tongues, basalt coasts, the wonders' rock.
+
+Table (`MaterialsConfig`).
+
+### `surface.materials.vivid_strata`
+
+About the share of rugged land (mountains, canyons, mesas) whose cliffs show vivid
+strata: bands of terracotta, granite, calcite, tuff and dripstone instead of the plain
+layers of their climate. 0 none.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `surface.materials.glaciers`
+
+About the share of the stream valleys of cold mountains that hold a glacier tongue:
+packed ice over the stream with a core of blue ice and crevasses, down to where it
+melts. 0 none.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `surface.materials.glacier_end_blocks`
+
+The lowest a glacier tongue reaches in snowy land, in blocks above the sea: many end
+up to 40 blocks higher, and in milder cold land 40 blocks higher still.
+
+Type `i32`, default `25`, range `0..=320`.
+
+### `surface.materials.basalt_coasts`
+
+About the share of the coasts of cold and temperate land where hexagonal basalt
+columns step into the sea (a fantasy element: times the fantasy intensity, none
+without fantasy). 0 none.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `surface.materials.wonders`
+
+Whether wonders wear their rock: volcanoes tuff slopes, basalt flows and a blackstone
+crater, hot springs calcite sinter, the sea stacks of cool coasts basalt columns.
+
+Type `bool`, default `true`.
+
 ## `[spawn]`
 
 The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat

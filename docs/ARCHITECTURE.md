@@ -225,8 +225,8 @@ Oceans are what lies between continents, so they are large by construction.
 ## 9. Memory and speed
 
 Test server: 6 cores, 4 GiB RAM for everything. SoulGen's budget (default configuration,
-release build, measured by the benchmarks of ROADMAP T2; the numbers are targets to verify, not
-results):
+release build, measured by the benchmarks of ROADMAP T2, end to end by `scripts/bench-pregen.sh`;
+the numbers are targets to verify, not results):
 
 | Item | Budget |
 |---|---|

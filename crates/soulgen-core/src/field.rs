@@ -12,6 +12,8 @@
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
+use crate::role::{Bounds, WaterBodies};
+
 /// One 2D field of the world model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
@@ -21,8 +23,8 @@ pub enum Field {
     /// river's or lake's level along them. The column is under water where it is above
     /// [`Field::Height`].
     WaterLevel,
-    /// How much the column lies in a river: 1 in the channel, falling to 0 at the edge of its
-    /// valley, 0 elsewhere.
+    /// How much the column lies in a river: 1 in the channel, falling to 0 across its banks
+    /// and floodplain, 0 elsewhere.
     River,
     /// Vanilla's `temperature` biome input, `-1..=1`.
     Temperature,
@@ -188,6 +190,11 @@ pub trait WorldModel: Send + Sync + fmt::Debug {
     /// length; extra entries on either side are left alone). Computing a batch at once lets the
     /// model share work between neighbouring columns.
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]);
+
+    /// Adds the rivers and lakes reaching into `area` to `out` (none without hydrology).
+    fn water_bodies(&self, area: Bounds, out: &mut WaterBodies) {
+        let _ = (area, out);
+    }
 
     /// Every field of the column at `(x, z)`.
     fn column(&self, x: i32, z: i32) -> ColumnSample {

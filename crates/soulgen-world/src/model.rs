@@ -7,11 +7,14 @@
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::role::{Climate, ColumnContext, Continents, Hydrology};
+use soulgen_core::role::{
+    Bounds, Climate, ColumnContext, Continents, Hydrology, Land, WaterBodies,
+};
 use soulgen_core::seed::WorldSeed;
 
+use crate::hydrology::{Drainage, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
-use crate::{climate, continents, hydrology};
+use crate::{climate, continents};
 
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
 pub const SEA_LEVEL: i32 = 63;
@@ -48,6 +51,9 @@ impl Model {
         let landforms = config
             .section::<LandformsConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let rivers = config
+            .section::<RiversConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
             sea_level,
@@ -58,31 +64,23 @@ impl Model {
             )),
             climate: Box::new(climate::ZonedClimate::new(&climate, seed)),
             landforms: Landforms::new(&landforms, seed),
-            hydrology: Box::new(hydrology::SeaOnly::new(sea_level)),
+            hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
         })
     }
 
     fn column_at(&self, x: i32, z: i32, fields: FieldSet) -> ColumnSample {
-        let (x, z) = (f64::from(x), f64::from(z));
-        let continent = self.continents.sample(x, z);
-        let climate = self.climate.sample(x, z, &continent);
+        let at = self.context(f64::from(x), f64::from(z));
         let mut out = ColumnSample {
-            climate,
+            climate: at.climate,
             ..ColumnSample::default()
         };
         if !fields.contains_any(SHAPED) {
             return out;
         }
-        let at = ColumnContext {
-            x,
-            z,
-            continent,
-            climate,
-        };
         let (ground, landform) = self.landforms.ground(&at);
         out.landform = landform;
-        let water = self.hydrology.sample(&at, ground);
-        out.height = ground - water.carve.max(0.0);
+        let water = self.hydrology.sample(&at, ground, self);
+        out.height = ground - water.carve;
         out.water_level = water.level;
         out.river = water.river;
         out.climate.ridges = climate::along_river(out.climate.ridges, water.river);
@@ -90,7 +88,35 @@ impl Model {
     }
 }
 
+impl Model {
+    /// What continents and climate say about the column at `(x, z)`.
+    fn context(&self, x: f64, z: f64) -> ColumnContext {
+        let continent = self.continents.sample(x, z);
+        ColumnContext {
+            x,
+            z,
+            continent,
+            climate: self.climate.sample(x, z, &continent),
+        }
+    }
+}
+
+impl Land for Model {
+    fn column(&self, x: f64, z: f64) -> (ColumnContext, f32) {
+        let at = self.context(x, z);
+        (at, self.landforms.ground(&at).0)
+    }
+
+    fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds> {
+        self.continents.land_bounds(cell)
+    }
+}
+
 impl WorldModel for Model {
+    fn water_bodies(&self, area: Bounds, out: &mut WaterBodies) {
+        self.hydrology.water_bodies(area, self, out);
+    }
+
     fn sea_level(&self) -> i32 {
         self.sea_level
     }

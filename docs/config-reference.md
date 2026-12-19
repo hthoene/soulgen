@@ -404,3 +404,119 @@ Type `f64`, default `230.0`, range `64.0..=300.0`.
 Distance between neighbouring summits, in blocks.
 
 Type `f64`, default `1100.0`, range `256.0..=4096.0`.
+
+## `[rivers]`
+
+Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys
+cut into the land, and which depressions hold lakes. Every river flows downhill into the
+sea or a lake.
+
+### `rivers.enabled`
+
+Whether rivers and lakes are generated; without them water stands at sea level only.
+
+Type `bool`, default `true`.
+
+### `rivers.lattice_spacing_blocks`
+
+Spacing of the drainage lattice, in blocks: smaller lets river courses follow the land
+more closely and costs memory and time per continent (with its square).
+
+Type `u32`, default `64`, range `32..=256`.
+
+### `rivers.source_area_km2`
+
+Catchment at which streams begin, in km² (1 km² = 1 000 000 square blocks) at average
+rainfall: smaller gives more and longer streams. Wet climates need less, dry ones more.
+
+Type `f64`, default `0.15`, range `0.02..=50.0`.
+
+### `rivers.big_river_area_km2`
+
+Catchment at which a river reaches its full width and depth, in km².
+
+Type `f64`, default `6.0`, range `0.1..=1000.0`.
+
+### `rivers.min_width_blocks`
+
+Width of a stream where it begins, in blocks.
+
+Type `f64`, default `2.0`, range `1.0..=16.0`.
+
+### `rivers.max_width_blocks`
+
+Width of a big river, in blocks.
+
+Type `f64`, default `40.0`, range `2.0..=60.0`.
+
+### `rivers.min_depth_blocks`
+
+Depth of a stream where it begins, in blocks.
+
+Type `f64`, default `2.0`, range `1.0..=8.0`.
+
+### `rivers.max_depth_blocks`
+
+Depth of a big river's middle, in blocks.
+
+Type `f64`, default `12.0`, range `1.0..=24.0`.
+
+### `rivers.erosion`
+
+How strongly rivers cut into the land: 0 lets them run on the surface, 2 carves deep
+valleys far inland.
+
+Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+### `rivers.max_incision_blocks`
+
+The deepest a river valley cuts into the land, in blocks.
+
+Type `f64`, default `40.0`, range `0.0..=120.0`.
+
+### `rivers.valley_slope`
+
+Steepness of valley walls: blocks they rise per block away from the river. Big rivers
+get a flat floodplain as wide as the river on each side first.
+
+Type `f64`, default `0.8`, range `0.1..=4.0`.
+
+### `rivers.valley_width_blocks`
+
+The farthest a valley reaches from its river, in blocks; beyond it the land is
+untouched, so deep valleys in high land get steeper walls near this distance.
+
+Type `f64`, default `160.0`, range `16.0..=384.0`.
+
+### `rivers.waterfall_drop_blocks`
+
+Drop of the water along one reach of the river lattice above which it falls as a
+waterfall, in blocks.
+
+Type `f64`, default `6.0`, range `1.0..=64.0`.
+
+### `rivers.min_lake_depth_blocks`
+
+Shallowest lake, in blocks: shallower depressions are cut open and drain.
+
+Type `f64`, default `5.0`, range `0.0..=16.0`.
+
+### `rivers.min_lake_area_km2`
+
+Smallest lake, in km²: smaller depressions are cut open and drain.
+
+Type `f64`, default `0.2`, range `0.0..=100.0`.
+
+### `rivers.max_breach_blocks`
+
+The deepest cut that opens a depression, in blocks: deeper ones stay lakes however
+small they are.
+
+Type `f64`, default `24.0`, range `0.0..=120.0`.
+
+### `rivers.cached_plans`
+
+Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for a
+default continent).
+
+Type `u32`, default `8`, range `1..=64`.

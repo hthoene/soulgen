@@ -150,10 +150,10 @@ The drainage of a continent is then computed from its cell alone, once, on a coa
 
 ```mermaid
 flowchart TB
-    A[Continent cell: coarse lattice<br/>64-block spacing, height from continents + landforms] --> B[Priority flood from the coast:<br/>fills depressions into lakes, one downhill receiver per node]
+    A[Continent cell: coarse lattice<br/>64-block spacing, height from continents + landforms] --> B[Priority flood from the coast:<br/>one downhill receiver per node; large, deep depressions<br/>stay lakes, the others are cut open]
     B --> C[Flow accumulation with rainfall from climate]
     C --> D[Light stream-power erosion on the lattice:<br/>dendritic valleys]
-    D --> E[River graph: nodes over a discharge threshold,<br/>Strahler order gives width and depth]
+    D --> E[River graph: nodes over a catchment threshold,<br/>width and depth from the flow, Strahler order]
     E --> F[Water level per node: never rising downstream,<br/>sea level at the mouth; drops over a limit become waterfalls]
     F --> G[Per 256-block tile: curves through the nodes with meanders,<br/>a pure function of each edge: seamless between tiles]
     G --> H[Density: valley profile around the curve]
@@ -161,18 +161,23 @@ flowchart TB
     G --> J[Surface hook: gravel, sand, clay, mud beds and banks]
 ```
 
-- **Depth and width**: from the river's order: small streams 2–4 blocks wide and 2–3 deep,
-  big rivers 20–40 wide and 8–12 deep in a wider valley. Configurable per order.
+- **Depth and width**: from the river's flow (its catchment, weighted by rainfall), growing
+  with its square root: small streams 2–4 blocks wide and 2–3 deep, big rivers 20–40 wide and
+  8–12 deep in a wider valley with a floodplain. Configurable in `[rivers]`.
 - **Water levels**: Minecraft water is flat. A river is a chain of flat reaches; gentle slopes
   become one-block steps (small rapids), drops above the waterfall threshold become waterfalls
   with a plunge pool. Below sea level the built-in aquifer fills the channel with the sea.
-- **Lakes**: depressions the flood fills; their level is the outlet's height, their shoreline
-  follows the terrain.
+- **Lakes**: depressions the flood fills that are large and deep enough (smaller ones are cut
+  open and drain as rivers); their level is the outlet's height, lowered to the land sampled
+  along their shore, and their shoreline follows the terrain. River levels are likewise kept
+  below the land sampled along each reach, so water stands above the ground nowhere.
 - **Mouths**: the river widens into an estuary at the coast; deltas are a later option.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
   chooses `river` / `frozen_river` there.
-- **Cost**: a continent plan is about 16k lattice nodes (8192-block cell): well under 1 MiB and
-  about 100 ms, computed once by the first thread that needs it.
+- **Cost**: a default continent plan has about 30k lattice nodes (12 bytes each, about
+  360 KiB) and takes 30–50 ms, computed once by the first thread that needs it.
+- **Queries**: `WorldModel::water_bodies` lists the river reaches and lakes of an area, for
+  tools and for siting structures and paths beside the water.
 
 ## 6. Oceans
 

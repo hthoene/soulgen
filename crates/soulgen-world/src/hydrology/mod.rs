@@ -4,11 +4,12 @@
 //!
 //! A continent's drainage plan ([`plan`]) is computed once from its cell alone, the first time
 //! a column of the cell needs it, and kept in a bounded cache. Per column, [`Drainage`] carves
-//! the channel and valley of every river reach nearby into the ground (straight reaches between
-//! the lattice's jittered nodes) and gives the water level of rivers and lakes.
+//! the channel and valley of every river reach nearby into the ground (between the lattice's
+//! jittered nodes) and gives the water level of rivers and lakes.
 //!
-//! Not here yet (ROADMAP W5): meanders and curves, flat reaches with rapids, waterfalls and
-//! plunge pools in the terrain, estuaries; river biomes (W2).
+//! Each reach runs along a curved, meandering course ([`soulgen_core::course`]) that widens
+//! into an estuary at the sea; where its water drops far, it falls at once as a waterfall into
+//! a plunge pool, and the valley walls step down with it.
 
 mod plan;
 
@@ -16,7 +17,7 @@ use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::cache::Cache;
-use soulgen_core::role::{Bounds, ColumnContext, Hydrology, Land, WaterBodies, WaterSample};
+use soulgen_core::role::{Bounds, ColumnContext, Hydrology, Land, Reach, WaterBodies, WaterSample};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::{Fractal, FractalParams};
 
@@ -71,6 +72,15 @@ soulgen_config::options! {
         /// Drop of the water along one reach of the river lattice above which it falls as a
         /// waterfall, in blocks.
         pub waterfall_drop_blocks: f64 = 6.0, 1.0..=64.0;
+        /// How deep the plunge pool below a waterfall gets at most, blocks below the river's
+        /// bed: 40 % of the fall's height, at least 2.
+        pub plunge_pool_depth_blocks: f64 = 8.0, 0.0..=24.0;
+        /// How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
+        /// sideways by up to twice their width (a quarter of a lattice spacing at most).
+        pub meander: f64 = 0.8, 0.0..=1.0;
+        /// How much wider a river gets where it meets the sea, as a share of its width: its
+        /// estuary.
+        pub estuary_widening: f64 = 1.5, 0.0..=4.0;
         /// Shallowest lake, in blocks: shallower depressions are cut open and drain.
         pub min_lake_depth_blocks: f64 = 5.0, 0.0..=16.0;
         /// Smallest lake, in km²: smaller depressions are cut open and drain.
@@ -147,6 +157,9 @@ impl Drainage {
                 min_lake_depth: f(config.min_lake_depth_blocks),
                 min_lake_area_km2: f(config.min_lake_area_km2),
                 max_breach: f(config.max_breach_blocks),
+                meander: f(config.meander),
+                estuary: f(config.estuary_widening),
+                pool: f(config.plunge_pool_depth_blocks),
             },
             shape: Shape {
                 valley_slope: config.valley_slope,
@@ -193,7 +206,8 @@ impl Hydrology for Drainage {
         if !self.enabled {
             return;
         }
-        let mut cells: Vec<[i32; 2]> = Vec::new();
+        // Few cells meet in an area: they are kept on the stack, more in `others`.
+        let (mut near, mut count, mut others) = ([[0; 2]; 4], 0, Vec::new());
         let steps = |a: f64, b: f64| ((b - a) / CELL_SCAN_BLOCKS).ceil().max(1.0);
         let (nx, nz) = (steps(area.x0, area.x1), steps(area.z0, area.z1));
         let mut j = 0.0;
@@ -202,15 +216,21 @@ impl Hydrology for Drainage {
             while i <= nx {
                 let x = area.x0 + (area.x1 - area.x0) * i / nx;
                 let z = area.z0 + (area.z1 - area.z0) * j / nz;
-                let cell = land.column(x, z).0.continent.cell;
-                if !cells.contains(&cell) {
-                    cells.push(cell);
+                let cell = land.cell(x, z);
+                if !near[..count].contains(&cell) && !others.contains(&cell) {
+                    match near.get_mut(count) {
+                        Some(slot) => {
+                            *slot = cell;
+                            count += 1;
+                        }
+                        None => others.push(cell),
+                    }
                 }
                 i += 1.0;
             }
             j += 1.0;
         }
-        for cell in cells {
+        for &cell in near[..count].iter().chain(&others) {
             if let Some(plan) = &*self.plan(cell, land) {
                 plan.water_bodies(area, out);
             }
@@ -221,7 +241,9 @@ impl Hydrology for Drainage {
 /// The water and carved ground of the column at `(x, z)` with `ground`, from `plan`.
 fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSample {
     let (i, j) = plan.locate(x, z);
-    let reach = to_nodes(shape.valley_width / plan.spacing + 2.0 * plan::JITTER) + 1;
+    // A course runs at most this far from its upstream node, swing included.
+    let longest = plan.extent();
+    let reach = to_nodes((shape.valley_width + longest) / plan.spacing) + 1;
     let (width, depth) = plan.size();
     let past = |v: i32, n: usize| v < -reach || usize::try_from(v - reach).is_ok_and(|v| v >= n);
     let mut out = WaterSample {
@@ -238,10 +260,9 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     }
     // The lowest valley floor and channel bed of the reaches nearby, and the highest bank.
     let (mut valley_floor, mut bed, mut bank) = (shaped, f64::INFINITY, f64::NEG_INFINITY);
-    // A reach is at most this long: nodes farther than this beyond its valley cannot reach.
-    let longest = plan.spacing * std::f64::consts::SQRT_2 * (1.0 + 2.0 * plan::JITTER);
     // Valley walls rise from the water, never below the sea: they meet the ground in reach.
     let rise = (shaped - f64::from(plan.sea_level()) - 1.0).max(0.0) / shape.valley_slope;
+    let widen = 1.0 + f64::from(plan.estuary());
     for nj in j - reach..=j + reach {
         let (first, row) = plan.row(nj, i - reach, i + reach);
         let i0 = i32::try_from(first % width.max(1)).unwrap_or(0);
@@ -250,20 +271,13 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
                 continue;
             }
             let from = plan.position_at(ni, nj);
-            let half = f64::from(node.width()) * 0.5;
+            let half = f64::from(node.width()) * 0.5 * widen;
             let near = valley(shape, half).min(3.0 * half + BANK_BLOCKS + rise) + longest;
             if (from[0] - x) * (from[0] - x) + (from[1] - z) * (from[1] - z) > near * near {
                 continue;
             }
-            let Some((ri, rj, below)) = plan.receiver_at(ni, nj, *node) else {
+            let Some(reach) = plan.reach_at(ni, nj, *node) else {
                 continue;
-            };
-            let to = plan.position_at(ri, rj);
-            let reach = Reach {
-                node: *node,
-                from,
-                to,
-                below,
             };
             let Some(cut) = reach_cut(&reach, shape, x, z, shaped) else {
                 continue;
@@ -352,37 +366,19 @@ struct Cut {
     weight: f32,
 }
 
-/// A river node's reach to its receiver.
-struct Reach {
-    node: plan::Node,
-    from: [f64; 2],
-    to: [f64; 2],
-    /// The receiver's water level.
-    below: f32,
-}
-
 /// The cut of `reach` at `(x, z)` with `ground`, `None` beyond its valley.
 fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Option<Cut> {
-    let (node, below) = (reach.node, reach.below);
-    let ([ax, az], [bx, bz]) = (reach.from, reach.to);
-    let (dx, dz) = (bx - ax, bz - az);
-    let length2 = dx * dx + dz * dz;
-    let t = if length2 > 0.0 {
-        (((x - ax) * dx + (z - az) * dz) / length2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let (px, pz) = (ax + dx * t - x, az + dz * t - z);
-    let distance = (px * px + pz * pz).sqrt();
-    let half = f64::from(node.width()) * 0.5;
+    let widest = valley(shape, reach.reach_blocks() * 0.5);
+    let course = reach.course();
+    let c = reach.channel(&course, x, z, widest)?;
+    let (half, distance) = (c.half_width, c.distance);
     let valley = valley(shape, half);
-    if distance >= valley {
+    if distance >= valley && c.bed.is_none() {
         return None;
     }
-    let level = f64::from(node.level + (below - node.level) * crate::to_f32(t));
-    let (height, weight) = if distance < half {
-        let s = distance / half;
-        (level - f64::from(node.depth()) * (1.0 - s * s), 1.0)
+    let level = f64::from(c.level);
+    let (height, weight) = if let Some(bed) = c.bed {
+        (bed, 1.0)
     } else {
         // A flat floodplain as wide as the river on each side, then valley walls; near the
         // valley's edge the land takes over again.
@@ -394,8 +390,8 @@ fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Optio
     };
     Some(Cut {
         height,
-        level: crate::to_f32(level),
-        channel: distance < half,
+        level: c.level,
+        channel: c.bed.is_some(),
         bank: distance < half + BANK_BLOCKS,
         weight,
     })

@@ -1,0 +1,259 @@
+//! The course of a river along a [`Reach`]: a Hermite curve between its nodes, swung sideways
+//! by a meander, with the width, water level, waterfall and plunge pool along it. A pure
+//! function of the reach, so every chunk and tile that sees a reach sees the same river.
+
+use crate::role::{Bounds, Reach};
+
+/// Straight pieces a course is measured with: about 6 blocks each on a default lattice, closer
+/// than a meander bends.
+pub const SEGMENTS: usize = 16;
+
+/// Peak of [`s_swing`]'s polynomial before scaling: its value at `t ≈ 0.28`.
+const S_PEAK: f64 = 0.017_88;
+
+/// A reach's course as points along it, for finding the nearest point of a column.
+#[derive(Debug, Clone, Copy)]
+pub struct Course {
+    points: [[f64; 2]; SEGMENTS + 1],
+    /// A rectangle holding the course's middle line.
+    pub bounds: Bounds,
+}
+
+/// A reach's channel at a column ([`Reach::channel`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Channel {
+    /// Where along the course the column lies, `0..=1`.
+    pub t: f64,
+    /// Distance from the course's middle line, blocks.
+    pub distance: f64,
+    /// Half the channel's width there, blocks.
+    pub half_width: f64,
+    /// The water level there.
+    pub level: f32,
+    /// The channel's floor (or the plunge pool's) if the column lies in the water, else `None`.
+    pub bed: Option<f64>,
+    /// Whether the column lies in a plunge pool below a waterfall.
+    pub pool: bool,
+}
+
+impl Reach {
+    /// The point of the course at `t` (`0` at `from`, `1` at `to`).
+    pub fn point(&self, t: f64) -> [f64; 2] {
+        let (t2, t3) = (t * t, t * t * t);
+        let (h00, h10) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t);
+        let (h01, h11) = (3.0 * t2 - 2.0 * t3, t3 - t2);
+        let [t0, t1] = self.tangent;
+        let (dx, dz) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
+        let length = (dx * dx + dz * dz).sqrt();
+        let swing = if length > 0.0 {
+            f64::from(self.meander) * self.swing(t) / length
+        } else {
+            0.0
+        };
+        [
+            h00 * self.from[0] + h10 * t0[0] + h01 * self.to[0] + h11 * t1[0] + dz * swing,
+            h00 * self.from[1] + h10 * t0[1] + h01 * self.to[1] + h11 * t1[1] - dx * swing,
+        ]
+    }
+
+    /// The water level at `t`: falling evenly, or all at once at a waterfall.
+    pub fn level_at(&self, t: f64) -> f32 {
+        let [a, b] = self.level;
+        match self.fall {
+            Some(fall) if t < f64::from(fall) => a,
+            Some(_) => b,
+            None => a + (b - a) * narrow(t),
+        }
+    }
+
+    /// The channel's width at `t`, blocks.
+    pub fn width_at(&self, t: f64) -> f64 {
+        let [a, b] = self.width.map(f64::from);
+        a + (b - a) * t * t
+    }
+
+    /// Whether the water falls as a waterfall along the reach.
+    pub fn waterfall(&self) -> bool {
+        self.fall.is_some()
+    }
+
+    /// The course as points, for [`Course::nearest`] and [`Reach::channel`].
+    pub fn course(&self) -> Course {
+        let mut points = [[0.0; 2]; SEGMENTS + 1];
+        let mut bounds = Bounds {
+            x0: f64::INFINITY,
+            z0: f64::INFINITY,
+            x1: f64::NEG_INFINITY,
+            z1: f64::NEG_INFINITY,
+        };
+        for (i, p) in (0_u32..).zip(points.iter_mut()) {
+            *p = self.point(f64::from(i) / segments());
+            bounds.x0 = bounds.x0.min(p[0]);
+            bounds.z0 = bounds.z0.min(p[1]);
+            bounds.x1 = bounds.x1.max(p[0]);
+            bounds.z1 = bounds.z1.max(p[1]);
+        }
+        Course { points, bounds }
+    }
+
+    /// The widest the channel or its plunge pool reaches from the course's middle line, blocks.
+    pub fn reach_blocks(&self) -> f64 {
+        let widest = f64::from(self.width[0].max(self.width[1]));
+        widest.max(self.pool_radius())
+    }
+
+    /// The channel at `(x, z)`, whose course is `course`; `None` farther than `margin` beyond the
+    /// channel's edge.
+    pub fn channel(&self, course: &Course, x: f64, z: f64, margin: f64) -> Option<Channel> {
+        let pad = self.reach_blocks() + margin;
+        let b = &course.bounds;
+        if x < b.x0 - pad || x > b.x1 + pad || z < b.z0 - pad || z > b.z1 + pad {
+            return None;
+        }
+        let (distance, t) = course.nearest(x, z);
+        let half_width = self.width_at(t) * 0.5;
+        let pool = self.pool_at(t, x, z);
+        if distance >= half_width + margin && pool.is_none() {
+            return None;
+        }
+        let level = self.level_at(t);
+        let bed = if distance < half_width {
+            let s = distance / half_width;
+            Some(f64::from(level) - f64::from(self.depth) * (1.0 - s * s))
+        } else {
+            None
+        };
+        let (level, bed) = match pool {
+            Some(floor) => (self.level[1], Some(bed.map_or(floor, |b| b.min(floor)))),
+            None => (level, bed),
+        };
+        Some(Channel {
+            t,
+            distance,
+            half_width,
+            level,
+            bed,
+            pool: pool.is_some(),
+        })
+    }
+
+    /// Radius of the plunge pool, blocks (0 without a waterfall).
+    fn pool_radius(&self) -> f64 {
+        if self.fall.is_none() {
+            return 0.0;
+        }
+        0.6 * f64::from(self.width[0]) + 3.0
+    }
+
+    /// The pool's floor at `(x, z)` at `t` along the course, if the column lies in it: a bowl
+    /// just below the fall, as deep as [`Reach::pool`] below the channel's floor in its middle.
+    fn pool_at(&self, t: f64, x: f64, z: f64) -> Option<f64> {
+        let fall = f64::from(self.fall?);
+        if t < fall {
+            return None;
+        }
+        let radius = self.pool_radius();
+        let length = ((self.to[0] - self.from[0]).powi(2) + (self.to[1] - self.from[1]).powi(2))
+            .sqrt()
+            .max(1.0);
+        let [cx, cz] = self.point((fall + 0.5 * radius / length).min(1.0));
+        let d2 = ((cx - x) * (cx - x) + (cz - z) * (cz - z)) / (radius * radius);
+        (d2 < 1.0).then(|| {
+            f64::from(self.level[1]) - f64::from(self.depth) - f64::from(self.pool) * (1.0 - d2)
+        })
+    }
+
+    /// The sideways swing at `t`, `-1..=1`: zero with zero slope at both ends.
+    fn swing(&self, t: f64) -> f64 {
+        let bump = t * t * (1.0 - t) * (1.0 - t);
+        if self.s_bend {
+            bump * (1.0 - 2.0 * t) / S_PEAK
+        } else {
+            16.0 * bump
+        }
+    }
+}
+
+impl Course {
+    /// The distance from `(x, z)` to the course's middle line, and where along it (`0..=1`)
+    /// the nearest point lies.
+    pub fn nearest(&self, x: f64, z: f64) -> (f64, f64) {
+        let (mut best, mut at) = (f64::INFINITY, 0.0);
+        for (i, pair) in (0_u32..).zip(self.points.windows(2)) {
+            let ([ax, az], [bx, bz]) = (pair[0], pair[1]);
+            let (dx, dz) = (bx - ax, bz - az);
+            let length2 = dx * dx + dz * dz;
+            let s = if length2 > 0.0 {
+                (((x - ax) * dx + (z - az) * dz) / length2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (px, pz) = (ax + dx * s - x, az + dz * s - z);
+            let d2 = px * px + pz * pz;
+            if d2 < best {
+                best = d2;
+                at = (f64::from(i) + s) / segments();
+            }
+        }
+        (best.sqrt(), at)
+    }
+}
+
+/// `t` narrowed so the water keeps its level near both nodes, where reaches meet and join.
+fn narrow(t: f64) -> f32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a share in 0..=1 needs no more precision"
+    )]
+    let t = ((t - 0.15) / 0.7).clamp(0.0, 1.0) as f32;
+    t
+}
+
+#[expect(clippy::cast_precision_loss, reason = "a small constant")]
+fn segments() -> f64 {
+    SEGMENTS as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reach() -> Reach {
+        Reach {
+            from: [0.0, 0.0],
+            to: [64.0, 0.0],
+            tangent: [[64.0, 0.0], [64.0, 0.0]],
+            meander: 10.0,
+            s_bend: false,
+            level: [80.0, 70.0],
+            width: [6.0, 6.0],
+            depth: 3.0,
+            order: 1,
+            fall: Some(0.5),
+            pool: 4.0,
+        }
+    }
+
+    /// The course runs through both nodes, swings sideways in between, and columns on it lie
+    /// in the channel at its level; below the fall, the pool is deeper.
+    #[test]
+    fn courses_meet_their_nodes_and_carry_the_channel() {
+        let r = reach();
+        assert_eq!(r.point(0.0), r.from);
+        assert_eq!(r.point(1.0), r.to);
+        let middle = r.point(0.5);
+        assert!((middle[1] + 10.0).abs() < 1e-9, "{middle:?}");
+        let course = r.course();
+        let above = r.point(0.3);
+        let c = r.channel(&course, above[0], above[1], 0.0).unwrap();
+        assert!(c.distance < 0.5 && !c.pool);
+        assert_eq!(c.level, 80.0);
+        assert!((c.bed.unwrap() - 77.0).abs() < 0.1);
+        let below = r.point(0.55);
+        let c = r.channel(&course, below[0], below[1], 0.0).unwrap();
+        assert!(c.pool);
+        assert_eq!(c.level, 70.0);
+        assert!(c.bed.unwrap() < 67.0 - 2.0);
+        assert!(r.channel(&course, 32.0, 40.0, 2.0).is_none());
+    }
+}

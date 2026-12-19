@@ -8,8 +8,12 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
-use soulgen_core::role::{Bounds, Lake, Land, Reach, WaterBodies};
+use soulgen_core::role::{Bounds, Lake, Land, WaterBodies};
 use soulgen_noise::hash::{at2, mix64, unit};
+
+use courses::SHIFT_UNITS;
+
+mod courses;
 
 /// The most nodes along each side of a plan: larger continents get a coarser lattice.
 const MAX_SIDE_NODES: f64 = 384.0;
@@ -70,6 +74,8 @@ pub(super) struct Node {
     depth: u8,
     /// Whether the water drops more than the waterfall threshold towards the receiver.
     pub(super) waterfall: bool,
+    /// Direction of the river node upstream with the most flow ([`DIRS`]), [`NONE`] if none.
+    up: u8,
 }
 
 impl Node {
@@ -100,6 +106,9 @@ pub(super) struct Settings {
     pub(super) min_lake_depth: f32,
     pub(super) min_lake_area_km2: f32,
     pub(super) max_breach: f32,
+    pub(super) meander: f32,
+    pub(super) estuary: f32,
+    pub(super) pool: f32,
 }
 
 /// The drainage of one continent cell. Memory: 12 bytes per node, at most
@@ -115,8 +124,17 @@ pub(super) struct Plan {
     pub(super) spacing: f64,
     seed: u64,
     sea_level: f32,
+    /// How rivers swing and widen: [`Settings::meander`], `estuary`, `pool`.
+    meander: f32,
+    estuary: f32,
+    pool: f32,
     nodes: Box<[Node]>,
+    /// How far each river node is moved to smooth its river's course, spacings /
+    /// [`SHIFT_UNITS`] (empty before rivers are known).
+    shifts: Box<[[i8; 2]]>,
     lakes: Box<[Lake]>,
+    /// See [`Plan::extent`].
+    extent: f64,
 }
 
 impl Plan {
@@ -138,8 +156,13 @@ impl Plan {
             spacing,
             seed: s.seed,
             sea_level: s.sea_level,
+            meander: s.meander,
+            estuary: s.estuary,
+            pool: s.pool,
             nodes: Box::default(),
+            shifts: Box::default(),
             lakes: Box::default(),
+            extent: 0.0,
         };
         let terrain = plan.sample(cell, land, s);
         let first = plan.flood(&terrain.ground, &terrain.land);
@@ -148,8 +171,10 @@ impl Plan {
         let incised = plan.incise(&breached, &lakes, &first, &flow, s);
         let mut second = plan.flood(&incised, &terrain.land);
         let flow = accumulate(&plan, &second, &terrain.rain);
+        let ups = plan.smooth_courses(&second, &flow, s);
         plan.lower_to_reaches(land, &incised, &mut second, &flow, s);
-        plan.assemble(land, &incised, &second, &flow, s);
+        plan.assemble(land, &incised, &second, (&flow, &ups), s);
+        plan.extent = plan.course_extent();
         Some(plan)
     }
 
@@ -188,6 +213,16 @@ impl Plan {
         self.nodes.get(k).copied()
     }
 
+    /// How much wider rivers get at the sea, as a share of their width.
+    pub(super) fn estuary(&self) -> f32 {
+        self.estuary
+    }
+
+    /// The farthest any river's course runs from its upstream node, blocks.
+    pub(super) fn extent(&self) -> f64 {
+        self.extent
+    }
+
     /// The sea's level.
     pub(super) fn sea_level(&self) -> f32 {
         self.sea_level
@@ -199,6 +234,7 @@ impl Plan {
         size_of::<Self>()
             + self.nodes.len() * size_of::<Node>()
             + self.lakes.len() * size_of::<Lake>()
+            + self.shifts.len() * size_of::<[i8; 2]>()
     }
 
     /// The plan's lattice position at or below block `(x, z)`.
@@ -225,9 +261,13 @@ impl Plan {
         let h = at2(self.seed, gx, gz);
         let jx = JITTER * (2.0 * unit(h) - 1.0);
         let jz = JITTER * (2.0 * unit(mix64(h)) - 1.0);
+        let [sx, sz] = self
+            .index(i, j)
+            .and_then(|k| self.shifts.get(k))
+            .map_or([0.0; 2], |s| s.map(|v| f64::from(v) / SHIFT_UNITS));
         [
-            (f64::from(gx) + 0.5 + jx) * self.spacing,
-            (f64::from(gz) + 0.5 + jz) * self.spacing,
+            (f64::from(gx) + 0.5 + jx + sx) * self.spacing,
+            (f64::from(gz) + 0.5 + jz + sz) * self.spacing,
         ]
     }
 
@@ -256,33 +296,30 @@ impl Plan {
 
     /// The reaches and lakes of the plan reaching into `area`, appended to `out`.
     pub(super) fn water_bodies(&self, area: Bounds, out: &mut WaterBodies) {
-        let pad = self.spacing * (1.0 + JITTER);
-        for (k, node) in self.nodes.iter().enumerate() {
-            if node.kind != Kind::River {
-                continue;
+        // A reach runs at most this far from its upstream node, with half its channel.
+        let pad = self.extent + f64::from(u8::MAX) * 0.125 * (1.0 + f64::from(self.estuary));
+        let (i0, j0) = self.locate(area.x0 - pad, area.z0 - pad);
+        let (i1, j1) = self.locate(area.x1 + pad, area.z1 + pad);
+        for j in j0..=j1 + 1 {
+            let (first, row) = self.row(j, i0, i1 + 1);
+            let i0 = i32::try_from(first % self.width.max(1)).unwrap_or(0);
+            for (i, node) in (i0..).zip(row) {
+                if node.kind != Kind::River {
+                    continue;
+                }
+                let Some(reach) = self.reach_at(i, j, *node) else {
+                    continue;
+                };
+                let b = reach.course().bounds;
+                let near = reach.reach_blocks();
+                if b.x0 - near <= area.x1
+                    && area.x0 <= b.x1 + near
+                    && b.z0 - near <= area.z1
+                    && area.z0 <= b.z1 + near
+                {
+                    out.reaches.push(reach);
+                }
             }
-            let from = self.position(k);
-            let near = Bounds {
-                x0: area.x0 - pad,
-                z0: area.z0 - pad,
-                x1: area.x1 + pad,
-                z1: area.z1 + pad,
-            };
-            if !near.contains(from[0], from[1]) {
-                continue;
-            }
-            let Some((r, level)) = self.receiver(k) else {
-                continue;
-            };
-            out.reaches.push(Reach {
-                from,
-                to: self.position(r),
-                level: [node.level, level],
-                width: node.width(),
-                depth: node.depth(),
-                order: node.order,
-                waterfall: node.waterfall,
-            });
         }
         out.lakes
             .extend(self.lakes.iter().filter(|l| l.bounds.overlaps(&area)));
@@ -514,10 +551,13 @@ impl Plan {
         land: &dyn Land,
         ground: &[f32],
         flood: &Flood,
-        flow: &[f32],
+        (flow, ups): (&[f32], &[u8]),
         s: &Settings,
     ) {
         self.classify(ground, flood, flow, s);
+        for (node, &up) in self.nodes.iter_mut().zip(ups) {
+            node.up = up;
+        }
         self.lower_lakes(land);
         self.set_levels(flood, flow, s);
         self.set_orders(flood);

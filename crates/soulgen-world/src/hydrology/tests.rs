@@ -98,7 +98,7 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
     assert_eq!(a.reaches.len(), rivers);
 }
 
-/// In the middle of a reach the ground lies in the channel below the river's water, and its
+/// In the middle of a reach's course the ground lies in the channel below the river's water, and its
 /// banks hold the water.
 #[test]
 fn columns_carve_channels_below_the_water() {
@@ -119,8 +119,7 @@ fn columns_carve_channels_below_the_water() {
     );
     let mut checked = 0;
     for reach in bodies.reaches.iter().filter(|r| r.order >= 2).take(300) {
-        let x = f64::midpoint(reach.from[0], reach.to[0]);
-        let z = f64::midpoint(reach.from[1], reach.to[1]);
+        let [x, z] = reach.point(0.5);
         let (at, ground) = model.column(x, z);
         if at.continent.cell != cell {
             continue;

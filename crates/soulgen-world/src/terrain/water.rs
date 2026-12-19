@@ -1,0 +1,378 @@
+//! The noise hook: the water of rivers and lakes above the sea, block by block, after the
+//! built-in terrain. The sea and the water below its level are the built-in aquifers'.
+//!
+//! Rivers follow their courses exactly ([`soulgen_core::course`]): the hook cuts each channel
+//! to its bed, which the terrain's 4-block lattice can only hint at for narrow streams, and
+//! fills it to the river's level. Lakes and the edges of channels fill where the terrain lies
+//! below the water's level. Where the level steps down (rapids, waterfalls), the upper water
+//! is marked for post-processing, so it flows over the edge when the chunk becomes full.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use soulgen_core::block::{BlockId, Resolver};
+use soulgen_core::chunk::ChunkData;
+use soulgen_core::course::Course;
+use soulgen_core::field::WorldModel;
+use soulgen_core::hook::{Hook, Step};
+use soulgen_core::role::{Bounds, Reach, WaterBodies};
+use soulgen_core::scratch::{ColumnOwner, with_scratch};
+
+use super::{LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, fill};
+use crate::model::Model;
+
+/// How far beyond a channel's edge its level holds, blocks: the terrain's lattice spreads a
+/// channel's dip up to a lattice cell's diagonal wider.
+const EDGE_BLOCKS: f64 = 6.0;
+/// Air the hook clears above a river's water in its channel, blocks.
+const HEADROOM_BLOCKS: i32 = 2;
+/// The most air below a water level the hook fills in one column; deeper, it closes the water
+/// with stone (a cave under a river).
+const MAX_FILL_BLOCKS: i32 = 48;
+/// Columns per side of the area the hook computes water for: the chunk and a ring around it.
+const RING: usize = 18;
+/// Lattice points per chunk side, including the far edge (which belongs to the next chunk).
+const SIDE: usize = 16 / LATTICE as usize + 1;
+/// No water in a column.
+const DRY: i32 = i32::MIN;
+
+thread_local! {
+    /// The water bodies and courses near the chunk in hand, reused across calls.
+    static NEAR: RefCell<(WaterBodies, Vec<(Reach, Course)>)> =
+        const { RefCell::new((WaterBodies { reaches: Vec::new(), lakes: Vec::new() }, Vec::new())) };
+}
+
+/// Fills rivers and lakes with water.
+#[derive(Debug)]
+pub(crate) struct WaterHook {
+    model: Arc<Model>,
+    owner: ColumnOwner,
+    sea_level: i32,
+    water: BlockId,
+    air: BlockId,
+    stone: BlockId,
+}
+
+/// The water of one column.
+#[derive(Debug, Clone, Copy)]
+struct Column {
+    /// Y of the highest water block, [`DRY`] for none.
+    top: i32,
+    /// Y of the lowest water block if the column lies in a channel.
+    bed: Option<i32>,
+    /// Y of the highest block cleared to air above the water.
+    clear: i32,
+}
+
+const NONE: Column = Column {
+    top: DRY,
+    bed: None,
+    clear: DRY,
+};
+
+impl WaterHook {
+    /// The hook of `model`, sharing the per-thread columns of `owner` with its densities.
+    pub(crate) fn new(
+        model: &Arc<Model>,
+        owner: ColumnOwner,
+        resolver: &dyn Resolver,
+    ) -> soulgen_core::Result<Self> {
+        Ok(Self {
+            model: Arc::clone(model),
+            owner,
+            sea_level: model.sea_level(),
+            water: resolver.block("minecraft:water")?,
+            air: resolver.block("minecraft:air")?,
+            stone: resolver.block("minecraft:stone")?,
+        })
+    }
+
+    /// The water of the columns of the chunk at `(x0, z0)` and the ring around it.
+    fn columns(&self, chunk: &ChunkData<'_>, courses: &[(Reach, Course)]) -> [Column; RING * RING] {
+        let mut out = [NONE; RING * RING];
+        let lakes = self.lake_levels(chunk);
+        let (x0, z0) = (chunk.pos.x * 16 - 1, chunk.pos.z * 16 - 1);
+        for (k, o) in out.iter_mut().enumerate() {
+            let (i, j) = (k % RING, k / RING);
+            let (x, z) = (x0 + to_i32(i), z0 + to_i32(j));
+            *o = river(courses, x, z).unwrap_or_else(|| {
+                let level = lakes[cell(i)][cell(j)];
+                Column {
+                    top: water_top(level),
+                    bed: None,
+                    clear: DRY,
+                }
+            });
+            if o.top < self.sea_level {
+                *o = NONE;
+            }
+        }
+        out
+    }
+
+    /// The level of lake water in each lattice cell of the chunk and its ring: the highest of
+    /// its corners where water stands above the ground.
+    fn lake_levels(&self, chunk: &ChunkData<'_>) -> [[f32; 6]; 6] {
+        let mut corners = [f32::NEG_INFINITY; SIDE * SIDE];
+        let (i0, j0) = (
+            (chunk.pos.x * 16) >> LATTICE_SHIFT,
+            (chunk.pos.z * 16) >> LATTICE_SHIFT,
+        );
+        with_scratch(|scratch| {
+            let cache = scratch.lattice();
+            for (k, c) in corners.iter_mut().enumerate() {
+                let at = [i0 + to_i32(k % SIDE), j0 + to_i32(k / SIDE)];
+                let v = cache.get_or_fill(self.owner, at, |values| fill(&self.model, at, values));
+                let (h, l, r) = (v[0], v[WATER_LEVEL], v[RIVER]);
+                if l > h + 0.25 && r <= 0.0 {
+                    *c = l;
+                }
+            }
+        });
+        let at = |i: usize, j: usize| corners.get(j * SIDE + i).copied();
+        let mut cells = [[f32::NEG_INFINITY; 6]; 6];
+        // Cell 0 and 5 are the ring's columns: they take the nearest cell inside.
+        for (ci, row) in cells.iter_mut().enumerate() {
+            for (cj, v) in row.iter_mut().enumerate() {
+                let (i, j) = (ci.clamp(1, 4) - 1, cj.clamp(1, 4) - 1);
+                *v = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]
+                    .into_iter()
+                    .flatten()
+                    .fold(f32::NEG_INFINITY, f32::max);
+            }
+        }
+        cells
+    }
+
+    /// Writes the water of `column` at `(x, z)` of the chunk; whether it placed any.
+    fn place(&self, chunk: &mut ChunkData<'_>, x: usize, z: usize, column: Column) -> bool {
+        let is_air = |chunk: &ChunkData<'_>, y: i32| chunk.get(x, y, z) == Some(self.air);
+        let top = column.top;
+        let mut y = match column.bed {
+            Some(bed) if bed <= top => {
+                for y in top + 1..=column.clear {
+                    if chunk
+                        .get(x, y, z)
+                        .is_some_and(|b| b != self.air && b != self.water)
+                    {
+                        chunk.set(x, y, z, self.air);
+                    }
+                }
+                for y in bed..=top {
+                    chunk.set(x, y, z, self.water);
+                }
+                bed - 1
+            }
+            _ if is_air(chunk, top) => top,
+            _ => return false,
+        };
+        let lowest = y - MAX_FILL_BLOCKS;
+        while y > lowest && is_air(chunk, y) {
+            chunk.set(x, y, z, self.water);
+            y -= 1;
+        }
+        if is_air(chunk, y) {
+            chunk.set(x, y, z, self.stone);
+        }
+        true
+    }
+}
+
+impl Hook for WaterHook {
+    fn step(&self) -> Step {
+        Step::Noise
+    }
+
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        if chunk.radius != 0 {
+            return;
+        }
+        NEAR.with_borrow_mut(|(bodies, courses)| {
+            let (x0, z0) = (f64::from(chunk.pos.x * 16), f64::from(chunk.pos.z * 16));
+            let pad = 1.0 + EDGE_BLOCKS;
+            bodies.clear();
+            self.model.water_bodies(
+                Bounds {
+                    x0: x0 - pad,
+                    z0: z0 - pad,
+                    x1: x0 + 16.0 + pad,
+                    z1: z0 + 16.0 + pad,
+                },
+                bodies,
+            );
+            courses.clear();
+            courses.extend(
+                bodies
+                    .reaches
+                    .iter()
+                    .filter(|r| r.level[0] > crate::as_f32(self.sea_level))
+                    .map(|r| (*r, r.course())),
+            );
+            let columns = self.columns(chunk, courses);
+            for z in 0..16 {
+                for x in 0..16 {
+                    let k = (z + 1) * RING + x + 1;
+                    let column = columns[k];
+                    if column.top == DRY || !self.place(chunk, x, z, column) {
+                        continue;
+                    }
+                    let lower = [k - 1, k + 1, k - RING, k + RING]
+                        .iter()
+                        .any(|&n| columns[n].top != DRY && columns[n].top < column.top);
+                    if lower {
+                        chunk.mark(x, column.top, z);
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// The river water of column `(x, z)`: of the channel it lies most inside of.
+fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
+    let (cx, cz) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
+    let mut best: Option<(f64, Column)> = None;
+    for (reach, course) in courses {
+        let Some(c) = reach.channel(course, cx, cz, EDGE_BLOCKS) else {
+            continue;
+        };
+        let inside = c.distance / c.half_width.max(0.5);
+        if best.is_some_and(|(b, _)| b <= inside) {
+            continue;
+        }
+        let top = water_top(c.level);
+        let clear = if c.pool {
+            water_top(reach.level[0]) + 1
+        } else {
+            top + HEADROOM_BLOCKS
+        };
+        let bed = c.bed.map(|b| to_i32_f(b.ceil()));
+        best = Some((inside, Column { top, bed, clear }));
+    }
+    best.map(|(_, c)| c)
+}
+
+/// Y of the highest water block below a water surface at `level`.
+fn water_top(level: f32) -> i32 {
+    to_i32_f(f64::from(level).floor()) - 1
+}
+
+/// The lattice cell (of [`WaterHook::lake_levels`]) of ring column `i`.
+fn cell(i: usize) -> usize {
+    // Ring column 0 lies in the chunk to the west: the chunk's first cell is 1.
+    if i == 0 {
+        0
+    } else if i == RING - 1 {
+        5
+    } else {
+        (i - 1) / usize::try_from(LATTICE).unwrap_or(4) + 1
+    }
+}
+
+fn to_i32(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "water levels and beds are block heights, clamped to i32 first"
+)]
+fn to_i32_f(v: f64) -> i32 {
+    v.clamp(-1e9, 1e9) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use soulgen_config::Config;
+    use soulgen_core::block::BiomeId;
+    use soulgen_core::headless::OwnedChunk;
+    use soulgen_core::pos::ChunkPos;
+    use soulgen_core::seed::WorldSeed;
+
+    use super::*;
+
+    const AIR: u32 = 0;
+    const STONE: u32 = 1;
+    const WATER: u32 = 2;
+
+    struct Ids;
+
+    impl Resolver for Ids {
+        fn block(&self, state: &str) -> soulgen_core::Result<BlockId> {
+            Ok(BlockId(match state {
+                "minecraft:air" => AIR,
+                "minecraft:stone" => STONE,
+                _ => WATER,
+            }))
+        }
+
+        fn biome(&self, _: &str) -> soulgen_core::Result<BiomeId> {
+            Ok(BiomeId(0))
+        }
+    }
+
+    /// A chunk of `model` as the built-in terrain makes it: stone below the height, air above.
+    fn terrain(model: &Model, pos: ChunkPos) -> OwnedChunk {
+        let mut chunk = OwnedChunk::new(pos, -64, 384, AIR, 0);
+        let mut data = chunk.data();
+        for z in 0..16 {
+            for x in 0..16 {
+                let (bx, bz) = (pos.x * 16 + to_i32(x), pos.z * 16 + to_i32(z));
+                let height = to_i32_f(f64::from(model.column(bx, bz).height).ceil());
+                for y in -64..height {
+                    data.set(x, y, z, BlockId(STONE));
+                }
+            }
+        }
+        chunk
+    }
+
+    /// The middle of a river's channel above the sea fills with water up to its level, the
+    /// same way every time.
+    #[test]
+    fn rivers_fill_their_channels_to_their_level() {
+        let model = Arc::new(Model::new(&Config::default(), WorldSeed::new(7)).unwrap());
+        let hook = WaterHook::new(&model, ColumnOwner::unique(), &Ids).unwrap();
+        let mut bodies = WaterBodies::default();
+        let x = (0..200)
+            .map(|i| f64::from(i * 512 - 50_000))
+            .find(|&x| {
+                soulgen_core::role::Land::column(&*model, x, 0.0)
+                    .0
+                    .continent
+                    .coast_distance
+                    > 1500.0
+            })
+            .unwrap();
+        let area = Bounds {
+            x0: x - 3000.0,
+            z0: -3000.0,
+            x1: x + 3000.0,
+            z1: 3000.0,
+        };
+        model.water_bodies(area, &mut bodies);
+        let reach = bodies
+            .reaches
+            .iter()
+            .find(|r| r.order >= 2 && r.fall.is_none() && r.level[1] > 70.0 && r.width[0] > 4.0)
+            .unwrap();
+        let [px, pz] = reach.point(0.5).map(|v| to_i32_f(v.floor()));
+        let pos = ChunkPos {
+            x: px >> 4,
+            z: pz >> 4,
+        };
+        let mut chunk = terrain(&model, pos);
+        hook.run(&mut chunk.data());
+        let (lx, lz) = (
+            usize::try_from(px & 15).unwrap(),
+            usize::try_from(pz & 15).unwrap(),
+        );
+        let top = water_top(reach.level_at(0.5));
+        let data = chunk.data();
+        assert_eq!(data.get(lx, top, lz), Some(BlockId(WATER)));
+        assert_eq!(data.get(lx, top + 1, lz), Some(BlockId(AIR)));
+        let mut again = terrain(&model, pos);
+        hook.run(&mut again.data());
+        assert_eq!(chunk.blocks, again.blocks);
+    }
+}

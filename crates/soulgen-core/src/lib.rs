@@ -9,7 +9,7 @@
 //! - [`block`]: block and biome ids resolved once, by name, from whoever hosts the pipeline.
 //! - [`field`] and [`role`]: the world model's 2D fields (height, water, rivers, climate,
 //!   landform), sampled per column and per area without a server, and the roles of the modules
-//!   that make them.
+//!   that make them; [`course`] the shape of a river along a reach.
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
@@ -22,6 +22,7 @@
 pub mod block;
 pub mod cache;
 pub mod chunk;
+pub mod course;
 pub mod density;
 pub mod error;
 pub mod field;

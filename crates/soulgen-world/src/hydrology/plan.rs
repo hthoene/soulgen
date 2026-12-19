@@ -76,10 +76,14 @@ pub(super) struct Node {
     width: u8,
     /// Channel depth, eighth blocks.
     depth: u8,
-    /// Whether the water drops more than the waterfall threshold towards the receiver.
-    pub(super) waterfall: bool,
     /// Direction of the river node upstream with the most flow ([`DIRS`]), [`NONE`] if none.
     up: u8,
+    /// Where along the reach to the receiver the first waterfall lies, in 254ths of the reach
+    /// after 1; 0 where the water descends evenly (it drops no more than the waterfall
+    /// threshold).
+    fall: u8,
+    /// In how many falls the water drops from the first waterfall on ([`Reach::steps`]).
+    steps: u8,
 }
 
 impl Node {
@@ -91,6 +95,24 @@ impl Node {
     /// Channel depth, blocks.
     pub(super) fn depth(self) -> f32 {
         f32::from(self.depth) * 0.125
+    }
+
+    /// Where along the reach to the receiver the first waterfall lies (`0..=1`) and in how
+    /// many falls the water drops; `None` where it descends evenly.
+    pub(super) fn fall(self) -> Option<(f32, u8)> {
+        (self.fall != 0).then(|| (f32::from(self.fall - 1) / 254.0, self.steps))
+    }
+
+    /// Sets the first waterfall to `at` along the reach (`0..=1`), dropping in `steps` falls.
+    pub(super) fn set_fall(&mut self, at: f32, steps: u8) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share in 0..=1 in 254ths"
+        )]
+        let at = (at.clamp(0.0, 1.0) * 254.0).round() as u8;
+        self.fall = at + 1;
+        self.steps = steps.max(1);
     }
 }
 
@@ -197,8 +219,17 @@ impl Plan {
         let ups = plan.smooth_courses(&second, &flow, s);
         plan.lower_to_reaches(land, &incised, &mut second, &flow, s);
         plan.assemble(land, &incised, &second, (&flow, &ups), s);
+        plan.place_falls();
         plan.extent = plan.course_extent();
         Some(plan)
+    }
+
+    /// Moves the first waterfall of node `k`'s reach to `at` (`0..=1`), dropping in `steps`
+    /// falls.
+    pub(super) fn settle_fall(&mut self, k: usize, at: f32, steps: u8) {
+        if let Some(node) = self.nodes.get_mut(k) {
+            node.set_fall(at, steps);
+        }
     }
 
     /// Lattice size, `(width, depth)` in nodes.
@@ -717,7 +748,8 @@ impl Plan {
             }
             let below = self.receiver(c).map_or(s.sea_level, |(_, level)| level);
             let node = &mut self.nodes[c];
-            node.waterfall = node.level - below > s.waterfall_drop;
+            // Placed along the reach once the courses are known (`Plan::place_falls`).
+            node.fall = u8::from(node.level - below > s.waterfall_drop);
             let size = size(flow[c], s);
             node.width = quantize(lerp(s.width, size) * 4.0);
             node.depth = quantize(lerp(s.depth, size) * 8.0);

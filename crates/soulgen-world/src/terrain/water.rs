@@ -1,5 +1,7 @@
-//! The noise hook: the water of rivers and lakes above the sea, block by block, after the
-//! built-in terrain. The sea and the water below its level are the built-in aquifers'.
+//! The noise hook: the water of rivers and lakes down to the sea's level, block by block, after
+//! the built-in terrain. The sea and the water below its surface are the built-in aquifers';
+//! inland they may leave a river at the sea's level dry, so the hook fills its channel too, and
+//! the water above a fall into it flows over the edge instead of standing at a rim.
 //!
 //! Rivers follow their courses exactly ([`soulgen_core::course`]): the hook cuts each channel
 //! to its bed, which the terrain's 4-block lattice can only hint at for narrow streams, and
@@ -135,7 +137,7 @@ impl WaterHook {
                 bodies
                     .reaches
                     .iter()
-                    .filter(|r| r.level[0] > crate::as_f32(self.sea_level))
+                    .filter(|r| r.level[0] >= crate::as_f32(self.sea_level))
                     .map(|r| (*r, r.course())),
             );
             // Lake water stands well inside its lake's bounds: without a lake near, none.
@@ -173,7 +175,7 @@ impl WaterHook {
                     clear: DRY,
                 }
             });
-            if o.top < self.sea_level {
+            if o.top < self.sea_level - 1 {
                 *o = NONE;
             }
         }

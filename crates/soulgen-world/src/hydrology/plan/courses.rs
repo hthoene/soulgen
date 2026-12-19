@@ -81,11 +81,9 @@ impl Plan {
         };
         let drop = node.level - below;
         let h = mix64(at2(self.seed ^ MEANDER_SALT, self.gx0 + i, self.gz0 + j));
-        let (fall, steps) = if node.waterfall {
-            self.falls(h, node, receiver, drop, length)
-        } else {
-            (None, 1)
-        };
+        let (fall, steps) = node
+            .fall()
+            .map_or((None, 1), |(at, steps)| (Some(at), steps));
         let meander = self.swing(h, length, width, drop, fall.is_some());
         let form = match fall {
             Some(_) => Form::Plain,
@@ -115,18 +113,34 @@ impl Plan {
         })
     }
 
+    /// Places the waterfalls of the river nodes dropping more than the waterfall threshold
+    /// ([`Self::falls`]).
+    pub(super) fn place_falls(&mut self) {
+        for k in 0..self.nodes.len() {
+            let node = self.nodes[k];
+            if node.kind != Kind::River || node.fall().is_none() {
+                continue;
+            }
+            let (i, j) = (to_i32(k % self.width), to_i32(k / self.width));
+            let Some((ri, rj, below)) = self.receiver_at(i, j, node) else {
+                continue;
+            };
+            let Some((_, receiver)) = self.node(ri, rj) else {
+                continue;
+            };
+            let (from, to) = (self.position_at(i, j), self.position_at(ri, rj));
+            let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+            let h = mix64(at2(self.seed ^ MEANDER_SALT, self.gx0 + i, self.gz0 + j));
+            let (at, steps) = self.falls(h, node, receiver, node.level - below, length);
+            self.nodes[k].set_fall(at, steps);
+        }
+    }
+
     /// Where the first waterfall of a reach `length` long dropping by `drop` lies and in how
     /// many falls it drops. Into the valley of a bigger river, the water falls where the
     /// valley's wall drops below its level, and the rest of the reach runs in a gorge; big
     /// drops step down as terraced cascades where the reach has room for their pools.
-    fn falls(
-        &self,
-        h: u64,
-        node: Node,
-        receiver: Node,
-        drop: f32,
-        length: f64,
-    ) -> (Option<f32>, u8) {
+    fn falls(&self, h: u64, node: Node, receiver: Node, drop: f32, length: f64) -> (f32, u8) {
         let mut first = FALL_AT[0] + (FALL_AT[1] - FALL_AT[0]) * unit(mix64(h));
         if receiver.kind == Kind::River && receiver.width() > 1.5 * node.width() && length > 0.0 {
             let wall = 1.5 * f64::from(receiver.width())
@@ -150,7 +164,7 @@ impl Plan {
             reason = "between 1 and MAX_STEPS"
         )]
         let steps = steps as u8;
-        (Some(crate::to_f32(first)), steps)
+        (crate::to_f32(first), steps)
     }
 
     /// The [`Form`] of the reach of river `node` at `(i, j)` to `receiver`, `length` blocks

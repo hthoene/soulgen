@@ -9,11 +9,7 @@
 //! sample of the world (emeralds: over the mountain belts, the only place they grow), so the
 //! boosts are paid for by scarcity elsewhere: the ore's average stays its scale.
 
-use std::sync::Arc;
-
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::pipeline::FeatureFactors;
-use soulgen_core::pos::ChunkPos;
 
 use super::{Ore, OresConfig};
 use crate::model::Model;
@@ -155,7 +151,7 @@ pub struct Weights {
 }
 
 /// The fields the provinces follow: climate only, no landforms (cheap).
-const FIELDS: FieldSet = FieldSet::of(&[
+pub(super) const FIELDS: FieldSet = FieldSet::of(&[
     Field::Continentalness,
     Field::Temperature,
     Field::Humidity,
@@ -167,11 +163,11 @@ const FIELDS: FieldSet = FieldSet::of(&[
 const EROSION_MOUNTAINS: f32 = -0.375;
 const EROSION_FLAT: f32 = 0.05;
 /// Vanilla's lowest temperature of the hot level (deserts, badlands).
-const HOT: f32 = 0.55;
+pub(super) const HOT: f32 = 0.55;
 /// Vanilla's lowest continentalness of far inland.
-const FAR_INLAND: f32 = 0.3;
+pub(super) const FAR_INLAND: f32 = 0.3;
 /// Vanilla's humidity border between the two driest levels and the rest.
-const NOT_DRY: f32 = -0.1;
+pub(super) const NOT_DRY: f32 = -0.1;
 
 impl Weights {
     /// The weights of a column.
@@ -200,7 +196,6 @@ type Boosts = [[f32; 4]; 8];
 /// order. Immutable, shared by every thread.
 #[derive(Debug)]
 pub struct Provinces {
-    model: Arc<Model>,
     boosts: Boosts,
     /// Per ore: 1 over the average of its unbalanced factor where it grows.
     balance: [f32; 8],
@@ -213,39 +208,20 @@ const SAMPLE_STEP: i32 = 320;
 
 impl Provinces {
     /// The provinces of `config` on `model`, balanced on a sample of the world.
-    pub fn new(config: &OresConfig, model: Arc<Model>) -> Self {
+    pub fn new(config: &OresConfig, model: &Model) -> Self {
         let boosts = boosts(config);
         let mut sums = [(0.0_f64, 0.0_f64); 8];
-        let mut row = vec![[0, 0]; usize::try_from(SAMPLE).unwrap_or(0)];
-        let mut columns = vec![ColumnSample::default(); row.len()];
-        for j in 0..SAMPLE {
-            for (i, at) in (0..SAMPLE).zip(row.iter_mut()) {
-                *at = [
-                    (i - SAMPLE / 2) * SAMPLE_STEP,
-                    (j - SAMPLE / 2) * SAMPLE_STEP,
-                ];
-            }
-            model.sample(&row, FIELDS, &mut columns);
-            for column in &columns {
-                let weights = Weights::of(column);
-                for (k, ore) in Ore::ALL.into_iter().enumerate() {
-                    let habitat = f64::from(habitat(ore, &weights));
-                    sums[k].0 += habitat * f64::from(raw(&boosts[k], &weights));
-                    sums[k].1 += habitat;
-                }
-            }
-        }
-        let balance = sums.map(|(factors, habitat)| {
-            if habitat > 0.0 && factors > 0.0 {
-                crate::to_f32(habitat / factors)
-            } else {
-                1.0
+        sample_world(model, |column| {
+            let weights = Weights::of(column);
+            for (k, ore) in Ore::ALL.into_iter().enumerate() {
+                let habitat = f64::from(habitat(ore, &weights));
+                sums[k].0 += habitat * f64::from(raw(&boosts[k], &weights));
+                sums[k].1 += habitat;
             }
         });
         Self {
-            model,
             boosts,
-            balance,
+            balance: sums.map(|(factors, habitat)| balance(factors, habitat)),
         }
     }
 
@@ -263,19 +239,29 @@ impl Provinces {
     }
 }
 
-impl FeatureFactors for Provinces {
-    fn count(&self) -> usize {
-        Ore::ALL.len()
-    }
-
-    fn factors(&self, chunk: ChunkPos, out: &mut [f32]) {
-        let mut column = [ColumnSample::default()];
-        let at = [chunk.min_block_x() + 8, chunk.min_block_z() + 8];
-        self.model.sample(&[at], FIELDS, &mut column);
-        let factors = self.factors_at(&Weights::of(&column[0]));
-        for (o, f) in out.iter_mut().zip(factors) {
-            *o = f;
+/// Calls `each` with every column of the sample the balances are taken from.
+pub(super) fn sample_world(model: &Model, mut each: impl FnMut(&ColumnSample)) {
+    let mut row = vec![[0, 0]; usize::try_from(SAMPLE).unwrap_or(0)];
+    let mut columns = vec![ColumnSample::default(); row.len()];
+    for j in 0..SAMPLE {
+        for (i, at) in (0..SAMPLE).zip(row.iter_mut()) {
+            *at = [
+                (i - SAMPLE / 2) * SAMPLE_STEP,
+                (j - SAMPLE / 2) * SAMPLE_STEP,
+            ];
         }
+        model.sample(&row, FIELDS, &mut columns);
+        columns.iter().for_each(&mut each);
+    }
+}
+
+/// The balance of a factor summed to `factors` over a habitat of `habitat`: 1 over its
+/// average there, or 1 where the sample holds none.
+pub(super) fn balance(factors: f64, habitat: f64) -> f32 {
+    if habitat > 0.0 && factors > 0.0 {
+        crate::to_f32(habitat / factors)
+    } else {
+        1.0
     }
 }
 
@@ -324,13 +310,13 @@ fn raw(boosts: &[f32; 4], weights: &Weights) -> f32 {
 }
 
 /// 0 below `edge0`, 1 above `edge1`, smooth between.
-fn smoothstep(edge0: f32, edge1: f32, v: f32) -> f32 {
+pub(super) fn smoothstep(edge0: f32, edge1: f32, v: f32) -> f32 {
     let t = ((v - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// 1 above `edge`, 0 below, smooth within `soft` of it.
-fn above(v: f32, edge: f32, soft: f32) -> f32 {
+pub(super) fn above(v: f32, edge: f32, soft: f32) -> f32 {
     smoothstep(edge - soft, edge + soft, v)
 }
 

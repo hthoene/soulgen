@@ -75,7 +75,7 @@ pub fn build(
             }
         }
     }
-    tuning::add_feature_rules(config, &model, &mut pipeline)?;
+    tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
     Ok(pipeline)
 }

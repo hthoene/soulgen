@@ -28,7 +28,7 @@ mod chunk;
 mod nbt;
 mod region;
 
-pub use chunk::{BlockState, Chunk, Paletted, SECTION_BIOMES, SECTION_BLOCKS, Section};
+pub use chunk::{BlockState, Chunk, Paletted, Piece, SECTION_BIOMES, SECTION_BLOCKS, Section};
 pub use region::{ChunkReader, RegionDir, RegionFile, RegionPos};
 
 /// Why a world, region or chunk could not be read.

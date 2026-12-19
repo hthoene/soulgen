@@ -5,6 +5,7 @@
 //! soulgen-coverage scan <world>... [--inventory <toml>] [--baseline <toml>] [--report <md>]
 //!                               [--spawn X,Z] [--diamond-max <ratio>]
 //!                               [--write-baseline <toml> --source <text>]
+//! soulgen-coverage structures <world> --baseline <world> [--margin <blocks>]
 //! ```
 //!
 //! `inventory` derives the inventory from Vanilla's data (`scripts/vanilla-data.sh <dir>`) and
@@ -14,6 +15,10 @@
 //! baseline: it fails (exit 2) when a biome, a natural block or an ore is missing or diamonds
 //! exceed `--diamond-max` (default 0.5) times Vanilla's rate. `--write-baseline` stores the world's ore and block counts per biome as the new
 //! baseline (for a Vanilla world). Paths default to the repository's files below the working directory.
+//! `structures` counts the blocks of trees and huge mushrooms in the structure pieces of a world
+//! (grown by `--margin`, default 0) that `--baseline`, the same world generated without SoulGen's
+//! populate step, does not have there: SoulGen's trees in structures. It fails (exit 2) when
+//! there are any.
 
 #![forbid(unsafe_code)]
 
@@ -24,6 +29,7 @@ mod pack;
 mod report;
 mod scan;
 mod spawn;
+mod structures;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,8 +53,10 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("inventory") => run_inventory(&Args::parse(&args[1..])),
         Some("scan") => run_scan(&Args::parse(&args[1..])),
+        Some("structures") => run_structures(&Args::parse(&args[1..])),
         _ => Err(Error::new(
-            "usage: soulgen-coverage inventory --vanilla <dir> | scan <world> (see the crate docs)",
+            "usage: soulgen-coverage inventory --vanilla <dir> | scan <world> | structures <world> \
+             --baseline <world> (see the crate docs)",
         )),
     };
     match result {
@@ -118,6 +126,27 @@ fn run_inventory(args: &Args) -> Result<ExitCode> {
         inventory.ores.len()
     );
     Ok(ExitCode::SUCCESS)
+}
+
+fn run_structures(args: &Args) -> Result<ExitCode> {
+    let (Some(world), Some(baseline)) = (args.positional.first(), args.option("baseline")) else {
+        return Err(Error::new(
+            "structures needs a world and --baseline <world>",
+        ));
+    };
+    let margin = match args.option("margin") {
+        Some(m) => m
+            .parse()
+            .map_err(|_| Error::new(format!("--margin {m} is not a whole number")))?,
+        None => 0,
+    };
+    let report = structures::compare(Path::new(world), Path::new(baseline), margin)?;
+    print!("{report}");
+    Ok(if report.total() == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    })
 }
 
 fn run_scan(args: &Args) -> Result<ExitCode> {

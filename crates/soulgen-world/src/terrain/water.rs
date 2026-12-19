@@ -388,7 +388,7 @@ fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
         }
         let top = water_top(c.level);
         let clear = if c.pool {
-            water_top(reach.level[0]) + 1
+            water_top(c.upper) + 1
         } else {
             top + HEADROOM_BLOCKS
         };

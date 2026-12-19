@@ -102,6 +102,9 @@ pub trait Land: Sync {
     fn cell(&self, x: f64, z: f64) -> [i32; 2];
     /// See [`Continents::land_bounds`].
     fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds>;
+    /// How much a structure may start at block `(x, z)` ([`crate::field::Field::Site`]):
+    /// what shapes the land there keeps clear of it.
+    fn site(&self, x: f64, z: f64) -> f32;
 }
 
 /// What the hydrology module says about a column.
@@ -141,11 +144,32 @@ pub struct Reach {
     /// Strahler order: 1 for streams without tributaries, rising where two of the same order
     /// meet.
     pub order: u8,
-    /// Where along the course (`0..1`) the water falls from `level[0]` to `level[1]` at once as
-    /// a waterfall; `None` where it descends evenly (in one-block steps: small rapids).
+    /// Where along the course (`0..1`) the water falls from `level[0]` towards `level[1]` as a
+    /// waterfall; `None` where it descends evenly (in one-block steps: small rapids).
     pub fall: Option<f32>,
+    /// In how many even falls the water drops from `level[0]` to `level[1]`, from `fall` on,
+    /// each into its own pool: 1 for one waterfall, more for a terraced cascade.
+    pub steps: u8,
     /// How much deeper than the channel the plunge pool below a waterfall is, blocks.
     pub pool: f32,
+    /// What else shapes the reach's channel or valley.
+    pub form: Form,
+}
+
+/// A river reach's special shape ([`Reach::form`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Form {
+    /// A single channel.
+    #[default]
+    Plain,
+    /// The river widens around an island in the middle of the reach and splits into two arms.
+    Island,
+    /// A wide, shallow river braided by gravel bars into many channels.
+    Braided,
+    /// A lake beside the bend: a meander the river has cut off.
+    Oxbow,
+    /// The river fans out over low land into channels to the sea.
+    Delta,
 }
 
 /// A lake: where the drainage fills a depression up to its outlet.

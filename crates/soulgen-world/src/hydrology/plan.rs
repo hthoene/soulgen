@@ -43,6 +43,10 @@ const DIRS: [(i32, i32); 8] = [
 ];
 /// No receiver: sea nodes and nodes outside the continent.
 const NONE: u8 = u8::MAX;
+/// How many times more water the river a stream joins must carry for its valley to hang.
+const HANGING_FLOW: f32 = 6.0;
+/// Salt of the hashes choosing hanging valleys.
+const HANGING_SALT: u64 = 0x6861_6e67_696e_6721;
 
 /// What a node of the lattice is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -109,6 +113,21 @@ pub(super) struct Settings {
     pub(super) meander: f32,
     pub(super) estuary: f32,
     pub(super) pool: f32,
+    pub(super) valley_slope: f32,
+    pub(super) forms: Forms,
+}
+
+/// How often rivers take their special shapes: shares `0..=1` from the configuration.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Forms {
+    /// Height of each step of a terraced cascade, blocks.
+    pub(super) cascade_step: f32,
+    pub(super) cascades: f32,
+    pub(super) hanging_valleys: f32,
+    pub(super) islands: f32,
+    pub(super) braided: f32,
+    pub(super) oxbows: f32,
+    pub(super) deltas: f32,
 }
 
 /// The drainage of one continent cell. Memory: 12 bytes per node, at most
@@ -128,6 +147,8 @@ pub(super) struct Plan {
     meander: f32,
     estuary: f32,
     pool: f32,
+    valley_slope: f32,
+    forms: Forms,
     nodes: Box<[Node]>,
     /// How far each river node is moved to smooth its river's course, spacings /
     /// [`SHIFT_UNITS`] (empty before rivers are known).
@@ -159,6 +180,8 @@ impl Plan {
             meander: s.meander,
             estuary: s.estuary,
             pool: s.pool,
+            valley_slope: s.valley_slope,
+            forms: s.forms,
             nodes: Box::default(),
             shifts: Box::default(),
             lakes: Box::default(),
@@ -323,6 +346,33 @@ impl Plan {
         }
         out.lakes
             .extend(self.lakes.iter().filter(|l| l.bounds.overlaps(&area)));
+    }
+
+    /// Whether a river or lake node lies within `radius` blocks of `[x, z]`.
+    pub(super) fn water_near(&self, [x, z]: [f64; 2], radius: f64) -> bool {
+        let (i, j) = self.locate(x, z);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "radii of a few lattice spacings"
+        )]
+        let n = (radius / self.spacing).ceil().clamp(0.0, 64.0) as i32 + 1;
+        (j - n..=j + n).any(|nj| {
+            let (first, row) = self.row(nj, i - n, i + n);
+            let i0 = to_i32_usize(first % self.width.max(1));
+            (i0..).zip(row).any(|(ni, node)| {
+                matches!(node.kind, Kind::River | Kind::Lake) && {
+                    let [px, pz] = self.position_at(ni, nj);
+                    (px - x) * (px - x) + (pz - z) * (pz - z) < radius * radius
+                }
+            })
+        })
+    }
+
+    /// A number in `0..1` of node `k` for the choice `salt`, the same in every run.
+    pub(super) fn chance(&self, k: usize, salt: u64) -> f32 {
+        let (i, j) = (k % self.width.max(1), k / self.width.max(1));
+        let (i, j) = (to_i32_usize(i), to_i32_usize(j));
+        crate::to_f32(unit(at2(self.seed ^ salt, self.gx0 + i, self.gz0 + j)))
     }
 
     fn index(&self, i: i32, j: i32) -> Option<usize> {
@@ -490,7 +540,8 @@ impl Plan {
 
     /// Rivers cut into `ground` by one implicit stream-power step: a node sinks towards its
     /// (already incised) receiver the more water passes it, at most `max_incision`. Lakes are
-    /// left alone. Heights still fall along every flow path.
+    /// left alone. Heights still fall along every flow path. Some streams joining a much bigger
+    /// river keep their height: hanging valleys, whose water falls into the main valley.
     fn incise(
         &self,
         ground: &[f32],
@@ -507,6 +558,13 @@ impl Plan {
             let Some(r) = self.neighbour(c, flood.down[c]) else {
                 continue;
             };
+            if flow[c] >= s.source_area_km2
+                && flow[r] >= HANGING_FLOW * flow[c]
+                && self.chance(c, HANGING_SALT) < s.forms.hanging_valleys
+            {
+                incised[c] = ground[c].max(incised[r]);
+                continue;
+            }
             let distance = if flood.down[c].is_multiple_of(2) {
                 1.0
             } else {
@@ -795,6 +853,10 @@ fn quantize(v: f32) -> u8 {
 )]
 fn to_i32(v: f64) -> i32 {
     v.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+fn to_i32_usize(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
 }
 
 /// A key ordering heights as `f32::total_cmp` does.

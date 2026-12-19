@@ -512,6 +512,51 @@ bed: 40 % of the fall's height, at least 2.
 
 Type `f64`, default `8.0`, range `0.0..=24.0`.
 
+### `rivers.cascades`
+
+Share of waterfalls dropping at least two steps that step down as terraced cascades,
+a pool below each fall, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `rivers.cascade_step_blocks`
+
+Height of each fall of a terraced cascade, in blocks.
+
+Type `f64`, default `4.0`, range `2.0..=32.0`.
+
+### `rivers.hanging_valleys`
+
+Share of streams joining a much bigger river that keep their height: hanging valleys
+whose water falls into the main valley, `0..=1`.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `rivers.river_islands`
+
+Share of calm reaches of wide rivers that flow around an island, `0..=1`.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `rivers.braided`
+
+Share of stretches of rivers on moderate slopes (below mountains) that braid into
+channels between gravel bars, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `rivers.oxbows`
+
+Share of wide meander bends with an oxbow lake beside them, `0..=1`.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `rivers.deltas`
+
+Share of big rivers reaching the sea over low land that fan out into a delta, `0..=1`.
+
+Type `f64`, default `0.7`, range `0.0..=1.0`.
+
 ### `rivers.meander`
 
 How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
@@ -551,6 +596,54 @@ Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for
 default continent).
 
 Type `u32`, default `8`, range `1..=64`.
+
+## `[lakes]`
+
+Lakes in closed basins at their own level, beside the drainage's lakes (`[rivers]`):
+ponds, mountain tarns, kettle lakes in lake districts and crater lakes. Each spacing is
+the mean distance between basins of the kind where they are most common; regions vary.
+
+### `lakes.enabled`
+
+Whether basins are generated.
+
+Type `bool`, default `true`.
+
+### `lakes.pond_spacing_blocks`
+
+Mean distance between ponds in wet land, blocks; dry land has fewer, swamps more.
+
+Type `u32`, default `96`, range `48..=2048`.
+
+### `lakes.tarn_spacing_blocks`
+
+Mean distance between tarns in high land, blocks.
+
+Type `u32`, default `384`, range `128..=4096`.
+
+### `lakes.district_spacing_blocks`
+
+Mean distance between kettle lakes inside lake districts, blocks.
+
+Type `u32`, default `176`, range `128..=2048`.
+
+### `lakes.districts`
+
+Share of cool and temperate land that lies in lake districts, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `lakes.crater_spacing_blocks`
+
+Mean distance between crater lakes, blocks.
+
+Type `u32`, default `1280`, range `1024..=16384`.
+
+### `lakes.cached_basins`
+
+Basins whose ground samples are kept in memory, about 200 bytes each.
+
+Type `u32`, default `1024`, range `64..=16384`.
 
 ## `[sites]`
 

@@ -12,7 +12,8 @@
 //! wall in the air, none spills over dry land.
 //!
 //! The built-in carvers cut their caves after the noise step and know only the aquifers'
-//! water: they would cut the stone under and beside a shallow river or lake to air.
+//! water: they would cut the stone under and beside a shallow river or lake to air, and its
+//! rim.
 //! [`WaterSeal`] closes such water again right after them, as Vanilla's carvers stay clear of
 //! water: the cave's ceiling stays below the bed.
 
@@ -289,16 +290,26 @@ impl WaterSeal {
         })
     }
 
-    /// Turns the air beside the water at `(x, y, z)` of the chunk to stone.
-    fn seal_sides(&self, chunk: &mut ChunkData<'_>, x: usize, y: i32, z: usize) {
+    /// Turns the air beside the water at `(x, y, z)` of the chunk to stone; at the water's
+    /// `surface` only where no lower water lies below it: there the water flows down.
+    fn seal_sides(&self, chunk: &mut ChunkData<'_>, x: usize, y: i32, z: usize, surface: bool) {
         for (dx, dz) in SIDES {
             let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
             if let (Ok(nx), Ok(nz)) = (usize::try_from(nx), usize::try_from(nz))
                 && chunk.get(nx, y, nz) == Some(self.air)
+                && !(surface && self.over_water(chunk, nx, y, nz))
             {
                 chunk.set(nx, y, nz, self.stone);
             }
         }
+    }
+
+    /// Whether the first block below the air at `(x, y, z)` of the chunk is water.
+    fn over_water(&self, chunk: &ChunkData<'_>, x: usize, mut y: i32, z: usize) -> bool {
+        while chunk.get(x, y, z) == Some(self.air) {
+            y -= 1;
+        }
+        chunk.get(x, y, z) == Some(self.water)
     }
 }
 
@@ -308,7 +319,8 @@ impl Hook for WaterSeal {
     }
 
     /// Walks each column down from the sky to its first solid block, layer by layer: air right
-    /// below water above the sea turns to stone, and so does air beside it below its surface.
+    /// below water above the sea turns to stone, and so does air beside it below its surface,
+    /// and beside its surface where no lower water lies below (a rim the carvers cut).
     fn run(&self, chunk: &mut ChunkData<'_>) {
         // Per column: Y of its water's surface, `DRY` while none was met, `DONE` once solid.
         const DONE: i32 = i32::MAX;
@@ -342,8 +354,8 @@ impl Hook for WaterSeal {
                     if *s == DRY {
                         *s = y;
                     }
-                    if y < *s {
-                        self.seal_sides(chunk, x, y, z);
+                    if y < *s || y >= self.sea_level {
+                        self.seal_sides(chunk, x, y, z, y == *s);
                     }
                     // The sea's water is the aquifers'.
                     *s < self.sea_level

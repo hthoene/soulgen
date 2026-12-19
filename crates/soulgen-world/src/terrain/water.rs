@@ -595,27 +595,34 @@ mod tests {
 
     /// The water bodies of an area of `model` far inland.
     fn inland(model: &Model) -> WaterBodies {
-        let x = (0..200)
+        inland_areas(model).next().unwrap()
+    }
+
+    /// The water bodies of areas 6000 blocks wide around inland points along the x axis, from
+    /// west to east.
+    fn inland_areas(model: &Model) -> impl Iterator<Item = WaterBodies> + '_ {
+        (0..200)
             .map(|i| f64::from(i * 512 - 50_000))
-            .find(|&x| {
+            .filter(|&x| {
                 soulgen_core::role::Land::column(model, x, 0.0)
                     .0
                     .continent
                     .coast_distance
                     > 1500.0
             })
-            .unwrap();
-        let mut bodies = WaterBodies::default();
-        model.water_bodies(
-            Bounds {
-                x0: x - 3000.0,
-                z0: -3000.0,
-                x1: x + 3000.0,
-                z1: 3000.0,
-            },
-            &mut bodies,
-        );
-        bodies
+            .map(|x| {
+                let mut bodies = WaterBodies::default();
+                model.water_bodies(
+                    Bounds {
+                        x0: x - 3000.0,
+                        z0: -3000.0,
+                        x1: x + 3000.0,
+                        z1: 3000.0,
+                    },
+                    &mut bodies,
+                );
+                bodies
+            })
     }
 
     /// The middle of a river's channel above the sea fills with water up to its level, the
@@ -657,28 +664,34 @@ mod tests {
     fn water_never_stands_open_beside() {
         let model = Arc::new(Model::new(&Config::default(), WorldSeed::new(7)).unwrap());
         let hook = WaterHook::new(&model, ColumnOwner::unique(), &Ids).unwrap();
-        let bodies = inland(&model);
-        let reaches = &bodies.reaches;
-        let fall = reaches
-            .iter()
-            .find_map(|r| r.fall.map(|t| r.point(f64::from(t))));
-        let lake = reaches.iter().find(|r| {
-            bodies.lakes.iter().any(|l| {
-                let b = l.bounds;
-                (b.x0..=b.x1).contains(&r.to[0]) && (b.z0..=b.z1).contains(&r.to[1])
-            })
-        });
-        let sea = reaches
-            .iter()
-            .find(|r| r.level[1] <= crate::as_f32(hook.sea_level) + 1.0);
-        let joint = reaches.iter().enumerate().find_map(|(i, r)| {
-            reaches[i + 1..]
+        let spots_of = |bodies: &WaterBodies| {
+            let reaches = &bodies.reaches;
+            let fall = reaches
                 .iter()
-                .any(|o| (o.to[0] - r.to[0]).abs() + (o.to[1] - r.to[1]).abs() < 0.5)
-                .then_some(r.to)
-        });
-        let spots = [fall, lake.map(|r| r.to), sea.map(|r| r.to), joint];
-        assert!(spots.iter().all(Option::is_some), "{spots:?}");
+                .find_map(|r| r.fall.map(|t| r.point(f64::from(t))));
+            let lake = reaches.iter().find(|r| {
+                bodies.lakes.iter().any(|l| {
+                    let b = l.bounds;
+                    (b.x0..=b.x1).contains(&r.to[0]) && (b.z0..=b.z1).contains(&r.to[1])
+                })
+            });
+            let sea = reaches
+                .iter()
+                .find(|r| r.level[1] <= crate::as_f32(hook.sea_level) + 1.0);
+            let joint = reaches.iter().enumerate().find_map(|(i, r)| {
+                reaches[i + 1..]
+                    .iter()
+                    .any(|o| (o.to[0] - r.to[0]).abs() + (o.to[1] - r.to[1]).abs() < 0.5)
+                    .then_some(r.to)
+            });
+            [fall, lake.map(|r| r.to), sea.map(|r| r.to), joint]
+        };
+        // The first inland area that has all four.
+        let spots = inland_areas(&model)
+            .take(8)
+            .map(|bodies| spots_of(&bodies))
+            .find(|spots| spots.iter().all(Option::is_some))
+            .expect("an inland area with a fall, a lake, the sea and a joint");
         for [sx, sz] in spots.into_iter().flatten() {
             let (chunks, [x0, z0]) = watered(&hook, sx, sz);
             let block = |x, y, z| block_at(&chunks, [x0, z0], x, y, z);

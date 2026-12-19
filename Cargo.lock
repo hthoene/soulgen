@@ -361,6 +361,7 @@ dependencies = [
 name = "soulgen-world"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "soulgen-config",
  "soulgen-core",
  "soulgen-noise",

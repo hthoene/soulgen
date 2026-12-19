@@ -35,11 +35,17 @@ pub struct Model {
 impl Model {
     /// The model of a world with `config` and `seed`.
     pub fn new(config: &Config, seed: WorldSeed) -> soulgen_core::Result<Self> {
-        let _ = config;
+        let continents = config
+            .section::<continents::ContinentsConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
             sea_level,
-            continents: Box::new(continents::NoiseContinents::new(seed, sea_level)),
+            continents: Box::new(continents::CellContinents::new(
+                &continents,
+                seed,
+                sea_level,
+            )),
             climate: Box::new(climate::NoiseClimate::new(seed)),
             landforms: vec![
                 Box::new(landform::Plains::new(seed)),

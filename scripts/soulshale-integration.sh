@@ -16,6 +16,7 @@ BRANCHES=(
     plugin-populate-dense-chunks
     generator-regional-feature-rules
     populate-batches-apart
+    populate-groups-keep-targets
 )
 TARGET=soulgen-integration
 

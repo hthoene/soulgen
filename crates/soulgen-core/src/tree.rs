@@ -107,6 +107,8 @@ pub enum Layer {
     /// Water filling a basin dug or walled for it (a hot spring's pool): replaces air, plants,
     /// decorations and the natural ground, never trees, water or unknown blocks.
     Fill,
+    /// Decorations under water (sea pickles, glow lichen on a lake bed): replace water only.
+    Submerged,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -364,7 +366,8 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 | Spot::Sand
                 | Spot::Rock,
             )
-            | (Layer::Clear, Spot::Plant | Spot::Decor) => true,
+            | (Layer::Clear, Spot::Plant | Spot::Decor)
+            | (Layer::Submerged, Spot::Water) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
             (Layer::Fill, s) => {
                 s.is_ground() || matches!(s, Spot::Air | Spot::Plant | Spot::Decor | Spot::Rock)

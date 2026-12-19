@@ -25,7 +25,7 @@ pub(super) struct Entry {
 }
 
 /// Every built-in kind; their indices are the kinds of [`super::Wonder`].
-pub(super) const REGISTRY: [Entry; 17] = [
+pub(super) const REGISTRY: [Entry; 18] = [
     Entry {
         options: |c| &c.floating_islands,
         kind: &FLOATING_ISLANDS,
@@ -91,6 +91,10 @@ pub(super) const REGISTRY: [Entry; 17] = [
         kind: &GREAT_CANYON,
     },
     Entry {
+        options: |c| &c.dripstone_grottos,
+        kind: &DRIPSTONE_GROTTOS,
+    },
+    Entry {
         options: |c| &c.sinter_terraces,
         kind: &SINTER_TERRACES,
     },
@@ -117,6 +121,8 @@ pub(super) struct Profile {
     sizes: (i32, i32),
     /// The footprint's radius: tenths of the size, and blocks added to them.
     radius: (i32, i32),
+    /// Whether trees and natural features keep off its footprint.
+    clears: bool,
 }
 
 impl WonderKind for Profile {
@@ -154,6 +160,10 @@ impl WonderKind for Profile {
 
     fn radius(&self, size: i32) -> i32 {
         size.saturating_mul(self.radius.0) / 10 + self.radius.1
+    }
+
+    fn clears(&self) -> bool {
+        self.clears
     }
 }
 
@@ -201,6 +211,7 @@ const FLOATING_ISLANDS: Profile = Profile {
     other: 0.0,
     sizes: (40, 240),
     radius: (5, 8),
+    clears: true,
 };
 
 const GIANT_ARCHES: Profile = Profile {
@@ -224,6 +235,7 @@ const GIANT_ARCHES: Profile = Profile {
     other: 0.0,
     sizes: (24, 120),
     radius: (6, 6),
+    clears: true,
 };
 
 const SEA_STACKS: Profile = Profile {
@@ -238,6 +250,7 @@ const SEA_STACKS: Profile = Profile {
     other: 1.0,
     sizes: (24, 200),
     radius: (5, 4),
+    clears: true,
 };
 
 const VOLCANOES: Profile = Profile {
@@ -252,6 +265,7 @@ const VOLCANOES: Profile = Profile {
     other: 0.0,
     sizes: (120, 480),
     radius: (5, 8),
+    clears: true,
 };
 
 const CENOTES: Profile = Profile {
@@ -266,6 +280,7 @@ const CENOTES: Profile = Profile {
     other: 0.0,
     sizes: (16, 80),
     radius: (5, 8),
+    clears: true,
 };
 
 const SEA_KARST: Profile = Profile {
@@ -280,6 +295,7 @@ const SEA_KARST: Profile = Profile {
     other: 1.0,
     sizes: (60, 260),
     radius: (5, 4),
+    clears: true,
 };
 
 const GIANT_TREES: Profile = Profile {
@@ -300,6 +316,7 @@ const GIANT_TREES: Profile = Profile {
     other: 0.0,
     sizes: (24, 80),
     radius: (5, 6),
+    clears: true,
 };
 
 const MUSHROOM_FORESTS: Profile = Profile {
@@ -314,6 +331,7 @@ const MUSHROOM_FORESTS: Profile = Profile {
     other: 0.0,
     sizes: (60, 260),
     radius: (5, 4),
+    clears: true,
 };
 
 const HOODOO_VALLEYS: Profile = Profile {
@@ -334,6 +352,7 @@ const HOODOO_VALLEYS: Profile = Profile {
     other: 0.0,
     sizes: (60, 260),
     radius: (5, 4),
+    clears: true,
 };
 
 const CRYSTAL_FIELDS: Profile = Profile {
@@ -354,7 +373,8 @@ const CRYSTAL_FIELDS: Profile = Profile {
     ],
     other: 0.0,
     sizes: (24, 90),
-    radius: (5, 6),
+    radius: (6, 16),
+    clears: true,
 };
 
 const GLOWING_LAKES: Profile = Profile {
@@ -369,6 +389,7 @@ const GLOWING_LAKES: Profile = Profile {
     other: 1.0,
     sizes: (16, 120),
     radius: (5, 4),
+    clears: false,
 };
 
 const HOT_SPRINGS: Profile = Profile {
@@ -388,6 +409,7 @@ const HOT_SPRINGS: Profile = Profile {
     other: 0.0,
     sizes: (16, 90),
     radius: (5, 6),
+    clears: true,
 };
 
 const SINTER_TERRACES: Profile = Profile {
@@ -411,6 +433,7 @@ const SINTER_TERRACES: Profile = Profile {
     other: 0.0,
     sizes: (16, 120),
     radius: (6, 10),
+    clears: true,
 };
 
 const WORLD_TREE: Profile = Profile {
@@ -425,6 +448,7 @@ const WORLD_TREE: Profile = Profile {
     other: 0.0,
     sizes: (70, 160),
     radius: (5, 8),
+    clears: true,
 };
 
 const FLOATING_ARCHIPELAGO: Profile = Profile {
@@ -439,6 +463,7 @@ const FLOATING_ARCHIPELAGO: Profile = Profile {
     other: 0.0,
     sizes: (200, 800),
     radius: (5, 8),
+    clears: true,
 };
 
 const CALDERA_LAKE: Profile = Profile {
@@ -453,6 +478,7 @@ const CALDERA_LAKE: Profile = Profile {
     other: 0.0,
     sizes: (300, 900),
     radius: (5, 8),
+    clears: true,
 };
 
 const GREAT_CANYON: Profile = Profile {
@@ -467,4 +493,28 @@ const GREAT_CANYON: Profile = Profile {
     other: 0.0,
     sizes: (400, 1600),
     radius: (5, 8),
+    clears: true,
+};
+
+const DRIPSTONE_GROTTOS: Profile = Profile {
+    name: "dripstone_grottos",
+    tier: WonderTier::Highlight,
+    fantasy: false,
+    ground: WonderGround::Land,
+    temperature: ANY,
+    humidity: ANY,
+    max_erosion: 1.0,
+    landforms: &[
+        ("hills", 1.0),
+        ("escarpments", 1.0),
+        ("mountains", 0.8),
+        ("canyons", 0.8),
+        ("karst", 0.8),
+        ("plateaus", 0.6),
+        ("mesas", 0.6),
+    ],
+    other: 0.0,
+    sizes: (8, 40),
+    radius: (10, 32),
+    clears: true,
 };

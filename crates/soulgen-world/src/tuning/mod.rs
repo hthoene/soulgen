@@ -4,19 +4,28 @@
 //!
 //! `[ores]` scales each ore's placed features and, through [`provinces`], makes regions of the
 //! world richer in the ores their geology favours and the rest poorer, so each ore's average
-//! stays its scale. `[features]` adds rules for any placed feature or tag and comes last, so it
-//! overrides `[ores]` and the modules' own rules.
+//! stays its scale. `[feature_boosts]` places decorative features (coral, geodes, glow lichen,
+//! dripstone, flowers) more often in the regions that suit them, through [`boosts`].
+//! `[features]` adds rules for any placed feature or tag and comes last, so it overrides the
+//! others and the modules' own rules.
 
+pub mod boosts;
 pub mod provinces;
 
 use std::sync::Arc;
 
 use soulgen_config::{Config, Problems, Section};
-use soulgen_core::pipeline::Pipeline;
+use soulgen_core::field::{ColumnSample, WorldModel};
+use soulgen_core::pipeline::{FeatureFactors, Pipeline};
+use soulgen_core::pos::ChunkPos;
+use soulgen_core::seed::WorldSeed;
 
 use crate::model::Model;
 use crate::to_f32;
-use provinces::{AridOptions, BasinOptions, MountainBeltOptions, Provinces, ShieldOptions};
+use boosts::{Boost, Boosts, BoostsConfig};
+use provinces::{
+    AridOptions, BasinOptions, FIELDS, MountainBeltOptions, Provinces, ShieldOptions, Weights,
+};
 
 soulgen_config::options! {
     /// Ores of the Overworld: how often the features step places each ore's Vanilla ore features, as a factor of
@@ -216,36 +225,50 @@ impl Section for FeaturesConfig {
 }
 
 /// Adds the feature rules of `[ores]` (regional where its provinces vary an ore, else where not
-/// Vanilla's) and then of `[features]`.
+/// Vanilla's), of `[feature_boosts]` (regional) and then of `[features]`.
 pub(crate) fn add_feature_rules(
     config: &Config,
+    seed: WorldSeed,
     model: &Arc<Model>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<()> {
-    let ores = config
-        .section::<OresConfig>()
-        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let features = config
-        .section::<FeaturesConfig>()
-        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let section_error = |e: soulgen_config::ConfigError| soulgen_core::Error::Config(e.to_string());
+    let ores = config.section::<OresConfig>().map_err(section_error)?;
+    let boosts = config.section::<BoostsConfig>().map_err(section_error)?;
+    let features = config.section::<FeaturesConfig>().map_err(section_error)?;
     let provinces = ores
         .provinces
-        .then(|| Provinces::new(&ores, Arc::clone(model)));
+        .then(|| Provinces::new(&ores, model))
+        .filter(|p| Ore::ALL.iter().any(|&o| p.varies(o)));
     for (index, ore) in Ore::ALL.into_iter().enumerate() {
         let scale = to_f32(ores.scale(ore));
         let regional = scale > 0.0 && provinces.as_ref().is_some_and(|p| p.varies(ore));
         for key in ore.features() {
             let feature = format!("minecraft:{key}");
             if regional {
-                let factor = u32::try_from(index).unwrap_or(u32::MAX);
-                pipeline.add_regional_feature_rule(feature, scale, factor);
+                pipeline.add_regional_feature_rule(feature, scale, factor_index(index));
             } else if (scale - 1.0).abs() > f32::EPSILON {
                 pipeline.add_feature_rule(feature, scale);
             }
         }
     }
-    if let Some(provinces) = provinces.filter(|p| Ore::ALL.iter().any(|&o| p.varies(o))) {
-        pipeline.set_feature_factors(Box::new(provinces));
+    let boosts = boosts
+        .enabled
+        .then(|| Boosts::new(&boosts, seed, model));
+    if boosts.is_some() {
+        for (index, boost) in Boost::ALL.into_iter().enumerate() {
+            for key in boost.features() {
+                let factor = factor_index(Ore::ALL.len() + index);
+                pipeline.add_regional_feature_rule(format!("minecraft:{key}"), 1.0, factor);
+            }
+        }
+    }
+    if provinces.is_some() || boosts.is_some() {
+        pipeline.set_feature_factors(Box::new(Regions {
+            model: Arc::clone(model),
+            provinces,
+            boosts,
+        }));
     }
     for rule in features.rules {
         pipeline.add_feature_rule(rule.feature, to_f32(rule.scale));
@@ -255,3 +278,41 @@ pub(crate) fn add_feature_rules(
 
 #[cfg(test)]
 mod tests;
+
+fn factor_index(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX)
+}
+
+/// The per-chunk factors of the regional feature rules: the ores' (in [`Ore::ALL`] order), then
+/// the boosts' (in [`Boost::ALL`] order), all from one climate sample at the chunk's centre; 1
+/// for a part that is off. Immutable, shared by every thread.
+#[derive(Debug)]
+struct Regions {
+    model: Arc<Model>,
+    provinces: Option<Provinces>,
+    boosts: Option<Boosts>,
+}
+
+impl FeatureFactors for Regions {
+    fn count(&self) -> usize {
+        Ore::ALL.len() + Boost::ALL.len()
+    }
+
+    fn factors(&self, chunk: ChunkPos, out: &mut [f32]) {
+        let mut column = [ColumnSample::default()];
+        let at = [chunk.min_block_x() + 8, chunk.min_block_z() + 8];
+        self.model.sample(&[at], FIELDS, &mut column);
+        let weights = Weights::of(&column[0]);
+        let ores = self
+            .provinces
+            .as_ref()
+            .map_or([1.0; 8], |p| p.factors_at(&weights));
+        let boosts = self
+            .boosts
+            .as_ref()
+            .map_or([1.0; 5], |b| b.factors_at(&column[0], &weights, at[0], at[1]));
+        for (o, f) in out.iter_mut().zip(ores.into_iter().chain(boosts)) {
+            *o = f;
+        }
+    }
+}

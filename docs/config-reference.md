@@ -2348,6 +2348,70 @@ Emerald.
 
 Type `f64`, default `1.0`, range `0.1..=10.0`.
 
+## `[feature_boosts]`
+
+Feature boosts: Vanilla's decorative features placed more often where the landscape
+suits them, each only in the biomes that have it. A boost is the factor in the heart of
+its region (1: as in Vanilla); outside the regions nothing changes, except geodes,
+which are balanced so the land has as many as in Vanilla.
+
+### `feature_boosts.enabled`
+
+Whether the boosts apply.
+
+Type `bool`, default `true`.
+
+### `feature_boosts.coral`
+
+Coral reefs and sea pickles in warm seas near the coast (lagoons).
+
+Type `f64`, default `3.0`, range `1.0..=16.0`.
+
+### `feature_boosts.geodes`
+
+Amethyst geodes in the mountain belts (volcanic rock); balanced, so there are fewer
+elsewhere and the land keeps Vanilla's number of geodes and budding amethyst.
+
+Type `f64`, default `2.5`, range `1.0..=10.0`.
+
+### `feature_boosts.glow_lichen`
+
+Glow lichen in the caves under humid land.
+
+Type `f64`, default `2.5`, range `1.0..=16.0`.
+
+### `feature_boosts.dripstone`
+
+Dripstone (clusters, large and pointed dripstone) in the dripstone caves under humid
+land far inland (karst).
+
+Type `f64`, default `2.0`, range `1.0..=16.0`.
+
+### `feature_boosts.flowers`
+
+Flowers, wildflowers and sunflowers in flower valleys.
+
+Type `f64`, default `4.0`, range `1.0..=16.0`.
+
+### `feature_boosts.flower_valley_spacing_blocks`
+
+Average distance between flower valleys, in blocks.
+
+Type `f64`, default `320.0`, range `64.0..=4096.0`.
+
+### `feature_boosts.flower_valley_density`
+
+Share of the possible flower valleys that bloom: below 1 leaves random gaps.
+
+Type `f64`, default `0.7`, range `0.0..=1.0`.
+
+### `feature_boosts.flower_valley_radius_blocks`
+
+Radius of the largest flower valleys, in blocks; each is between half and all of
+it. At most half the spacing.
+
+Type `f64`, default `96.0`, range `16.0..=1024.0`.
+
 ## `[features]`
 
 Features: rules for any of the built-in placed features, applied after `[ores]` and

@@ -13,7 +13,9 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
+use soulgen_core::role::WonderTier;
 use soulgen_world::nature::{Kind, Sites};
+use soulgen_world::wonders::Wonders;
 
 /// Blocks between two samples of a walk.
 const STEP: f64 = 4.0;
@@ -106,6 +108,29 @@ impl Sights for Sites {
                 kind: site.kind.name(),
                 tier,
                 size: site.size,
+            });
+        }
+    }
+}
+
+/// The wonders: highlights and legendary sights.
+impl Sights for Wonders {
+    fn around(&self, area: [i32; 4], out: &mut Vec<Sight>) {
+        let mut found = Vec::new();
+        Wonders::around(self, area, &mut found);
+        for w in found {
+            let Some(kind) = self.kind(w.kind) else {
+                continue;
+            };
+            out.push(Sight {
+                x: w.x,
+                z: w.z,
+                kind: kind.name(),
+                tier: match kind.tier() {
+                    WonderTier::Highlight => Tier::Highlight,
+                    WonderTier::Legendary => Tier::Legendary,
+                },
+                size: w.size,
             });
         }
     }

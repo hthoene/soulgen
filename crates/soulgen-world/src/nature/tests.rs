@@ -57,7 +57,8 @@ fn only(kind: Kind) -> NatureConfig {
 /// The populate pipeline of `config` on `plot`'s ids for landform `landform`, with trees.
 fn pipeline(plot: &Plot, config: &NatureConfig, landform: &'static str, trees: bool) -> Pipeline {
     let mut pipeline = Pipeline::default();
-    let (hook, clearings) = build(config, SEED, &plot.names, Arc::new(Stub(landform))).unwrap();
+    let (hook, clearings) =
+        build(config, SEED, &plot.names, Arc::new(Stub(landform)), None).unwrap();
     pipeline.add_hook(hook.unwrap());
     if trees {
         let trees = TreesConfig::default();

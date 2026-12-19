@@ -1,5 +1,7 @@
 # calm: the calmer, realistic look. Natural relief stays livelier than SoulGen's first worlds,
-# with lower hills, gentler plains and rounder crests; no exaggerated landforms (tepuis).
+# with lower hills, gentler plains and rounder crests; no exaggerated landforms (tepuis), no
+# fantasy elements, and the natural highlights (sea stacks, cenotes, giant trees, hoodoo valleys,
+# the great canyon) stand less often.
 
 [landforms.plains]
 height_blocks = 14.0
@@ -28,3 +30,12 @@ enabled = false
 
 [landforms.dunes]
 height_blocks = 20.0
+
+[fantasy]
+enabled = false
+
+[wonders.highlight]
+fill = 0.5
+
+[wonders.legendary]
+fill = 0.6

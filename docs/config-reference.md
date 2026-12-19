@@ -1164,9 +1164,49 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
 
+## `[fantasy]`
+
+Fantasy: the elements beyond the realistic look, all at once.
+
+### `fantasy.enabled`
+
+Whether fantasy elements appear at all. Off, the world keeps its natural highlights
+only (the calm preset).
+
+Type `bool`, default `true`.
+
+### `fantasy.intensity`
+
+How often fantasy elements appear, as a factor on each one's frequency: 0 none, 1
+as tuned, 2 twice as often.
+
+Type `f64`, default `1.0`, range `0.0..=2.0`.
+
 ## `[wonders]`
 
-Wonders: the sited highlights of the landscape, by tier.
+Wonders: the sited highlights of the landscape, their tiers and their kinds. Kinds whose
+shapes are still to come are off; switched on, they already keep their ground clear of
+trees and rocks and show on the wonder map.
+
+### `wonders.enabled`
+
+Whether wonders stand at all.
+
+Type `bool`, default `true`.
+
+### `wonders.spawn_clearance_blocks`
+
+Blocks every wonder's footprint keeps from the spawn; the spawn prefers a place with
+a wonder in view just beyond.
+
+Type `i32`, default `300`, range `0..=4096`.
+
+### `wonders.structure_clearance_blocks`
+
+Blocks every wonder's footprint keeps from the building ground of every structure
+that may start there (villages, outposts, temples, ...).
+
+Type `i32`, default `40`, range `0..=512`.
 
 ### `wonders.highlight`
 
@@ -1273,6 +1313,518 @@ The farthest a wonder of a cluster stands from the first one, in blocks; below
 `cell_blocks`.
 
 Type `i32`, default `1024`, range `16..=16384`.
+
+### `wonders.floating_islands`
+
+Floating islands (fantasy, highlight): groups of islands with waterfalls above
+meadows, plains and forests; size: the spread of the group.
+
+Table (`KindOptions`).
+
+### `wonders.floating_islands.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.floating_islands.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.floating_islands.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `wonders.floating_islands.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `160`, range `1..=4096`.
+
+### `wonders.giant_arches`
+
+Giant arches (fantasy, highlight): rock arches and natural bridges over valleys and
+gorges of mesas, canyons, plateaus and mountains; size: the span.
+
+Table (`KindOptions`).
+
+### `wonders.giant_arches.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.giant_arches.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.giant_arches.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.giant_arches.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `90`, range `1..=4096`.
+
+### `wonders.sea_stacks`
+
+Sea stacks (natural, highlight): pillars, sea arches and skerries off rocky coasts,
+in shallow water only; size: the spread of the group.
+
+Table (`KindOptions`).
+
+### `wonders.sea_stacks.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.sea_stacks.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.sea_stacks.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `40`, range `1..=4096`.
+
+### `wonders.sea_stacks.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `wonders.volcanoes`
+
+Volcanoes (fantasy, highlight): cones with a lava crater in the mountains, never in
+village biomes; size: the width of the base.
+
+Table (`KindOptions`).
+
+### `wonders.volcanoes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.volcanoes.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.volcanoes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `160`, range `1..=4096`.
+
+### `wonders.volcanoes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `400`, range `1..=4096`.
+
+### `wonders.cenotes`
+
+Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
+and jungle; size: the width of the opening.
+
+Table (`KindOptions`).
+
+### `wonders.cenotes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.cenotes.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.cenotes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `20`, range `1..=4096`.
+
+### `wonders.cenotes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `wonders.sea_karst`
+
+Sea karst (fantasy, highlight): bays full of rock pillars off warm coasts; size: the
+spread of the bay.
+
+Table (`KindOptions`).
+
+### `wonders.sea_karst.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.sea_karst.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.sea_karst.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.sea_karst.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `wonders.giant_trees`
+
+Giant trees (natural, highlight): trees 30–60 blocks high with root caves in
+forests; size: the height.
+
+Table (`KindOptions`).
+
+### `wonders.giant_trees.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.giant_trees.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.giant_trees.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.giant_trees.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `wonders.mushroom_forests`
+
+Giant mushroom forests (fantasy, highlight): huge glowing mushrooms in dark forests
+and swamps; size: the spread of the forest.
+
+Table (`KindOptions`).
+
+### `wonders.mushroom_forests.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.mushroom_forests.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.mushroom_forests.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.mushroom_forests.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `wonders.hoodoo_valleys`
+
+Hoodoo valleys (natural, highlight): stone forests of banded hoodoos in badlands
+and deserts; size: the spread of the valley.
+
+Table (`KindOptions`).
+
+### `wonders.hoodoo_valleys.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.hoodoo_valleys.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.hoodoo_valleys.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.hoodoo_valleys.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `wonders.crystal_fields`
+
+Crystal fields (fantasy, highlight): hollows with amethyst spires on calcite and
+tuff in hills and mountains; size: the width of the hollow.
+
+Table (`KindOptions`).
+
+### `wonders.crystal_fields.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.crystal_fields.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.crystal_fields.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.crystal_fields.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `wonders.glowing_lakes`
+
+Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
+width of the glowing part.
+
+Table (`KindOptions`).
+
+### `wonders.glowing_lakes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.glowing_lakes.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.glowing_lakes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.glowing_lakes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.hot_springs`
+
+Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
+cold mountains and plateaus; size: the spread of the basin.
+
+Table (`KindOptions`).
+
+### `wonders.hot_springs.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.hot_springs.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.hot_springs.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `20`, range `1..=4096`.
+
+### `wonders.hot_springs.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `wonders.world_tree`
+
+The world tree (fantasy, legendary): one tree of 80 blocks and more; size: the
+height.
+
+Table (`KindOptions`).
+
+### `wonders.world_tree.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.world_tree.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.world_tree.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.world_tree.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `wonders.floating_archipelago`
+
+A floating archipelago (fantasy, legendary): 20 and more floating islands joined by
+bridges of fallen logs; size: the spread.
+
+Table (`KindOptions`).
+
+### `wonders.floating_archipelago.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.floating_archipelago.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.floating_archipelago.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `300`, range `1..=4096`.
+
+### `wonders.floating_archipelago.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `600`, range `1..=4096`.
+
+### `wonders.caldera_lake`
+
+A caldera lake (fantasy, legendary): a vast volcano crater with a lake and an
+island; size: the width of the caldera.
+
+Table (`KindOptions`).
+
+### `wonders.caldera_lake.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.caldera_lake.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.caldera_lake.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `400`, range `1..=4096`.
+
+### `wonders.caldera_lake.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `700`, range `1..=4096`.
+
+### `wonders.great_canyon`
+
+A great canyon (natural, legendary): a gorge across hot, dry land with bridges;
+size: the length.
+
+Table (`KindOptions`).
+
+### `wonders.great_canyon.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `wonders.great_canyon.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.great_canyon.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `600`, range `1..=4096`.
+
+### `wonders.great_canyon.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `1200`, range `1..=4096`.
 
 ## `[surface]`
 

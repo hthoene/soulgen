@@ -144,6 +144,8 @@ pub struct Sites {
     sizes: [(i32, i32); 6],
     /// The site of each cell asked for lately: every chunk around a cell asks for it.
     cache: Cache<(i32, i32), Option<Site>>,
+    /// Ground no feature stands on: the wonders' footprints.
+    keep_off: Option<Arc<dyn Clearings>>,
 }
 
 impl Sites {
@@ -189,6 +191,16 @@ impl Sites {
             most,
             sizes: features.map(|(_, o)| (o.min_size, o.max_size)),
             cache: Cache::new(CACHE_CAPACITY),
+            keep_off: None,
+        }
+    }
+
+    /// The sites, none of them on `ground` (the wonders' footprints).
+    #[must_use]
+    pub fn keeping_off(self, ground: Arc<dyn Clearings>) -> Self {
+        Self {
+            keep_off: Some(ground),
+            ..self
         }
     }
 
@@ -252,7 +264,7 @@ impl Sites {
         #[expect(clippy::cast_possible_truncation, reason = "sizes stay below 33")]
         let size = (size.floor() as i32).clamp(low, high);
         let r = kind.radius(size);
-        if self.on_structure_site(x, z, r + SITE_MARGIN) {
+        if self.kept_off(x, z, r) || self.on_structure_site(x, z, r + SITE_MARGIN) {
             return None;
         }
         Some(Site {
@@ -264,6 +276,19 @@ impl Sites {
             // Mountains and peaks have angular rocks, plains round ones.
             blocky: (1.0 - (1.0 - factor) * 2.5).clamp(0.0, 1.0),
             seed: mix64(h ^ 0x0b0d),
+        })
+    }
+
+    /// Whether a feature of radius `r` at `(x, z)` would reach ground it keeps off.
+    fn kept_off(&self, x: i32, z: i32, r: i32) -> bool {
+        self.keep_off.as_ref().is_some_and(|ground| {
+            let mut discs = [Disc::default(); 4];
+            let n = ground.discs([x - r, z - r, x + r, z + r], &mut discs);
+            discs
+                .get(..n)
+                .unwrap_or(&[])
+                .iter()
+                .any(|d| d.near(x, z, r))
         })
     }
 

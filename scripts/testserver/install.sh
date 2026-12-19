@@ -35,6 +35,10 @@ control-socket = "control.sock"
 [bedrock]
 enabled = true
 EOF
+# The Overworld generates with SoulGen (stored in a world when it is created).
+grep -q '^\[worlds\."minecraft:overworld"\.generation\]' soulshale.toml ||
+    printf '\n[worlds."minecraft:overworld".generation]\ngenerator = "plugin:soulgen"\n' \
+        >> soulshale.toml
 
 # Replace by rename, so the running server keeps its open files until the restart.
 put() { # <source> <target>

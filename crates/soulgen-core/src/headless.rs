@@ -18,6 +18,8 @@ pub struct OwnedChunk {
     pub blocks: Vec<u32>,
     /// Biome ids of the 4×4×4 cells.
     pub biomes: Vec<u32>,
+    /// Positions hooks marked for post-processing, as in [`ChunkData::marks`].
+    pub marks: Vec<[i32; 3]>,
 }
 
 impl OwnedChunk {
@@ -30,6 +32,7 @@ impl OwnedChunk {
             height,
             blocks: vec![fill; 16 * 16 * h],
             biomes: vec![biome; 4 * 4 * h.div_ceil(4)],
+            marks: Vec::new(),
         }
     }
 
@@ -42,6 +45,7 @@ impl OwnedChunk {
             height: self.height,
             blocks: &mut self.blocks,
             biomes: &mut self.biomes,
+            marks: &mut self.marks,
         }
     }
 }

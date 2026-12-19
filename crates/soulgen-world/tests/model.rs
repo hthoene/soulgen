@@ -60,16 +60,14 @@ fn columns_do_not_depend_on_order_threads_or_batches() {
 
 /// The default model without rivers, for tests of climate and landforms over areas so wide
 /// that planning their drainage would take minutes.
-fn without_rivers() -> Model {
-    let config = soulgen_world::config::schema()
-        .load("test", "[rivers]\nenabled = false\n")
-        .unwrap();
-    Model::new(&config, SEED).unwrap()
+fn without_rivers() -> Result<Model, Box<dyn std::error::Error>> {
+    let config = soulgen_world::config::schema().load("test", "[rivers]\nenabled = false\n")?;
+    Ok(Model::new(&config, SEED)?)
 }
 
 #[test]
 fn the_world_has_land_and_ocean_and_every_landform() {
-    let model = without_rivers();
+    let model = without_rivers().unwrap();
     let (mut land, mut ocean) = (0, 0);
     let mut landforms = [0; 8];
     // Regions are as large as the default biome scale makes them.
@@ -95,7 +93,7 @@ fn the_world_has_land_and_ocean_and_every_landform() {
 /// the ground under the peaks' inputs is mountainous.
 #[test]
 fn peak_and_badlands_inputs_occur_on_fitting_ground() {
-    let model = without_rivers();
+    let model = without_rivers().unwrap();
     let (mut peaks, mut land, mut badlands, mut wooded) = (Vec::new(), Vec::new(), 0, 0);
     for z in (-24_576..24_576).step_by(96) {
         for x in (-24_576..24_576).step_by(96) {

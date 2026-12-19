@@ -111,10 +111,10 @@ chooses each biome, and how large biomes are.
 ### `climate.biome_scale`
 
 How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+Vanilla's sizes, 6 biomes six times as wide (36 times the area). The nearest
 biome of each kind is about this factor farther away than in Vanilla.
 
-Type `f64`, default `3.0`, range `0.5..=8.0`.
+Type `f64`, default `6.0`, range `0.5..=12.0`.
 
 ## `[landforms]`
 

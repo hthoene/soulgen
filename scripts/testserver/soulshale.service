@@ -1,0 +1,23 @@
+[Unit]
+Description=Soulshale test server with SoulGen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=soulshale
+Group=soulshale
+WorkingDirectory=/opt/soulshale
+ExecStart=/opt/soulshale/soulshale
+# `/stop` exits with 0; crashes and `/soulshale restart` (exit code 75) start it again.
+Restart=on-failure
+RestartSec=5
+# Soulshale sizes its caches from this cgroup limit; the rest of the 4 GB box stays free for
+# the system and SSH.
+MemoryMax=3G
+LimitNOFILE=65536
+# SIGTERM saves the worlds and stops like `/stop`.
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

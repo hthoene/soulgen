@@ -1,0 +1,77 @@
+[workspace]
+resolver = "3"
+# The first tool adds "tools/*" (a glob that matches nothing fails).
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace.dependencies]
+# Internal crates.
+soulgen-config = { path = "crates/soulgen-config" }
+soulgen-core = { path = "crates/soulgen-core" }
+soulgen-noise = { path = "crates/soulgen-noise" }
+soulgen-world = { path = "crates/soulgen-world" }
+
+# External crates. Every new one needs a reason here and passes `cargo deny check`.
+# The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md).
+soulshale-plugin = "1.0.1"
+# Configuration files (TOML) into typed structs.
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+# Lints of every crate (`[lints] workspace = true`); docs/CODE_GUIDELINES.md explains them.
+# `scripts/check.sh` runs clippy with `-D warnings`, so every warning fails the check.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+# No crash points: the generator runs inside the server (tests are exempt, see clippy.toml).
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+# Every `allow` names its reason; `expect` instead of `allow` so stale ones are noticed.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
+pedantic = { level = "warn", priority = -1 }
+# `#[must_use]` on every pure function adds clutter without catching real mistakes.
+must_use_candidate = "allow"
+# Internal crates document errors and panics where it matters, not on every function.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# Names like `noise::NoiseParams` are the clearer ones in this code base.
+module_name_repetitions = "allow"
+# Coordinates are `x`, `y`, `z`, and derived values `dx`, `x0`, `x1`: the clearest names in maths.
+many_single_char_names = "allow"
+similar_names = "allow"
+# `#[inline(always)]` marks measured hot paths (noise sampling, column loops).
+inline_always = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies build once; optimised, so tests and previews run at a useful speed.
+opt-level = 3
+debug = false
+
+# Noise is the hot path of every test that generates terrain.
+[profile.dev.package.soulgen-noise]
+opt-level = 3
+
+[profile.release]
+# One plugin library: whole-program optimisation pays off and costs one build.
+lto = "fat"
+codegen-units = 1
+# A panic is caught at the ABI boundary by the SDK's guard; it must unwind to get there.
+panic = "unwind"

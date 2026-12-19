@@ -16,6 +16,7 @@ BRANCHES=(
     generator-feature-rules
     generator-spawn
     plugin-populate-dense-chunks
+    generator-regional-feature-rules
 )
 TARGET=soulgen-integration
 

@@ -26,8 +26,12 @@ def main():
         sys.exit(f"no runs in {path}")
     first = runs[0]
     print(f"# Pregen benchmark: {title}\n")
+    where = (f"{first['areas']} squares on the circle through {first['center']}, "
+             f"{first['center']}" if first.get("areas", 1) > 1
+             else f"square around {first['center']}, {first['center']}" if "center" in first
+             else "one square")
     print(f"{first['version']}; {first['dimension']}; profile {first['profile']}; "
-          f"{first['chunks']} chunks measured per run; budget "
+          f"{first['chunks']} chunks measured per run ({where}); budget "
           f"{first['cpu']} cores, {first['memory_budget_mib']} MiB; median of "
           f"{max(r['run'] for r in runs)} run(s); load average up to "
           f"{max(r.get('load_1m', 0) for r in runs)} (the server adds about its cores; more: "

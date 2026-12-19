@@ -11,11 +11,16 @@ finish line; RSS is sampled every 0.25 s meanwhile.
 
   pregen.py --server <soulshale binary> --plugin <soulgen plugin folder> --work <dir>
             [--generators vanilla,soulgen] [--dimension D] [--runs N] [--radius R] [--warm-up W]
-            [--center C] [--seed S] [--profile P] [--cpu N] [--memory MiB]
+            [--center C] [--areas N] [--seed S] [--profile P] [--cpu N] [--memory MiB]
+
+With --areas N the measured squares are N, evenly on the circle around 0, 0 through C, C (the
+first at C, C): SoulGen's biomes are far larger than Vanilla's, so one square holds only a few
+of them, and its chunk rate is that of those biomes, not the world's.
 """
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -116,10 +121,20 @@ def command(control, line):
 
 
 def pregen(control, dimension, center, radius):
-    """Pregenerates a square; returns (seconds from confirm until finished, chunks)."""
-    feedback = command(control, f"soulshale pregen start {dimension} center {center} {center} "
-                                f"radius {radius} shape square")
-    chunks = int(re.sub(r"\D", "", re.search(r"Chunks: ([\d,.]+)", feedback).group(1)))
+    """Pregenerates a square around block `center` (x, z); returns (seconds from confirm until
+    finished, chunks)."""
+    x, z = center
+    # The previous pregeneration logs its finish line a moment before it lets a new one start.
+    for _ in range(60):
+        feedback = command(control, f"soulshale pregen start {dimension} center {x} {z} "
+                                    f"radius {radius} shape square")
+        found = re.search(r"Chunks: ([\d,.]+)", feedback)
+        if found or "already" not in feedback:
+            break
+        time.sleep(0.5)
+    if not found:
+        sys.exit(f"the pregeneration did not start: {feedback}")
+    chunks = int(re.sub(r"\D", "", found.group(1)))
     start = time.monotonic()
     command(control, "soulshale pregen confirm")
     while True:
@@ -132,6 +147,15 @@ def pregen(control, dimension, center, radius):
         # The finish line of an earlier pregeneration may come more than once.
         if int(re.sub(r"\D", "", found.group(2))) == chunks:
             return time.monotonic() - start, chunks
+
+
+def areas(center, count):
+    """The centres of `count` squares, evenly on the circle around 0, 0 through (center,
+    center), the first there."""
+    radius = math.hypot(center, center)
+    start = math.atan2(center, center)
+    return [(round(radius * math.cos(start + 2 * math.pi * i / count)),
+             round(radius * math.sin(start + 2 * math.pi * i / count))) for i in range(count)]
 
 
 def measure(args, name, generator, plugin, run):
@@ -151,11 +175,14 @@ def measure(args, name, generator, plugin, run):
         control, version = connect(folder, server)
         pid = server.pid
         rss_start = status_kib(pid, "VmRSS")
-        _, warm_up = pregen(control, args.dimension, 0, args.warm_up)
+        _, warm_up = pregen(control, args.dimension, (0, 0), args.warm_up)
         sampler = Sampler(pid)
         sampler.start()
         cpu0 = cpu_seconds(pid)
-        seconds, chunks = pregen(control, args.dimension, args.center, args.radius)
+        seconds, chunks = 0, 0
+        for center in areas(args.center, args.areas):
+            area_seconds, area_chunks = pregen(control, args.dimension, center, args.radius)
+            seconds, chunks = seconds + area_seconds, chunks + area_chunks
         cpu = cpu_seconds(pid) - cpu0
         load = os.getloadavg()[0]
         sampler.stopped.set()
@@ -206,6 +233,7 @@ def main():
     parser.add_argument("--radius", type=int, default=1024)
     parser.add_argument("--warm-up", type=int, default=512)
     parser.add_argument("--center", type=int, default=100_000)
+    parser.add_argument("--areas", type=int, default=1)
     parser.add_argument("--seed", default="soulgen")
     parser.add_argument("--profile", default="balanced")
     parser.add_argument("--cpu", type=int, default=6)
@@ -221,7 +249,8 @@ def main():
     for run in range(1, args.runs + 1):
         for name in names:
             result = measure(args, name, GENERATORS[name], args.plugin, run)
-            result.update(dimension=args.dimension, profile=args.profile, cpu=args.cpu,
+            result.update(dimension=args.dimension, profile=args.profile, center=args.center,
+                          areas=args.areas, cpu=args.cpu,
                           memory_budget_mib=args.memory)
             print(json.dumps(result), flush=True)
 

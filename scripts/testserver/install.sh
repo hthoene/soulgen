@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Runs as root on the test server from the folder `scripts/deploy-testserver.sh` unpacked: sets
+# the server up on the first run (user, folder, first settings, systemd unit), installs the new
+# programs and restarts the service. Settings the server folder already has are kept.
+# Never touches SSH or the firewall.
+set -euo pipefail
+stage=$(cd "$(dirname "$0")" && pwd)
+dir=/opt/soulshale
+
+id soulshale >/dev/null 2>&1 ||
+    useradd --system --home-dir "$dir" --shell /usr/sbin/nologin soulshale
+install -d -o soulshale -g soulshale "$dir" "$dir/plugins"
+cd "$dir"
+
+first() { # <file>: writes stdin to the file unless it exists
+    [[ -e $1 ]] || { cat > "$1"; chown soulshale:soulshale "$1"; }
+}
+first eula.txt <<< "eula=true"
+first server.properties <<'EOF'
+motd=SoulGen test server
+level-seed=soulgen
+online-mode=true
+server-port=25565
+EOF
+# Anvil so region files can be fetched for soulgen-render; Bedrock on its default port 19132.
+first soulshale.toml <<'EOF'
+profile = "balanced"
+
+[storage]
+world-format = "anvil"
+
+[admin]
+control-socket = "control.sock"
+
+[bedrock]
+enabled = true
+EOF
+
+# Replace by rename, so the running server keeps its open files until the restart.
+put() { # <source> <target>
+    install -o soulshale -g soulshale "$1" "$2.new"
+    mv -f "$2.new" "$2"
+}
+put "$stage/soulshale" soulshale
+for plugin in "$stage"/plugins/*/; do
+    id=$(basename "$plugin")
+    # Also the plugin's data folder: it writes its config.toml there.
+    install -d -o soulshale -g soulshale "plugins/$id"
+    for file in "$plugin"*; do
+        put "$file" "plugins/$id/$(basename "$file")"
+    done
+done
+put "$stage/control.py" control.py
+
+install -m 644 "$stage/soulshale.service" /etc/systemd/system/soulshale.service
+systemctl daemon-reload
+systemctl enable -q soulshale
+systemctl restart soulshale
+python3 control.py control.sock ready 300

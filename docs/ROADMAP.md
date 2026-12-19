@@ -50,7 +50,7 @@ S5–S7 are optional; SoulGen works without them.
 | # | Package | Content | Depends on |
 |---|---|---|---|
 | T1 | Renderer (#4) | region file reader `soulgen-anvil`, top-down maps, cross-sections, 3D renders; field maps via C4 | skeleton |
-| T2 | Benchmarks | micro benchmarks per hot crate; pregen chunk rate and RSS against a Vanilla world | skeleton |
+| T2 | Benchmarks | micro benchmarks per hot crate; pregen chunk rate and RSS against a Vanilla world (`scripts/bench-pregen.sh`) | skeleton |
 | T3 | Test server | Soulshale with the plugin on the user's machine (6 cores, 4 GiB), joinable; scripted pregen of a test area | C3 for SoulGen terrain |
 | #5 | Coverage inventory and checker | Vanilla biome → blocks inventory; checker over region files | T1 reader |
 | C1 | Core foundations | noise (gradient 2D/3D, fractal, ridged, domain warp, cell), cache (sharded LRU + `OnceLock`), per-thread scratch and column cache, golden/determinism test helpers, benchmarks | skeleton |

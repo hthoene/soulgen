@@ -7,6 +7,7 @@ use std::fmt;
 use crate::chunk::ChunkData;
 use crate::density::Density;
 use crate::hook::{Hook, Step};
+use crate::pos::ChunkPos;
 
 /// Chooses where a new world's spawn search starts.
 pub trait SpawnFinder: Send + Sync + fmt::Debug {
@@ -22,6 +23,7 @@ pub struct Pipeline {
     hooks: Vec<Box<dyn Hook>>,
     feature_rules: Vec<FeatureRule>,
     spawn: Option<Box<dyn SpawnFinder>>,
+    feature_factors: Option<Box<dyn FeatureFactors>>,
 }
 
 /// How often the host's built-in features step places a placed feature compared to Vanilla.
@@ -32,6 +34,19 @@ pub struct FeatureRule {
     /// 0 skips the feature, 1 keeps Vanilla's placements, 0.5 places each with probability
     /// one half; at most 64.
     pub scale: f32,
+    /// The index of the per-chunk factor ([`FeatureFactors`]) the scale is multiplied by in
+    /// each decorated chunk; `None`: the scale holds everywhere.
+    pub factor: Option<u32>,
+}
+
+/// Per-chunk factors of feature rules ([`FeatureRule::factor`]): how much richer or poorer in
+/// some features a region is. Called from many threads at once, once per decorated chunk.
+pub trait FeatureFactors: Send + Sync + fmt::Debug {
+    /// The number of factors (at most 63).
+    fn count(&self) -> usize;
+    /// Writes the factors for decorating `chunk` to `out` ([`Self::count`] entries); each a
+    /// pure function of the chunk.
+    fn factors(&self, chunk: ChunkPos, out: &mut [f32]);
 }
 
 impl Pipeline {
@@ -50,6 +65,22 @@ impl Pipeline {
         self.feature_rules.push(FeatureRule {
             feature: feature.into(),
             scale,
+            factor: None,
+        });
+    }
+
+    /// Adds a feature rule whose scale is multiplied by per-chunk factor `factor`
+    /// ([`Self::set_feature_factors`]).
+    pub fn add_regional_feature_rule(
+        &mut self,
+        feature: impl Into<String>,
+        scale: f32,
+        factor: u32,
+    ) {
+        self.feature_rules.push(FeatureRule {
+            feature: feature.into(),
+            scale,
+            factor: Some(factor),
         });
     }
 
@@ -67,6 +98,16 @@ impl Pipeline {
     /// spawn finder or when it finds no place.
     pub fn spawn(&self) -> Option<[i32; 3]> {
         self.spawn.as_ref().and_then(|s| s.find())
+    }
+
+    /// Sets what computes the per-chunk factors of the regional feature rules.
+    pub fn set_feature_factors(&mut self, factors: Box<dyn FeatureFactors>) {
+        self.feature_factors = Some(factors);
+    }
+
+    /// What computes the per-chunk factors, if any regional rule needs them.
+    pub fn feature_factors(&self) -> Option<&dyn FeatureFactors> {
+        self.feature_factors.as_deref()
     }
 
     /// The density functions.

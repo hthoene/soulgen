@@ -49,7 +49,7 @@ and beards (gap analysis, alternative B). It doubles the terrain model and loses
 | `NOISE` | on, with SoulGen's density functions | hook: water of rivers and lakes above sea level, waterfalls | caves, aquifers, ore veins and beards stay Vanilla's |
 | `SURFACE` (+ carvers) | on | hook: riverbeds, banks, jungle paths, cliff faces | every biome's surface blocks stay; SoulGen refines |
 | `CAVES` | on | none | carvers run on the shaped terrain |
-| `DECORATIONS` | on, filtered (PR S4) | none | flowers, grass, ores, geodes, springs, ...; Vanilla trees off where SoulGen grows its own, diamonds scaled |
+| `DECORATIONS` | on, filtered (PR S4) | none | flowers, grass, ores, geodes, springs, ...; Vanilla trees off where SoulGen grows its own; ores scaled per region ([ore provinces](design/ore-provinces.md)), diamonds 0.5× |
 | `STRUCTURES` | on | none | every structure, unchanged |
 | `POPULATE` | – | trees, vegetation on paths, waterfall details | after features, on the 3×3 chunks around each chunk |
 | `MOBS` | on | none | spawns follow the biomes |

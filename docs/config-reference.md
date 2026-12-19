@@ -1774,3 +1774,309 @@ Type `f64`, default `0.4`, range `0.0..=1.0`.
 Share of its trees lying fallen on the ground, `0..=1`.
 
 Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+## `[ores]`
+
+Ores of the Overworld: how often the features step places each ore's Vanilla ore features, as a factor of
+Vanilla's world average (1 is Vanilla, 0.5 half as many, 0 none), and the ore provinces:
+regions whose geology makes them richer in some ores (`docs/design/ore-provinces.md`).
+Ore veins in the terrain (large iron and copper veins) and loot are not changed.
+Switching an ore off makes it unobtainable from ore blocks; the defaults never do.
+
+### `ores.provinces`
+
+Whether ore provinces vary the ores by region; without them every ore is spread
+evenly at its scale, as in Vanilla.
+
+Type `bool`, default `true`.
+
+### `ores.coal`
+
+Coal ore.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.copper`
+
+Copper ore, including the large copper ore of dripstone caves.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.iron`
+
+Iron ore.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.gold`
+
+Gold ore, including the extra gold of badlands.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.redstone`
+
+Redstone ore.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.lapis`
+
+Lapis lazuli ore.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.diamond`
+
+Diamond ore: half of Vanilla's by default, so wealth does not come easy.
+
+Type `f64`, default `0.5`, range `0.0..=10.0`.
+
+### `ores.emerald`
+
+Emerald ore (only in mountain biomes, as in Vanilla).
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.mountain_belt`
+
+Mountain belts: young ranges where erosion is low.
+
+Table (`MountainBeltOptions`).
+
+### `ores.mountain_belt.coal`
+
+Coal.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.copper`
+
+Copper.
+
+Type `f64`, default `2.0`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.iron`
+
+Iron.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.gold`
+
+Gold.
+
+Type `f64`, default `2.0`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.redstone`
+
+Redstone.
+
+Type `f64`, default `1.5`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.lapis`
+
+Lapis lazuli.
+
+Type `f64`, default `2.5`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.diamond`
+
+Diamond.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.mountain_belt.emerald`
+
+Emerald: richest in the cores of the ranges.
+
+Type `f64`, default `2.5`, range `0.1..=10.0`.
+
+### `ores.arid`
+
+Arid lands: hot deserts and badlands.
+
+Table (`AridOptions`).
+
+### `ores.arid.coal`
+
+Coal.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.arid.copper`
+
+Copper.
+
+Type `f64`, default `2.5`, range `0.1..=10.0`.
+
+### `ores.arid.iron`
+
+Iron.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.arid.gold`
+
+Gold.
+
+Type `f64`, default `2.0`, range `0.1..=10.0`.
+
+### `ores.arid.redstone`
+
+Redstone.
+
+Type `f64`, default `2.0`, range `0.1..=10.0`.
+
+### `ores.arid.lapis`
+
+Lapis lazuli.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.arid.diamond`
+
+Diamond.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.arid.emerald`
+
+Emerald.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield`
+
+Shields: old, worn-flat ground far inland.
+
+Table (`ShieldOptions`).
+
+### `ores.shield.coal`
+
+Coal.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield.copper`
+
+Copper.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield.iron`
+
+Iron.
+
+Type `f64`, default `3.0`, range `0.1..=10.0`.
+
+### `ores.shield.gold`
+
+Gold.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield.redstone`
+
+Redstone.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield.lapis`
+
+Lapis lazuli.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.shield.diamond`
+
+Diamond.
+
+Type `f64`, default `2.5`, range `0.1..=10.0`.
+
+### `ores.shield.emerald`
+
+Emerald.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin`
+
+Lowland basins: flat, not dry lowland towards the coasts.
+
+Table (`BasinOptions`).
+
+### `ores.basin.coal`
+
+Coal.
+
+Type `f64`, default `3.0`, range `0.1..=10.0`.
+
+### `ores.basin.copper`
+
+Copper.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin.iron`
+
+Iron.
+
+Type `f64`, default `1.3`, range `0.1..=10.0`.
+
+### `ores.basin.gold`
+
+Gold.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin.redstone`
+
+Redstone.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin.lapis`
+
+Lapis lazuli.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin.diamond`
+
+Diamond.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.basin.emerald`
+
+Emerald.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+## `[features]`
+
+Features: rules for any of the built-in placed features, applied after `[ores]` and
+SoulGen's own rules (which they override). Skipping a feature can make a block
+unobtainable; the defaults never do.
+
+### `features.rules`
+
+The rules, in order: a later rule overrides an earlier one for the features both
+name.
+
+Table (`Vec<FeatureRuleConfig>`).
+
+### `features.rules[].feature`
+
+A placed feature key as the biomes list it (`minecraft:trees_plains`) or `#` and a
+tag of them. An unknown one stops the world from starting.
+
+Type `String`, default `""`.
+
+### `features.rules[].scale`
+
+How often it is placed, as a factor of Vanilla's: 0 skips it, 1 is Vanilla's, 0.5
+places each with probability one half.
+
+Type `f64`, default `1.0`, range `0.0..=64.0`.

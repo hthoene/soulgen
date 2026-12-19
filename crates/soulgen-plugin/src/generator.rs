@@ -9,7 +9,7 @@ use soulgen_config::{Config, ConfigError, pin};
 use soulgen_core::chunk::ChunkData;
 use soulgen_core::density::Grid;
 use soulgen_core::hook::Step;
-use soulgen_core::pipeline::Pipeline;
+use soulgen_core::pipeline::{FeatureRule, Pipeline};
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
 use soulshale_plugin::BlockPos;
@@ -210,6 +210,27 @@ impl DensityFunction for Sampler {
     }
 }
 
+impl SoulGenGenerator {
+    /// The feature rules before the first regional one, and the rest: Soulshale applies
+    /// regional rules after the others, so the split keeps the pipeline's order.
+    fn split_feature_rules(&self) -> (&[FeatureRule], &[FeatureRule]) {
+        let rules = self.world.pipeline.feature_rules();
+        let first = rules
+            .iter()
+            .position(|rule| rule.factor.is_some())
+            .unwrap_or(rules.len());
+        rules.split_at(first)
+    }
+
+    /// The number of per-chunk factors the pipeline computes.
+    fn factor_count(&self) -> u32 {
+        self.world
+            .pipeline
+            .feature_factors()
+            .map_or(0, |f| u32::try_from(f.count()).unwrap_or(u32::MAX))
+    }
+}
+
 impl ChunkGenerator for SoulGenGenerator {
     fn steps(&self) -> GenStepMask {
         let plugin = STEPS
@@ -238,9 +259,8 @@ impl ChunkGenerator for SoulGenGenerator {
     }
 
     fn feature_rules(&self) -> Vec<(String, f32)> {
-        self.world
-            .pipeline
-            .feature_rules()
+        let (fixed, _) = self.split_feature_rules();
+        fixed
             .iter()
             .map(|rule| (rule.feature.clone(), rule.scale))
             .collect()
@@ -251,6 +271,34 @@ impl ChunkGenerator for SoulGenGenerator {
             .pipeline
             .spawn()
             .map(|[x, y, z]| BlockPos { x, y, z })
+    }
+
+    /// The rules from the first regional one on, keeping their order: one without a factor
+    /// gets the constant factor after the model's ([`Self::feature_factors`] leaves it at 1).
+    fn regional_feature_rules(&self) -> Vec<(String, f32, u32)> {
+        let (_, regional) = self.split_feature_rules();
+        let constant = self.factor_count();
+        regional
+            .iter()
+            .map(|rule| {
+                let factor = rule.factor.unwrap_or(constant);
+                (rule.feature.clone(), rule.scale, factor)
+            })
+            .collect()
+    }
+
+    fn feature_factors(&self, chunk_x: i32, chunk_z: i32, out: &mut [f32]) -> Result<()> {
+        if let Some(factors) = self.world.pipeline.feature_factors() {
+            let count = factors.count().min(out.len());
+            factors.factors(
+                ChunkPos {
+                    x: chunk_x,
+                    z: chunk_z,
+                },
+                &mut out[..count],
+            );
+        }
+        Ok(())
     }
 
     fn step(&self, step: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {

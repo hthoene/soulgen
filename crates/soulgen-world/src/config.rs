@@ -36,6 +36,7 @@ pub fn schema() -> Schema {
         .section::<BoostsConfig>()
         .section::<FeaturesConfig>()
         .preset(DEFAULT_PRESET, "")
+        .preset("calm", include_str!("presets/calm.toml"))
 }
 
 #[cfg(test)]

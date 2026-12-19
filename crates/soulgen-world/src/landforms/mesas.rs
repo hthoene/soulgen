@@ -18,7 +18,7 @@ soulgen_config::options! {
         /// How much ground mesas claim from their neighbours, as a factor on their weight.
         pub share: f64 = 1.0, 0.0..=8.0;
         /// Height of the highest mesas above the desert floor, in blocks.
-        pub height_blocks: f64 = 60.0, 8.0..=160.0;
+        pub height_blocks: f64 = 84.0, 8.0..=160.0;
         /// Height of one terrace, in blocks.
         pub terrace_blocks: f64 = 9.0, 3.0..=40.0;
         /// Distance between neighbouring mesas, in blocks.

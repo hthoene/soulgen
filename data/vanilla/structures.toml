@@ -1,0 +1,284 @@
+# Written by scripts/guarantee/report.py baseline; do not edit.
+source = "Minecraft 26.4.1, Soulshale's Vanilla generator, /locate from spawn on seeds soulgen, soulgen-frost, soulgen-mushroom, soulgen-pale"
+seeds = ["soulgen", "soulgen-frost", "soulgen-mushroom", "soulgen-pale"]
+
+[structures."minecraft:abandoned_camp_bamboo_jungle".distances]
+"soulgen" = 4294
+"soulgen-frost" = 2326
+"soulgen-mushroom" = 442
+"soulgen-pale" = 7881
+
+[structures."minecraft:abandoned_camp_birch_forest".distances]
+"soulgen" = 2352
+"soulgen-frost" = 1446
+"soulgen-mushroom" = 1134
+"soulgen-pale" = 2006
+
+[structures."minecraft:abandoned_camp_cherry_grove".distances]
+"soulgen" = 7167
+"soulgen-frost" = 11721
+"soulgen-mushroom" = 5880
+"soulgen-pale" = 7318
+
+[structures."minecraft:abandoned_camp_dappled_forest".distances]
+"soulgen" = 4687
+"soulgen-frost" = 3960
+"soulgen-mushroom" = 12351
+"soulgen-pale" = 3017
+
+[structures."minecraft:abandoned_camp_flower_forest".distances]
+"soulgen" = 1483
+"soulgen-frost" = 3525
+"soulgen-mushroom" = 5048
+"soulgen-pale" = 3364
+
+[structures."minecraft:abandoned_camp_forest".distances]
+"soulgen" = 936
+"soulgen-frost" = 1434
+"soulgen-mushroom" = 1111
+"soulgen-pale" = 748
+
+[structures."minecraft:abandoned_camp_meadow".distances]
+"soulgen" = 3474
+"soulgen-frost" = 4203
+"soulgen-mushroom" = 3069
+"soulgen-pale" = 2538
+
+[structures."minecraft:abandoned_camp_old_growth_birch_forest".distances]
+"soulgen" = 5365
+"soulgen-frost" = 2576
+"soulgen-mushroom" = 2855
+"soulgen-pale" = 2655
+
+[structures."minecraft:abandoned_camp_old_growth_pine_taiga".distances]
+"soulgen" = 2290
+"soulgen-frost" = 2898
+"soulgen-mushroom" = 2388
+"soulgen-pale" = 1251
+
+[structures."minecraft:abandoned_camp_old_growth_spruce_taiga".distances]
+"soulgen" = 7045
+"soulgen-frost" = 3728
+"soulgen-mushroom" = 4400
+"soulgen-pale" = 2236
+
+[structures."minecraft:abandoned_camp_pale_garden".distances]
+"soulgen" = 5954
+"soulgen-frost" = 10081
+"soulgen-mushroom" = 7852
+"soulgen-pale" = 17204
+
+[structures."minecraft:abandoned_camp_savanna".distances]
+"soulgen" = 416
+"soulgen-frost" = 1360
+"soulgen-mushroom" = 187
+"soulgen-pale" = 3730
+
+[structures."minecraft:abandoned_camp_snowy_taiga".distances]
+"soulgen" = 5569
+"soulgen-frost" = 4189
+"soulgen-mushroom" = 7263
+"soulgen-pale" = 342
+
+[structures."minecraft:abandoned_camp_sparse_jungle".distances]
+"soulgen" = 742
+"soulgen-frost" = 1438
+"soulgen-mushroom" = 407
+"soulgen-pale" = 3185
+
+[structures."minecraft:abandoned_camp_swamp".distances]
+"soulgen" = 2493
+"soulgen-frost" = 1660
+"soulgen-mushroom" = 3914
+"soulgen-pale" = 3081
+
+[structures."minecraft:abandoned_camp_taiga".distances]
+"soulgen" = 1822
+"soulgen-frost" = 2380
+"soulgen-mushroom" = 4153
+"soulgen-pale" = 618
+
+[structures."minecraft:abandoned_camp_windswept_forest".distances]
+"soulgen" = 7804
+"soulgen-frost" = 5681
+"soulgen-mushroom" = 7151
+"soulgen-pale" = 6448
+
+[structures."minecraft:abandoned_camp_wooded_badlands".distances]
+"soulgen" = 9075
+"soulgen-frost" = 1286
+"soulgen-mushroom" = 6231
+"soulgen-pale" = 4291
+
+[structures."minecraft:ancient_city".distances]
+"soulgen" = 943
+"soulgen-frost" = 2066
+"soulgen-mushroom" = 2873
+"soulgen-pale" = 1726
+
+[structures."minecraft:buried_treasure".distances]
+"soulgen" = 226
+"soulgen-frost" = 643
+"soulgen-mushroom" = 95
+"soulgen-pale" = 520
+
+[structures."minecraft:desert_pyramid".distances]
+"soulgen" = 924
+"soulgen-frost" = 640
+"soulgen-mushroom" = 2776
+"soulgen-pale" = 7057
+
+[structures."minecraft:igloo".distances]
+"soulgen" = 4291
+"soulgen-frost" = 2188
+"soulgen-mushroom" = 3671
+"soulgen-pale" = 544
+
+[structures."minecraft:jungle_pyramid".distances]
+"soulgen" = 1745
+"soulgen-frost" = 1921
+"soulgen-mushroom" = 2391
+"soulgen-pale" = 5438
+
+[structures."minecraft:mansion".distances]
+"soulgen" = 8139
+"soulgen-frost" = 3299
+"soulgen-mushroom" = 2272
+"soulgen-pale" = 3860
+
+[structures."minecraft:mineshaft".distances]
+"soulgen" = 71
+"soulgen-frost" = 151
+"soulgen-mushroom" = 208
+"soulgen-pale" = 45
+
+[structures."minecraft:mineshaft_mesa".distances]
+"soulgen" = 294
+"soulgen-frost" = 80
+
+[structures."minecraft:monument".distances]
+"soulgen" = 1268
+"soulgen-frost" = 590
+"soulgen-mushroom" = 995
+"soulgen-pale" = 1664
+
+[structures."minecraft:ocean_ruin_cold".distances]
+"soulgen" = 995
+"soulgen-frost" = 1186
+"soulgen-mushroom" = 1041
+"soulgen-pale" = 208
+
+[structures."minecraft:ocean_ruin_warm".distances]
+"soulgen" = 57
+"soulgen-frost" = 314
+"soulgen-mushroom" = 532
+"soulgen-pale" = 3677
+
+[structures."minecraft:pillager_outpost".distances]
+"soulgen" = 1216
+"soulgen-frost" = 352
+"soulgen-mushroom" = 973
+"soulgen-pale" = 668
+
+[structures."minecraft:ruined_portal".distances]
+"soulgen" = 407
+"soulgen-frost" = 844
+"soulgen-mushroom" = 295
+"soulgen-pale" = 124
+
+[structures."minecraft:ruined_portal_desert".distances]
+"soulgen" = 672
+"soulgen-frost" = 608
+"soulgen-mushroom" = 2597
+"soulgen-pale" = 4402
+
+[structures."minecraft:ruined_portal_jungle".distances]
+"soulgen" = 1876
+"soulgen-frost" = 1061
+"soulgen-mushroom" = 499
+"soulgen-pale" = 5557
+
+[structures."minecraft:ruined_portal_mountain".distances]
+"soulgen" = 3484
+"soulgen-frost" = 57
+"soulgen-mushroom" = 1200
+"soulgen-pale" = 4193
+
+[structures."minecraft:ruined_portal_ocean".distances]
+"soulgen" = 365
+"soulgen-frost" = 389
+"soulgen-mushroom" = 1143
+"soulgen-pale" = 1027
+
+[structures."minecraft:ruined_portal_swamp".distances]
+"soulgen" = 1524
+"soulgen-frost" = 3320
+"soulgen-mushroom" = 3748
+"soulgen-pale" = 3359
+
+[structures."minecraft:shipwreck".distances]
+"soulgen" = 315
+"soulgen-frost" = 295
+"soulgen-mushroom" = 896
+"soulgen-pale" = 222
+
+[structures."minecraft:shipwreck_beached".distances]
+"soulgen" = 866
+"soulgen-frost" = 790
+"soulgen-mushroom" = 116
+"soulgen-pale" = 286
+
+[structures."minecraft:stronghold".distances]
+"soulgen" = 1619
+"soulgen-frost" = 1820
+"soulgen-mushroom" = 1687
+"soulgen-pale" = 1920
+
+[structures."minecraft:swamp_hut".distances]
+"soulgen" = 2409
+"soulgen-frost" = 1577
+"soulgen-mushroom" = 3714
+"soulgen-pale" = 660
+
+[structures."minecraft:trail_ruins".distances]
+"soulgen" = 928
+"soulgen-frost" = 850
+"soulgen-mushroom" = 500
+"soulgen-pale" = 713
+
+[structures."minecraft:trial_chambers".distances]
+"soulgen" = 97
+"soulgen-frost" = 150
+"soulgen-mushroom" = 288
+"soulgen-pale" = 150
+
+[structures."minecraft:village_desert".distances]
+"soulgen" = 865
+"soulgen-frost" = 611
+"soulgen-mushroom" = 6108
+"soulgen-pale" = 4083
+
+[structures."minecraft:village_plains".distances]
+"soulgen" = 1616
+"soulgen-frost" = 1735
+"soulgen-mushroom" = 1312
+"soulgen-pale" = 1356
+
+[structures."minecraft:village_savanna".distances]
+"soulgen" = 400
+"soulgen-frost" = 1218
+"soulgen-mushroom" = 224
+"soulgen-pale" = 4678
+
+[structures."minecraft:village_snowy".distances]
+"soulgen" = 3654
+"soulgen-frost" = 3164
+"soulgen-mushroom" = 5988
+"soulgen-pale" = 789
+
+[structures."minecraft:village_taiga".distances]
+"soulgen" = 1799
+"soulgen-frost" = 3054
+"soulgen-mushroom" = 2165
+"soulgen-pale" = 562
+

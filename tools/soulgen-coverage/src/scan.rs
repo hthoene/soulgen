@@ -1,5 +1,5 @@
 //! Counting a generated world's blocks per biome, and its ores per height, from its region
-//! files. Every region is read on its own thread; memory stays at a few buffers per thread.
+//! files, and finding each biome's nearest chunk to spawn. Every region is read on its own thread; memory stays at a few buffers per thread.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,12 +31,36 @@ pub(crate) struct Scan {
 }
 
 /// The blocks counted in one biome.
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BiomeCounts {
     /// Every block position in the biome, air included.
     pub(crate) volume: u64,
     /// Per block.
     pub(crate) blocks: BTreeMap<String, u64>,
+    /// The squared horizontal distance in blocks from spawn to the center of the nearest chunk
+    /// that has the biome.
+    pub(crate) nearest_squared: u64,
+}
+
+impl Default for BiomeCounts {
+    fn default() -> Self {
+        Self {
+            volume: 0,
+            blocks: BTreeMap::new(),
+            nearest_squared: u64::MAX,
+        }
+    }
+}
+
+impl BiomeCounts {
+    /// The distance in blocks from spawn to the center of the nearest chunk with the biome.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "squared distances stay far below 2^52"
+    )]
+    pub(crate) fn nearest(&self) -> f64 {
+        (self.nearest_squared as f64).sqrt()
+    }
 }
 
 /// Whether a block counts as an ore for the per-height counts.
@@ -46,18 +70,19 @@ pub(crate) fn is_ore(block: &str) -> bool {
         || (block.starts_with("minecraft:raw_") && block.ends_with("_block"))
 }
 
-/// Counts every fully generated chunk of the world (or dimension or region folder) at `path`.
-pub(crate) fn world(path: &Path) -> Result<Scan> {
+/// Counts every fully generated chunk of the world (or dimension or region folder) at `path`;
+/// distances are measured from the block column `spawn` (x, z).
+pub(crate) fn world(path: &Path, spawn: (i32, i32)) -> Result<Scan> {
     let dir = RegionDir::open(path).map_err(|e| Error::at(path, e))?;
     let regions = dir.regions().map_err(|e| Error::at(dir.path(), e))?;
     let scans: Vec<Scan> = regions
         .par_iter()
-        .map(|&pos| region(&dir.file(pos)))
+        .map(|&pos| region(&dir.file(pos), spawn))
         .collect::<Result<_>>()?;
     Ok(scans.into_iter().fold(Scan::default(), merge))
 }
 
-fn region(path: &Path) -> Result<Scan> {
+fn region(path: &Path, spawn: (i32, i32)) -> Result<Scan> {
     let mut file = RegionFile::open(path).map_err(|e| Error::at(path, e))?;
     let positions: Vec<(u32, u32)> = file.chunks().collect();
     let mut reader = ChunkReader::new();
@@ -66,6 +91,7 @@ fn region(path: &Path) -> Result<Scan> {
         match reader.read(&mut file, lx, lz) {
             Ok(Some(chunk)) if chunk.status.ends_with("full") => {
                 tally.scan.chunks += 1;
+                tally.distance_squared = distance_squared(chunk.x, chunk.z, spawn);
                 for section in &chunk.sections {
                     tally.section(section);
                 }
@@ -94,6 +120,10 @@ struct Tally {
     counts: FxHashMap<(u32, u32), u64>,
     /// Per (block id, section y), ore blocks only.
     ores: FxHashMap<(u32, i32), u64>,
+    /// Per biome id, the squared distance of its nearest chunk to spawn.
+    nearest: FxHashMap<u32, u64>,
+    /// The squared distance of the current chunk to spawn.
+    distance_squared: u64,
     block_index: Vec<u16>,
     biome_index: Vec<u16>,
     /// Per (biome palette index, block palette index) of the current section.
@@ -131,6 +161,8 @@ impl Tally {
             }
             let (biome, block) = (biomes[i / width], blocks[i % width]);
             *self.counts.entry((biome, block)).or_default() += u64::from(count);
+            let nearest = self.nearest.entry(biome).or_insert(u64::MAX);
+            *nearest = (*nearest).min(self.distance_squared);
             if self.blocks.ore[block as usize] {
                 let row = i32::from(section.y);
                 *self.ores.entry((block, row)).or_default() += u64::from(count);
@@ -171,6 +203,11 @@ impl Tally {
                 .blocks
                 .entry(self.blocks.names[block as usize].clone())
                 .or_default() += count;
+        }
+        for (&biome, &nearest) in &self.nearest {
+            if let Some(entry) = self.scan.biomes.get_mut(&self.biomes.names[biome as usize]) {
+                entry.nearest_squared = entry.nearest_squared.min(nearest);
+            }
         }
         for (&(block, row), &count) in &self.ores {
             let name = self.blocks.names[block as usize].clone();
@@ -219,6 +256,7 @@ pub(crate) fn merge(mut a: Scan, b: Scan) -> Scan {
     for (biome, counts) in b.biomes {
         let entry = a.biomes.entry(biome).or_default();
         entry.volume += counts.volume;
+        entry.nearest_squared = entry.nearest_squared.min(counts.nearest_squared);
         for (block, count) in counts.blocks {
             *entry.blocks.entry(block).or_default() += count;
         }
@@ -230,4 +268,11 @@ pub(crate) fn merge(mut a: Scan, b: Scan) -> Scan {
         }
     }
     a
+}
+
+/// The squared horizontal distance in blocks from `spawn` to the center of chunk (`x`, `z`).
+fn distance_squared(x: i32, z: i32, spawn: (i32, i32)) -> u64 {
+    let dx = (i64::from(x) * 16 + 8 - i64::from(spawn.0)).unsigned_abs();
+    let dz = (i64::from(z) * 16 + 8 - i64::from(spawn.1)).unsigned_abs();
+    dx * dx + dz * dz
 }

@@ -182,9 +182,9 @@ impl Kind {
 const PALE_GARDEN: &str = "pale_garden";
 
 /// Weight of the broad octave of the patch noise; the detail octave has the rest.
-const BROAD: f64 = 0.7;
+pub(super) const BROAD: f64 = 0.7;
 /// How much smaller the detail octave of the patch noise is than the broad one.
-const DETAIL: f64 = 3.5;
+pub(super) const DETAIL: f64 = 3.5;
 /// The step of covers in [`THRESHOLDS`].
 const STEP: f64 = 0.05;
 /// Thresholds of the patch noise by the share of ground above them, for covers of 0, 0.05,
@@ -198,7 +198,7 @@ const CORE: f64 = 0.15;
 const ALPINE_VARIATION: (f64, f64) = (12.0, 160.0);
 
 /// The noise threshold above which a share `cover` of the ground lies.
-fn threshold(cover: f64) -> f64 {
+pub(super) fn threshold(cover: f64) -> f64 {
     let c = cover.clamp(0.0, 1.0);
     if c > 0.5 {
         return -threshold(1.0 - c);

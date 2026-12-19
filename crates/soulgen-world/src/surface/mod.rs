@@ -2,7 +2,9 @@
 //! step (`docs/ARCHITECTURE.md`, "Who does what"): beaches where the land meets the sea low
 //! and gently, bare layered rock on steep slopes and cliffs, beds of gravel, sand, clay or mud
 //! under rivers and lakes, and patches of them on river banks. Inside every biome, the ground of
-//! its patches ([`patches`]): heath, moss, salt flats, snow drifts and frozen ponds.
+//! its patches ([`patches`]): heath, moss, salt flats, snow drifts and frozen ponds. Where the
+//! landscape turns spectacular, the wonder surfaces ([`materials`]): vivid strata, glacier
+//! tongues, basalt coasts and the rock of the wonders.
 //!
 //! The hook reads the chunk's blocks as the built-in steps left them (the ground's top, water
 //! above it, slopes between columns) and the world model's fields on the terrain's 4-block
@@ -10,11 +12,14 @@
 //! and stone the built-in rules laid at the surface, so every biome keeps its own blocks
 //! (mycelium, mud, terracotta, snow, ...) and every block it had.
 
+mod materials;
 mod palette;
 mod patches;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::materials::Materials;
+pub use self::materials::MaterialsConfig;
 pub(crate) use self::patches::{Kind, Patch, Patches};
 pub use self::patches::{PatchOptions, PatchesConfig};
 
@@ -31,6 +36,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash;
 
+use self::materials::{Near, Strata};
 use self::palette::{Blocks, Rock};
 use crate::continents::coast_blocks;
 use crate::model::Model;
@@ -61,6 +67,8 @@ soulgen_config::options! {
         pub banks: bool = true;
         /// Patches of variety inside every biome.
         pub patches: PatchesConfig = PatchesConfig::default();
+        /// Wonder surfaces: vivid strata, glacier tongues, basalt coasts, the wonders' rock.
+        pub materials: MaterialsConfig = MaterialsConfig::default();
     }
 }
 
@@ -168,6 +176,7 @@ pub(crate) struct SurfaceHook {
     blocks: Blocks,
     seeds: Seeds,
     patches: Option<Arc<Patches>>,
+    materials: Option<Materials>,
 }
 
 /// The seeds of the hook's noises.
@@ -235,7 +244,13 @@ impl SurfaceHook {
                 ],
             },
             patches,
+            materials: None,
         })
+    }
+
+    /// The hook, painting the wonder surfaces of `materials` too.
+    pub(crate) fn with_materials(self, materials: Option<Materials>) -> Self {
+        Self { materials, ..self }
     }
 
     /// The lattice fields of the chunk at `pos`: `SIDE × SIDE` points, X fastest.
@@ -297,7 +312,7 @@ impl SurfaceHook {
 
     /// Bare layered rock on a steep column; whether it is one. The ground right at the water
     /// stays soil, where sugar cane grows.
-    fn rock(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
+    fn rock(&self, chunk: &mut ChunkData<'_>, c: &Column, near: &Near) -> bool {
         if crate::as_f32(c.top) < c.fields[WATER_LEVEL] + WATERLINE_BLOCKS
             || c.top <= c.shore + SHORE_BLOCKS
         {
@@ -331,6 +346,11 @@ impl SurfaceHook {
                     x / LAYER_TILT_SCALE.1,
                     z / LAYER_TILT_SCALE.1,
                 );
+        let strata: Option<(&Materials, Strata)> = self
+            .materials
+            .as_ref()
+            .filter(|_| self.config.strata)
+            .and_then(|m| Some((m, m.strata(c, rock, near)?)));
         let exposed = c.drop.max(1);
         for depth in 0..ROCK_DEPTH {
             let y = c.top - depth;
@@ -340,10 +360,13 @@ impl SurfaceHook {
             if !(self.blocks.is_soil(block) || depth <= exposed && self.blocks.rock_covers(block)) {
                 break;
             }
-            let band = floor((f64::from(y) + tilt) / LAYER_BLOCKS);
-            let layer = self
-                .blocks
-                .rock(rock, self.config.strata, self.seeds.layers, band);
+            let layer = if let Some((m, strata)) = strata {
+                m.layer(strata, c, y, tilt)
+            } else {
+                let band = floor((f64::from(y) + tilt) / LAYER_BLOCKS);
+                self.blocks
+                    .rock(rock, self.config.strata, self.seeds.layers, band)
+            };
             chunk.set(c.lx, y, c.lz, layer);
         }
         true
@@ -631,6 +654,11 @@ impl Hook for SurfaceHook {
             .map(|p| p[HEIGHT].max(p[WATER_LEVEL]))
             .fold(f32::MIN, f32::max);
         let (tops, wet) = self.ground(chunk, floor(f64::from(highest)) + 2);
+        let near = self
+            .materials
+            .as_ref()
+            .map(|m| m.near(chunk.pos, &lattice, self.model.as_ref()))
+            .unwrap_or_default();
         for (k, (&top, &water)) in tops.iter().zip(&wet).enumerate() {
             if top == NONE {
                 continue;
@@ -648,12 +676,18 @@ impl Hook for SurfaceHook {
                 shore: shore(&wet, lx, lz),
                 fields: interpolate(&lattice, lx, lz),
             };
+            let materials = self.materials.as_ref();
             if water != NONE {
-                self.bed(chunk, &c);
+                if !materials.is_some_and(|m| m.under_water(chunk, &c, water, &near)) {
+                    self.bed(chunk, &c);
+                }
                 continue;
             }
             self.marsh(chunk, &mut c);
-            if !self.rock(chunk, &c) && !self.beach(chunk, &c) && !self.bank(chunk, &c) {
+            if materials.is_some_and(|m| m.ground(chunk, &c, &near)) {
+                continue;
+            }
+            if !self.rock(chunk, &c, &near) && !self.beach(chunk, &c) && !self.bank(chunk, &c) {
                 self.variety(chunk, &c);
             }
         }

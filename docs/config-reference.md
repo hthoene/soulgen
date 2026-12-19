@@ -1027,3 +1027,29 @@ Type `f64`, default `12.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
+
+## `[spawn]`
+
+The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat
+land out of rivers near 0, 0; the server then puts the spawn on a block of that area a
+player can stand on.
+
+### `spawn.max_distance_blocks`
+
+How far from 0, 0 the spawn may lie, in blocks. Without fitting land in reach the
+server searches around 0, 0 itself.
+
+Type `u32`, default `4096`, range `256..=32768`.
+
+### `spawn.max_relief_blocks`
+
+How many blocks the ground may rise or fall within 16 blocks of the spawn.
+
+Type `u32`, default `6`, range `1..=64`.
+
+### `spawn.temperate`
+
+Whether the spawn prefers a temperate climate (plains, forests, taiga) to cold,
+hot or very wet land, even somewhat farther from 0, 0.
+
+Type `bool`, default `true`.

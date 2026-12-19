@@ -12,8 +12,9 @@ set -euo pipefail
 # none is left, the dependency goes back to crates.io.
 BRANCHES=(
     generator-post-processing-marks
-    generator-world-id
     plugin-density-functions
+    generator-feature-rules
+    generator-spawn
 )
 TARGET=soulgen-integration
 

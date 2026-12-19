@@ -11,6 +11,8 @@ use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::Lobes;
+use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
 
 use super::super::shape::{Rng, f, round};
@@ -31,6 +33,11 @@ const SIZE: u64 = 0x5123;
 const BROWN: u64 = 0xb404;
 const MULTI: u64 = 0x3417;
 const SHAPE: u64 = 0x54a9;
+const EDGE: u64 = 0xed6e;
+/// How far noise pulls the floor's edge in from the forest's radius at most, as a share of it,
+/// and the size of the noise's two octaves, blocks: the floor ends in lobes and frays, never in
+/// a circle.
+const FLOOR_EDGE: (f64, f64, f64) = (0.45, 36.0, 9.0);
 
 /// Variant bits: a brown cap (else red) and side caps.
 const BROWN_BIT: usize = 1;
@@ -43,6 +50,26 @@ fn cap_radius(h: i32, brown: bool) -> f64 {
 
 /// How far a mushroom leans at most, per block of height.
 const LEAN: f64 = 0.12;
+/// How far a forest's outline swings in from its footprint, a share of its radius.
+const FOREST_SWING: f64 = 0.3;
+/// How far a cap's rim swings in, a share of its radius.
+const CAP_SWING: f64 = 0.16;
+
+/// How far the outline of the forest of `seed` reaches towards `(dx, dz)`, a share of its
+/// radius: random lobes, never beyond the footprint.
+fn outline(seed: u64, dx: f64, dz: f64) -> f64 {
+    let lobes = Lobes::new(seed ^ 0x0ed6, 2, 5);
+    1.0 - FOREST_SWING * (0.5 + 0.5 * lobes.towards(dx, dz))
+}
+
+/// The distance of `(dx, dz)` from a cap's axis scaled by its lobed rim (from `seed`) and its
+/// edge dithered at `(x, z)`: the rim lies at the cap's radius.
+fn cap_distance(seed: u64, [dx, dz]: [i32; 2], [x, z]: [i32; 2]) -> f64 {
+    let lobes = Lobes::new(seed ^ 0x0cab, 3, 7);
+    let (fx, fz) = (f(dx), f(dz));
+    let scale = 1.0 - CAP_SWING * (0.5 + 0.5 * lobes.towards(fx, fz));
+    fx.hypot(fz) / scale + 0.5 * (chance(seed ^ 0xd17, x, 0, z) - 0.5)
+}
 
 /// How far the mushroom of `variant`, `h` blocks high, reaches from its foot.
 fn reach(h: i32, variant: usize) -> i32 {
@@ -130,7 +157,8 @@ fn candidate(w: &Wonder, r: i32, (cx, cz): (i32, i32)) -> Option<Pick> {
     let draw = |salt: u64| hash::unit(mix64(seed ^ salt));
     let jitter = |salt: u64| round((draw(salt) * f(SPACING)).floor());
     let (x, z) = (cx * SPACING + jitter(0x1), cz * SPACING + jitter(0x2));
-    let d = f(x - w.x).hypot(f(z - w.z)) / f(r.max(1));
+    let (dx, dz) = (f(x - w.x), f(z - w.z));
+    let d = dx.hypot(dz) / (f(r.max(1)) * outline(w.seed, dx, dz));
     if d > 1.0 || draw(STANDS) >= 0.7 * (1.0 - d.powi(4)) {
         return None;
     }
@@ -237,7 +265,7 @@ fn stalk(c: &mut Canvas<'_, '_>, block: BlockId, from: [f64; 3], to: [i32; 3]) {
 }
 
 /// A red dome of radius `rc` whose top is at `top`, its sides hanging down, hollow, with
-/// shroomlight gills under the shell (chosen by `seed`).
+/// shroomlight gills under the shell; its gills and ragged rim come from `seed`.
 fn red_cap(c: &mut Canvas<'_, '_>, b: &Blocks, top: [i32; 3], rc: f64, seed: u64) {
     let hc = rc * 0.7;
     let (ri, hi) = (rc - 1.3, hc - 1.3);
@@ -247,11 +275,11 @@ fn red_cap(c: &mut Canvas<'_, '_>, b: &Blocks, top: [i32; 3], rc: f64, seed: u64
     let up = round(hc.ceil());
     for dz in -k..=k {
         for dx in -k..=k {
-            let rho = f(dx).hypot(f(dz));
+            let (x, z) = (top[0] + dx, top[2] + dz);
+            let rho = cap_distance(seed, [dx, dz], [x, z]);
             if rho > rc {
                 continue;
             }
-            let (x, z) = (top[0] + dx, top[2] + dz);
             let mut lowest = None;
             for dy in -skirt..=up {
                 let fy = f(dy);
@@ -279,16 +307,16 @@ fn red_cap(c: &mut Canvas<'_, '_>, b: &Blocks, top: [i32; 3], rc: f64, seed: u64
 }
 
 /// A brown flat cap of radius `rc` at `at`, raised in the middle and drooping at the rim, with
-/// shroomlight gills under it (chosen by `seed`).
+/// shroomlight gills under it; its gills and ragged rim come from `seed`.
 fn brown_cap(c: &mut Canvas<'_, '_>, b: &Blocks, at: [i32; 3], rc: f64, seed: u64) {
     let k = round(rc.ceil());
     for dz in -k..=k {
         for dx in -k..=k {
-            let rho = f(dx).hypot(f(dz));
+            let (x, z) = (at[0] + dx, at[2] + dz);
+            let rho = cap_distance(seed, [dx, dz], [x, z]);
             if rho > rc {
                 continue;
             }
-            let (x, z) = (at[0] + dx, at[2] + dz);
             let thick = rho < 0.45 * rc;
             let y = at[1] + i32::from(thick) - i32::from(rho > 0.85 * rc);
             c.place(x, y, z, b.caps[1], Layer::Log);
@@ -313,7 +341,12 @@ pub(super) fn floor(b: &Blocks, o: &Object, ground: &Ground<'_>, c: &mut Canvas<
     let [x0, z0, x1, z1] = c.clip();
     for bz in z0..=z1 {
         for bx in x0..=x1 {
-            let d = f(bx - x).hypot(f(bz - z)) / r;
+            let (large, small) = (FLOOR_EDGE.1, FLOOR_EDGE.2);
+            let edge = 0.7 * gradient2(o.seed ^ EDGE, f(bx) / large, f(bz) / large)
+                + 0.3 * gradient2(o.seed ^ EDGE ^ 1, f(bx) / small, f(bz) / small);
+            let pull = 1.0 + FLOOR_EDGE.0 * (0.5 + 0.5 * edge).clamp(0.0, 1.0);
+            let (dx, dz) = (f(bx - x), f(bz - z));
+            let d = dx.hypot(dz) / (r * outline(o.seed, dx, dz)) * pull;
             let (Some(height), Some(water)) = (ground.height(bx, bz), ground.water_level(bx, bz))
             else {
                 continue;

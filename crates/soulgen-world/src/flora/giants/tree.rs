@@ -13,11 +13,15 @@ use soulgen_core::block::BlockId;
 use soulgen_core::field::{ClimateSample, ColumnSample, WorldModel};
 use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::Lobes;
 
 use super::super::blocks::Wood;
 use super::super::shape::{Crown, DIRS, Rng, X, Y, Z, f, litter, opposite, round, vines};
 use super::{ANCHOR_FIELDS, Blocks, Params, Role, centre, chance, extent};
 use crate::wonders::Wonder;
+use limb::{ball, limb, on_limb};
+
+mod limb;
 
 /// Most leaf clusters a crown records for its decorations.
 const CLUSTERS: usize = 256;
@@ -28,6 +32,10 @@ const CROWN_MARGIN: i32 = 7;
 /// Blocks the ground under a root may lie below the giant's anchor: deeper, the root ends, so
 /// it stays within the giant's extent.
 const DEEPEST_ROOT: i32 = 12;
+/// How far a trunk's buttresses and dents reach out and in, a share of its radius.
+const BUTTRESS: f64 = 0.2;
+/// How far the forest floor around a giant swings in and out, a share of its radius.
+const COVER_SWING: f64 = 0.3;
 
 /// The kinds of giant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +229,7 @@ pub(super) fn draw(
         rt,
         reach: (h * look.reach).min(f(footprint - CROWN_MARGIN)).max(5.0),
         seed: o.seed,
+        lobes: Lobes::new(o.seed ^ 0xb077, 3, 6),
         trunk: (p.ground, p.ground),
     };
     let mut rng = Rng::new(o.seed);
@@ -253,6 +262,8 @@ struct Giant<'a> {
     /// How far its limbs reach from the trunk.
     reach: f64,
     seed: u64,
+    /// The random buttresses of its trunk.
+    lobes: Lobes,
     /// The lowest and highest block of the trunk.
     trunk: (i32, i32),
 }
@@ -293,11 +304,22 @@ impl Giant<'_> {
         self.rt * (1.0 - 0.45 * t.clamp(0.0, 1.0)) + flare
     }
 
+    /// How far `(dx, dz)` lies from the trunk's axis, measured against its round radius: the
+    /// trunk's buttresses reach out and its dents in by up to [`BUTTRESS`].
+    fn trunk_distance(&self, dx: i32, dz: i32) -> f64 {
+        let (fx, fz) = (f(dx), f(dz));
+        fx.hypot(fz) / (1.0 + BUTTRESS * self.lobes.towards(fx, fz))
+    }
+
+    /// Blocks from the axis the trunk reaches at most.
+    fn trunk_reach(&self) -> i32 {
+        round(((self.rt + 0.8) * (1.0 + BUTTRESS)).ceil())
+    }
+
     /// The trunk from `low` to `high`.
     fn draw_trunk(&mut self, c: &mut Canvas<'_, '_>, (low, high): (i32, i32)) {
         self.trunk = (low, high);
-        let k = (self.rt + 1.0).ceil();
-        let k = round(k);
+        let k = self.trunk_reach();
         let [x0, z0, x1, z1] = c.clip();
         for dz in -k..=k {
             for dx in -k..=k {
@@ -305,7 +327,7 @@ impl Giant<'_> {
                 if bx < x0 || bx > x1 || bz < z0 || bz > z1 {
                     continue;
                 }
-                let d = f(dx).hypot(f(dz));
+                let d = self.trunk_distance(dx, dz);
                 for y in low..=high {
                     if d > self.radius(y) {
                         break;
@@ -806,7 +828,7 @@ impl Giant<'_> {
         p: (f64, f64),
         pick: impl Fn(usize) -> (BlockId, BlockId),
     ) {
-        let k = round((self.rt + 1.0).ceil());
+        let k = self.trunk_reach();
         let [x0, z0, x1, z1] = c.clip();
         for dz in -k - 1..=k + 1 {
             for dx in -k - 1..=k + 1 {
@@ -814,7 +836,7 @@ impl Giant<'_> {
                 if x < x0 || x > x1 || z < z0 || z > z1 {
                     continue;
                 }
-                let d = f(dx).hypot(f(dz));
+                let d = self.trunk_distance(dx, dz);
                 for y in low..=high {
                     let r = self.radius(y);
                     if d <= r || d > r + 1.5 {
@@ -823,7 +845,7 @@ impl Giant<'_> {
                     let draw = chance(self.seed ^ 2, x, y, z);
                     let Some(side) = DIRS
                         .iter()
-                        .position(|[ex, ez]| f(dx - ex).hypot(f(dz - ez)) <= r)
+                        .position(|[ex, ez]| self.trunk_distance(dx - ex, dz - ez) <= r)
                     else {
                         continue;
                     };
@@ -846,11 +868,16 @@ impl Giant<'_> {
         let side = rng.below(4);
         let [dx, dz] = DIRS[side];
         let y = self.trunk.1 - round(self.h * 0.15);
-        let r = round(self.radius(y).floor());
+        // The first block beside the trunk on that side.
+        let r = self.radius(y);
+        let mut k = 1;
+        while k < self.trunk_reach() + 1 && self.trunk_distance(dx * k, dz * k) <= r {
+            k += 1;
+        }
         c.place(
-            self.x + dx * (r + 1),
+            self.x + dx * k,
             y,
-            self.z + dz * (r + 1),
+            self.z + dz * k,
             self.b.decor.bee_nest[side],
             Layer::Decor,
         );
@@ -867,12 +894,14 @@ impl Giant<'_> {
             _ => (b.moss, Some(b.decor.moss_carpet)),
         };
         let radius = self.rt + 6.0;
-        let k = round(radius.ceil());
+        let k = round((radius * (1.0 + COVER_SWING)).ceil());
+        let lobes = Lobes::new(self.seed ^ 0xc0e7, 2, 5);
         let [x0, z0, x1, z1] = c.clip();
         for dz in -k..=k {
             for dx in -k..=k {
                 let (x, z) = (self.x + dx, self.z + dz);
-                let d = f(dx).hypot(f(dz)) / radius;
+                let (fx, fz) = (f(dx), f(dz));
+                let d = fx.hypot(fz) / (radius * (1.0 + COVER_SWING * lobes.towards(fx, fz)));
                 if x < x0 || x > x1 || z < z0 || z > z1 || d > 1.0 {
                     continue;
                 }
@@ -925,73 +954,5 @@ fn strand(c: &mut Canvas<'_, '_>, [x, y, z]: [i32; 3], len: i32, blocks: [BlockI
     for i in 0..n {
         let block = if i == n - 1 { blocks[0] } else { blocks[1] };
         c.place(x, y - i, z, block, Layer::Decor);
-    }
-}
-
-/// Logs from `from` to `to`, `r.0` blocks in radius at the start and `r.1` at the end (below
-/// 0.75 a single log), along the axis the line runs most; returns its end. Lines wholly
-/// outside the canvas's clip are skipped.
-fn limb(
-    c: &mut Canvas<'_, '_>,
-    wood: &Wood,
-    from: [f64; 3],
-    to: [f64; 3],
-    (r0, r1): (f64, f64),
-) -> [i32; 3] {
-    let end = to.map(round);
-    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    let margin = r0.max(r1) + 1.0;
-    let [x0, z0, x1, z1] = c.clip().map(f);
-    if from[0].min(to[0]) - margin > x1
-        || from[0].max(to[0]) + margin < x0
-        || from[2].min(to[2]) - margin > z1
-        || from[2].max(to[2]) + margin < z0
-    {
-        return end;
-    }
-    let (ax, ay, az) = (d[0].abs(), d[1].abs(), d[2].abs());
-    let axis = if ay >= ax && ay >= az {
-        Y
-    } else if ax >= az {
-        X
-    } else {
-        Z
-    };
-    let steps = round(ax.max(ay).max(az)).max(1);
-    for i in 0..=steps {
-        let t = f(i) / f(steps);
-        let p = [0, 1, 2].map(|k| from[k] + d[k] * t);
-        ball(c, wood, p, r0 + (r1 - r0) * t, axis);
-    }
-    end
-}
-
-/// The point at the share `s` of the way from `from` to `to` that [`limb`] places a log at,
-/// as a position and as that block.
-fn on_limb(from: [f64; 3], to: [f64; 3], s: f64) -> ([f64; 3], [i32; 3]) {
-    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    let steps = round(d[0].abs().max(d[1].abs()).max(d[2].abs())).max(1);
-    let t = f(round(s * f(steps))) / f(steps);
-    let p = [0, 1, 2].map(|k| from[k] + d[k] * t);
-    (p, p.map(round))
-}
-
-/// A ball of logs along `axis` of radius `r` around `p` (a single log below 0.75).
-fn ball(c: &mut Canvas<'_, '_>, wood: &Wood, p: [f64; 3], r: f64, axis: usize) {
-    let centre = p.map(round);
-    if r < 0.75 {
-        wood.log(c, centre, axis);
-        return;
-    }
-    let k = round(r.ceil());
-    let limit = r * r + 0.25;
-    for dy in -k..=k {
-        for dz in -k..=k {
-            for dx in -k..=k {
-                if f(dx * dx + dy * dy + dz * dz) <= limit {
-                    wood.log(c, [centre[0] + dx, centre[1] + dy, centre[2] + dz], axis);
-                }
-            }
-        }
     }
 }

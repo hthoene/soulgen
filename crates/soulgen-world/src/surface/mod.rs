@@ -38,6 +38,7 @@ use soulgen_noise::hash;
 
 use self::materials::{Near, Strata};
 use self::palette::{Blocks, Rock};
+use crate::climate::VALLEY;
 use crate::continents::coast_blocks;
 use crate::model::Model;
 use crate::terrain::{self, HEIGHT, LATTICE_SHIFT, RIVER, WATER_LEVEL};
@@ -65,6 +66,9 @@ soulgen_config::options! {
         pub beds: bool = true;
         /// Whether river banks get patches of sand, gravel or mud by the water.
         pub banks: bool = true;
+        /// Whether the green ground rivers bring into deserts frays at its edge: grass thins
+        /// out into coarse dirt and sand, with tufts of grass beyond, instead of a sharp line.
+        pub river_rims: bool = true;
         /// About the share of the badlands' ground that is red sand: their flats, washes and
         /// shores, as below Vanilla's terracotta bands; slopes and cliffs show the bands. 0
         /// leaves the bands everywhere.
@@ -92,10 +96,12 @@ const SIDE: usize = 5;
 const TEMPERATURE: usize = 1;
 const HUMIDITY: usize = 2;
 const CONTINENTALNESS: usize = 3;
+const RIDGES: usize = 5;
 const _: () = assert!(
     matches!(terrain::FIELDS[TEMPERATURE], Field::Temperature)
         && matches!(terrain::FIELDS[HUMIDITY], Field::Humidity)
         && matches!(terrain::FIELDS[CONTINENTALNESS], Field::Continentalness)
+        && matches!(terrain::FIELDS[RIDGES], Field::Ridges)
 );
 
 /// Below this temperature beaches are gravel and rock is the cold kind: Vanilla's two coldest
@@ -156,6 +162,17 @@ const BANK_RIVER: (f32, f32) = (0.35, 0.9);
 const BANK_HEIGHT_BLOCKS: f32 = 2.0;
 /// Size of the patches on banks, blocks (large, small).
 const BANK_PATCH_BLOCKS: (f64, f64) = (9.0, 3.0);
+/// How far out the rim of a river in a hot climate reaches, as a multiple of
+/// [`VALLEY`]: the river biome lies where the ridges input is below it.
+const RIM_REACH: f32 = 2.5;
+/// How strongly the clumps' noise moves the rim's edge, in units of [`VALLEY`].
+const RIM_NOISE: f32 = 1.6;
+/// How far on the dry side of the edge coarse dirt lies (beyond it sand), in units of
+/// [`VALLEY`], and the share of single tufts of grass there.
+const RIM_COARSE: f32 = 0.35;
+const RIM_TUFTS: f64 = 0.08;
+/// Size of the clumps of grass and sand in a river's rim, blocks (large, small).
+const RIM_CLUMP_BLOCKS: (f64, f64) = (7.0, 2.5);
 
 /// Share of a patch's edge columns that get its ground; towards the core all do.
 const PATCH_EDGE: f64 = 0.35;
@@ -204,6 +221,8 @@ pub(crate) struct SurfaceHook {
     materials: Option<Materials>,
     /// The ids of [`BADLANDS`].
     badlands: [u32; BADLANDS.len()],
+    /// The ids of the river and the desert, whose meeting [`SurfaceHook::rim`] frays.
+    rim_biomes: [u32; 2],
     /// The wash noise's threshold for [`SurfaceConfig::badlands_sand`].
     wash_threshold: f64,
 }
@@ -217,6 +236,7 @@ struct Seeds {
     beach: [u64; 2],
     patches: u64,
     bank: [u64; 2],
+    rim: [u64; 2],
     variety: [u64; 3],
     wash: [u64; 2],
 }
@@ -258,7 +278,12 @@ impl SurfaceHook {
         for (id, name) in badlands.iter_mut().zip(BADLANDS) {
             *id = resolver.biome(name)?.0;
         }
+        let rim_biomes = [
+            resolver.biome("minecraft:river")?.0,
+            resolver.biome("minecraft:desert")?.0,
+        ];
         Ok(Self {
+            rim_biomes,
             wash_threshold: patches::threshold(config.badlands_sand),
             model: Arc::clone(model),
             owner,
@@ -272,6 +297,7 @@ impl SurfaceHook {
                 beach: [part("beach"), part("beach.fray")],
                 patches: part("patches"),
                 bank: [part("bank"), part("bank.detail")],
+                rim: [part("rim"), part("rim.detail")],
                 variety: [
                     part("variety"),
                     part("variety.ponds"),
@@ -558,6 +584,48 @@ impl SurfaceHook {
         true
     }
 
+    /// The edge of the green ground along a river in a hot climate (Vanilla's river biome
+    /// lays grass, the desert sand): clumps of grass, coarse dirt and sand on both sides of the
+    /// river biome's edge, so the green frays out instead of ending in a line.
+    fn rim(&self, chunk: &mut ChunkData<'_>, c: &Column) {
+        if !self.config.river_rims
+            || c.fields[TEMPERATURE] <= HOT
+            || c.fields[RIVER] <= 0.0
+            || c.fields[RIDGES].abs() > RIM_REACH * VALLEY
+        {
+            return;
+        }
+        let b = &self.blocks;
+        let Some(top) = chunk.get(c.lx, c.top, c.lz) else {
+            return;
+        };
+        if top != b.sand && !b.is_soil(top)
+            || !biome(chunk, c.lx, c.top, c.lz).is_some_and(|id| self.rim_biomes.contains(&id))
+        {
+            return;
+        }
+        // From the river biome's middle (1) through its edge (0) out into the desert.
+        let inside = 1.0 - c.fields[RIDGES].abs() / VALLEY;
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let [large, small] = self.seeds.rim;
+        let clumps = 0.65 * gradient2(large, x / RIM_CLUMP_BLOCKS.0, z / RIM_CLUMP_BLOCKS.0)
+            + 0.35 * gradient2(small, x / RIM_CLUMP_BLOCKS.1, z / RIM_CLUMP_BLOCKS.1);
+        let v = inside + RIM_NOISE * crate::to_f32(clumps);
+        let tuft = hash::unit(hash::at2(large, c.x, c.z)) < RIM_TUFTS;
+        if v > 0.0 || v > -RIM_COARSE && tuft {
+            if top == b.sand {
+                chunk.set(c.lx, c.top, c.lz, b.grass);
+            }
+        } else if b.is_soil(top) {
+            let dry = if v > -RIM_COARSE {
+                b.coarse_dirt
+            } else {
+                b.sand
+            };
+            self.cover(chunk, c, 1, |_| dry, |block| b.is_soil(block));
+        }
+    }
+
     /// Red sand on a badlands column of terracotta (or soil in wooded badlands) that lies on a
     /// flat or in a wash, or by the water (where sugar cane grows); whether it got some.
     /// Vanilla's badlands rules lay red sand only low down, which SoulGen's higher badlands
@@ -780,6 +848,7 @@ impl Hook for SurfaceHook {
             if !self.rock(chunk, &c, &near)
                 && (self.wash(chunk, &c) || !self.beach(chunk, &c) && !self.bank(chunk, &c))
             {
+                self.rim(chunk, &c);
                 self.variety(chunk, &c);
             }
         }

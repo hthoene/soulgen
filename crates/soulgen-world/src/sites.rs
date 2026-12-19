@@ -26,7 +26,8 @@ use soulgen_core::cache::Cache;
 use soulgen_core::role::WaterSample;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::gradient2;
-use soulgen_noise::hash::derive;
+use soulgen_noise::hash::{at2, derive};
+use soulgen_noise::outline::Lobes;
 
 /// Site values cached: a few generation fronts' or a continent's drainage plan's worth of
 /// sites. Each entry holds one `Option<Pad>` (about 32 bytes) besides the cache's own 64.
@@ -52,6 +53,9 @@ const RING: [(f32, f32); 8] = [
 
 /// Size of the wobble of a site's edge, in blocks: sites are not drawn with a compass.
 const WOBBLE_SIZE_BLOCKS: f64 = 40.0;
+/// How far a site's level ground bulges beyond its radius in lobes, as a share of it: never
+/// less than the radius, so structures keep their ground.
+const PAD_LOBES: f32 = 0.3;
 
 /// Continentalness below which the biome table chooses oceans: no land structure starts.
 const OCEAN_CONTINENTALNESS: f32 = -0.19;
@@ -214,6 +218,8 @@ pub struct Pad {
     strength: f32,
     /// Whether its ground is raised out of the water ([`SiteOptions::dry_land`]).
     dry: bool,
+    /// Draws the lobes of its outline.
+    seed: u64,
 }
 
 /// The sites that reach one chunk: found once per chunk, applied per column.
@@ -310,7 +316,7 @@ impl Sites {
     pub fn near(&self, cx: i32, cz: i32, ground: &impl Fn(f64, f64) -> (f32, f32)) -> Near {
         let mut near = Near::default();
         for (index, kind) in self.kinds.iter().enumerate() {
-            let reach = blocks_to_chunks(kind.radius + kind.blend);
+            let reach = blocks_to_chunks(kind.radius * (1.0 + PAD_LOBES) + kind.blend);
             let regions = |c: i32| {
                 (c - reach).div_euclid(kind.spacing)..=(c + reach).div_euclid(kind.spacing)
             };
@@ -377,11 +383,13 @@ impl Sites {
     /// blend ring.
     fn profile(&self, pad: &Pad, x: i32, z: i32) -> f32 {
         let (dx, dz) = (crate::as_f32(x) - pad.x, crate::as_f32(z) - pad.z);
-        let reach = pad.radius + pad.blend;
+        let most = pad.radius * (1.0 + PAD_LOBES) + pad.blend;
         let squared = dx * dx + dz * dz;
-        if squared >= reach * reach {
+        if squared >= most * most {
             return 0.0;
         }
+        let lobes = Lobes::new(pad.seed, 1, 3).towards(f64::from(dx), f64::from(dz));
+        let reach = pad.radius * (1.0 + PAD_LOBES * crate::to_f32(0.5 + 0.5 * lobes)) + pad.blend;
         let wobble = gradient2(
             self.wobble_seed,
             f64::from(x) / WOBBLE_SIZE_BLOCKS,
@@ -438,6 +446,7 @@ impl Sites {
             blend: kind.blend,
             strength,
             dry: kind.dry,
+            seed: at2(self.wobble_seed, x, z),
         })
     }
 

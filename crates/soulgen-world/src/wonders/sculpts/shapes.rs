@@ -6,6 +6,7 @@
 //! host's 4 × 8 × 4 interpolation, irregular enough not to look turned.
 
 use soulgen_core::sculpt::{Aabb, Blend, SCULPTURE_PARAMS, Sculpture};
+use soulgen_noise::Lobes;
 
 /// A floating island: a domed top over a jagged cone below, with a wall of rock at its rim
 /// thick enough for the host's interpolation.
@@ -29,7 +30,7 @@ pub(super) struct Lens {
 const RIM_TOP: f32 = 3.0;
 const RIM_BOTTOM: f32 = 5.0;
 /// How far the outline swings in and out, a share of the radius.
-const OUTLINE: f32 = 0.1;
+const OUTLINE: f32 = 0.14;
 /// The most the jagged underside reaches below the cone.
 const JAG: f32 = 6.5;
 
@@ -71,14 +72,20 @@ impl Lens {
         }
     }
 
+    /// How far the rim lies towards `(dx, dz)` from the centre, a share of the radius: random
+    /// lobes of the island's phase.
+    pub(super) fn swing(&self, dx: f32, dz: f32) -> f32 {
+        let lobes = Lobes::new(u64::from(self.phase.to_bits()), 2, 5);
+        1.0 + OUTLINE * crate::to_f32(lobes.towards(f64::from(dx), f64::from(dz)))
+    }
+
     /// The depth at `pos`.
     pub(super) fn depth_at(&self, pos: [f32; 3]) -> f32 {
         let [cx, cy, cz] = self.centre;
         let (dx, dy, dz) = (pos[0] - cx, pos[1] - cy, pos[2] - cz);
         let ph = self.phase;
         let hyp = dx.hypot(dz);
-        let swing = 1.0 + OUTLINE * (dz.atan2(dx) * 3.0 + ph).sin();
-        let radius = self.radius * swing;
+        let radius = self.radius * self.swing(dx, dz);
         let r = (hyp / radius).min(1.0);
         let inner = 1.0 - r;
         let bump = 1.2 * (dx * 0.21 + ph).sin() * (dz * 0.17 + ph * 1.3).cos();
@@ -226,7 +233,10 @@ impl Pillar {
         let rise = (pos[1] - fy) / (self.top - fy).max(1.0);
         let ph = self.phase;
         let hyp = dx.hypot(dz);
-        let swing = 1.0 + 0.12 * (dz.atan2(dx) * 3.0 + pos[1] * 0.15 + ph).sin();
+        // Random lobes, turning slowly with height.
+        let lobes = Lobes::new(u64::from(ph.to_bits()), 2, 4);
+        let angle = f64::from(dz.atan2(dx) + pos[1] * 0.05);
+        let swing = 1.0 + 0.13 * crate::to_f32(lobes.at(angle));
         let radius = self.radius * (1.0 - 0.3 * rise.clamp(0.0, 1.0)) * swing;
         let dome = 1.5 * (1.0 - (hyp / radius.max(1.0)).powi(2));
         (radius - hyp).min(self.top + dome - pos[1])

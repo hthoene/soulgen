@@ -30,11 +30,14 @@ use soulgen_core::field::WorldModel;
 use soulgen_core::hook::Hook;
 use soulgen_core::object::{Extent, Ground, LargeObject, OBJECT_PARAMS, Object, Objects};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::Lobes;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Y, PRIME_Z, lattice, mix64};
 
 use crate::flora::blocks;
 use crate::wonders::{Wonders, WondersConfig};
 
+/// How far the outline of a pool or cone swings in, a share of its size.
+const SWING: f64 = 0.25;
 /// Blocks the support under a pool or cone reaches down at most, over a cave or a drop.
 const SUPPORT: i32 = 48;
 /// Blocks above its level and the ground a pool clears at most: the plant on the ground.
@@ -362,6 +365,16 @@ fn draw(b: &Blocks, o: &Object, ground: &Ground<'_>, c: &mut Canvas<'_, '_>) {
     };
     let f = Feature::decode(&o.params);
     let (cx, cz) = centre(o);
+    let lobes = Lobes::new(o.seed ^ 0x10be, 2, 5);
+    let pool = match f.form {
+        Form::Pool {
+            a,
+            b: minor,
+            angle,
+            depth,
+        } => Some(Pool::new((a, minor, angle, depth), lobes)),
+        Form::Cone { .. } => None,
+    };
     for z in z0..=z1 {
         for x in x0..=x1 {
             let at = Column {
@@ -371,17 +384,12 @@ fn draw(b: &Blocks, o: &Object, ground: &Ground<'_>, c: &mut Canvas<'_, '_>) {
                 dz: z - cz,
                 seed: o.seed,
             };
-            let drawn = match f.form {
-                Form::Pool {
-                    a,
-                    b: minor,
-                    angle,
-                    depth,
-                } => {
-                    let pool = Pool::new(a, minor, angle, depth);
-                    pool_column(b, &f, &pool, at, ground, c)
+            let drawn = match (f.form, &pool) {
+                (_, Some(pool)) => pool_column(b, &f, pool, at, ground, c),
+                (Form::Cone { radius, height }, None) => {
+                    cone_column(b, &f, (radius, height), (at, &lobes), c)
                 }
-                Form::Cone { radius, height } => cone_column(b, &f, (radius, height), at, c),
+                (Form::Pool { .. }, None) => false,
             };
             if !drawn && f.look == Look::Vent {
                 apron(b, &f, at, c);
@@ -412,7 +420,7 @@ impl Column {
     }
 }
 
-/// The ellipse of a pool.
+/// The outline of a pool: an ellipse with random lobes and dents, never beyond the ellipse.
 #[derive(Debug, Clone, Copy)]
 struct Pool {
     /// Inverse squared semi-axes.
@@ -421,16 +429,19 @@ struct Pool {
     cos: f64,
     sin: f64,
     depth: i32,
+    lobes: Lobes,
 }
 
 impl Pool {
-    fn new(a: f64, b: f64, angle: f64, depth: i32) -> Self {
+    /// The pool of semi-axes `a` and `b`, `a` along `angle`, `depth` deep, lobed by `lobes`.
+    fn new((a, b, angle, depth): (f64, f64, f64, i32), lobes: Lobes) -> Self {
         Self {
             ia: 1.0 / (a * a).max(1.0),
             ib: 1.0 / (b * b).max(1.0),
             cos: angle.cos(),
             sin: angle.sin(),
             depth: depth.max(1),
+            lobes,
         }
     }
 
@@ -439,7 +450,8 @@ impl Pool {
         let (dx, dz) = (f64::from(dx), f64::from(dz));
         let u = dx * self.cos + dz * self.sin;
         let v = dz * self.cos - dx * self.sin;
-        u * u * self.ia + v * v * self.ib
+        let shrink = 1.0 - SWING * (0.5 + 0.5 * self.lobes.towards(dx, dz));
+        (u * u * self.ia + v * v * self.ib) / (shrink * shrink)
     }
 
     fn holds(&self, dx: i32, dz: i32) -> bool {
@@ -533,10 +545,11 @@ fn cone_column(
     b: &Blocks,
     f: &Feature,
     (radius, height): (f64, i32),
-    at: Column,
+    (at, lobes): (Column, &Lobes),
     c: &mut Canvas<'_, '_>,
 ) -> bool {
-    let d = f64::from(at.dx).hypot(f64::from(at.dz));
+    let (dx, dz) = (f64::from(at.dx), f64::from(at.dz));
+    let d = dx.hypot(dz) / (1.0 - SWING * (0.5 + 0.5 * lobes.towards(dx, dz)));
     if d > radius + 0.5 {
         return false;
     }

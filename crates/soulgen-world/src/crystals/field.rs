@@ -11,8 +11,8 @@ use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, WorldModel};
 use soulgen_core::object::{Ground, OBJECT_PARAMS, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer};
-use soulgen_noise::gradient2;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
+use soulgen_noise::{Lobes, gradient2};
 
 use super::{
     ANCHOR_FIELDS, Blocks, FACES, Role, UP, above_water, centre, chance, dry, extent, grotto, int,
@@ -57,8 +57,8 @@ pub(super) struct Hollow {
     pub(super) r: f64,
     /// Blocks dug at its middle.
     deep: f64,
-    /// The phases of the rim's waves.
-    phases: [f64; 2],
+    /// The rim's random lobes.
+    lobes: Lobes,
 }
 
 impl Hollow {
@@ -74,19 +74,14 @@ impl Hollow {
             z,
             r: r.max(4.0),
             deep,
-            phases: [
-                hash::unit(mix64(seed)) * TAU,
-                hash::unit(mix64(!seed)) * TAU,
-            ],
+            lobes: Lobes::new(mix64(seed), 2, 6),
         }
     }
 
     /// How far `(x, z)` lies from the middle, in rims: 1 on the rim.
     pub(super) fn reach(&self, x: i32, z: i32) -> f64 {
         let (dx, dz) = (f(x - self.x), f(z - self.z));
-        let a = dz.atan2(dx);
-        let rim =
-            1.0 + 0.12 * (3.0 * a + self.phases[0]).sin() + 0.07 * (5.0 * a + self.phases[1]).sin();
+        let rim = 1.0 + WAVE * self.lobes.towards(dx, dz);
         dx.hypot(dz) / (self.r * rim)
     }
 

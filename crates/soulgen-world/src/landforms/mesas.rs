@@ -6,8 +6,8 @@ use soulgen_core::role::{ColumnContext, Landform};
 use soulgen_noise::{Fractal, Warp};
 
 use super::{
-    Build, EROSION, HOT, LandformsConfig, Member, Site, above, below, smoothstep, stretched,
-    terrace,
+    Build, EROSION, HOT, LandformsConfig, Member, Site, above, below, rhythm, smoothstep,
+    stretched, terrace,
 };
 
 soulgen_config::options! {
@@ -33,6 +33,7 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
         tops: at.fractal("landform.mesas", 5, size),
         floor: at.fractal("landform.mesas.floor", 3, size / 3.0),
         warp: at.warp("landform.mesas.warp", size, 0.3),
+        rhythm: at.fractal("landform.mesas.rhythm", 1, size * 2.0),
         height: options.height_blocks,
         terrace: options.terrace_blocks,
     })
@@ -44,6 +45,8 @@ struct Mesas {
     /// Low dunes and washes of the desert floor.
     floor: Fractal,
     warp: Warp,
+    /// Varies the heights of the terraces.
+    rhythm: Fractal,
     height: f64,
     terrace: f64,
 }
@@ -66,7 +69,8 @@ impl Landform for Mesas {
         let level = stretched(&self.tops, x, z);
         // Steep walls around the tops, and a gentler rise of the land they stand on.
         let butte = 0.7 * smoothstep(0.1, 0.16, level) + 0.3 * smoothstep(-0.3, 0.45, level);
-        let rock = terrace(self.height * butte, self.terrace, 0.3);
+        let phase = rhythm(&self.rhythm, at.x, at.z);
+        let rock = terrace(self.height * butte, self.terrace, 0.3, phase);
         let floor = 3.0 * stretched(&self.floor, at.x, at.z);
         crate::to_f32((rock + floor) * (0.4 + 0.6 * site.inland))
     }

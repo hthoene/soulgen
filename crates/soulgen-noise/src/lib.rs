@@ -8,6 +8,7 @@
 //! - [`fractal`]: octave sums of it, plain and ridged.
 //! - [`warp`]: domain warping.
 //! - [`cell`]: cell (Worley) noise: regions, borders, per-region values.
+//! - [`outline`]: random lobes around a circle for organic outlines.
 
 #![forbid(unsafe_code)]
 
@@ -15,9 +16,11 @@ pub mod cell;
 pub mod fractal;
 pub mod gradient;
 pub mod hash;
+pub mod outline;
 pub mod warp;
 
 pub use cell::{CellSample, Cells};
 pub use fractal::{Fractal, FractalParams};
 pub use gradient::{gradient2, gradient3};
+pub use outline::Lobes;
 pub use warp::Warp;

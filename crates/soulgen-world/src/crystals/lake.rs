@@ -2,10 +2,9 @@
 //! banks at the waterline and moss on its shore, thinning out towards the edge of the glowing
 //! part. Only still water is replaced, by waterlogged blocks; nothing is dug.
 
-use std::f64::consts::TAU;
-
 use soulgen_core::object::{Ground, Object};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::Lobes;
 use soulgen_noise::hash::{self, mix64};
 
 use super::{Blocks, Role, centre, chance, extent, int, param};
@@ -35,12 +34,14 @@ pub(super) fn draw(b: &Blocks, o: &Object, ground: &Ground<'_>, c: &mut Canvas<'
     };
     let (cx, cz) = centre(o);
     let r = f(int(o.params[1])).max(4.0);
-    let phase = hash::unit(mix64(o.seed)) * TAU;
+    let lobes = Lobes::new(mix64(o.seed), 2, 5);
     for z in z0..=z1 {
         for x in x0..=x1 {
             let (dx, dz) = (f(x - cx), f(z - cz));
-            let rim = r * (1.0 + 0.15 * (3.0 * dz.atan2(dx) + phase).sin()) / 1.15;
-            let d = dx.hypot(dz) / rim;
+            // Random lobes inside the footprint, the edge dithered by a block or so.
+            let ragged = hash::unit(hash::at2(o.seed ^ 0x7a99, x, z));
+            let rim = r * (1.0 + 0.2 * lobes.towards(dx, dz)) / 1.2 - ragged;
+            let d = dx.hypot(dz) / rim.max(1.0);
             if d > 1.0 {
                 continue;
             }

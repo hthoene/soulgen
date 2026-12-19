@@ -15,6 +15,7 @@ use soulgen_core::cache::Cache;
 use soulgen_core::role::{ColumnContext, Land, WaterSample};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::hash::{at2, mix64, unit};
+use soulgen_noise::outline::Lobes;
 use soulgen_noise::{Fractal, FractalParams};
 
 use super::plan::Plan;
@@ -28,6 +29,12 @@ const SITE_EDGE: f32 = 0.1;
 const WATER_CLEARANCE: f64 = 64.0;
 /// Where a crater's water ends, as a share of its rim's radius.
 const CRATER_WATER: f64 = 0.7;
+/// How far a lake's shore bulges and dents in lobes, as a share of its radius.
+const LAKE_LOBES: f64 = 0.25;
+/// How far a crater's rim does: craters stay rounder.
+const CRATER_LOBES: f64 = 0.15;
+/// How far an island's shore does.
+const ISLAND_LOBES: f64 = 0.35;
 /// Width of the flat shore around a basin's water, blocks.
 const SHORE_BLOCKS: f64 = 3.0;
 /// Lowest a basin's water lies above the sea, blocks.
@@ -101,6 +108,8 @@ struct Basin {
     /// Stretch along `axis`, `>= 1`.
     stretch: f64,
     axis: [f64; 2],
+    /// Bulges and dents of the shore (a crater's rim) around the middle.
+    lobes: Lobes,
     level: f32,
     depth: f64,
     /// Whether it holds water (dry craters do not).
@@ -290,6 +299,7 @@ impl Basins {
             radius,
             stretch: 1.0 + (shape.stretch - 1.0) * roll(4),
             axis: [angle.cos(), angle.sin()],
+            lobes: Lobes::new(mix64(h ^ 0x6c6f_6265), 1, 3),
             level: 0.0,
             depth: lerp(shape.depth, roll(5)),
             wet: true,
@@ -401,6 +411,8 @@ impl Basins {
         let shape = &self.shapes[basin.kind as usize];
         let island = |floor: f64| match basin.island {
             Some(([ix, iz], r, top)) => {
+                // Lobed like the shore, though not along with it.
+                let r = r * (1.0 + ISLAND_LOBES * basin.lobes.towards(x - ix, z - iz));
                 let d2 = ((x - ix) * (x - ix) + (z - iz) * (z - iz)) / (r * r);
                 floor.max(level - 1.5 + (top + 1.5) * (1.0 - d2))
             }
@@ -408,7 +420,7 @@ impl Basins {
         };
         if basin.kind == Kind::Crater {
             let d = (dx * dx + dz * dz).sqrt();
-            let q = d / basin.radius * (1.0 + 0.05 * self.shore.sample2(x, z));
+            let q = d / basin.rim(dx, dz) * (1.0 + 0.05 * self.shore.sample2(x, z));
             let crest = f64::from(basin.crest_at(dx, dz));
             if q < CRATER_WATER {
                 let s = q / CRATER_WATER;
@@ -433,7 +445,7 @@ impl Basins {
         let along = (dx * basin.axis[0] + dz * basin.axis[1]) / basin.stretch;
         let across = -dx * basin.axis[1] + dz * basin.axis[0];
         let d = (along * along + across * across).sqrt();
-        let q = d / basin.radius * (1.0 + 0.15 * self.shore.sample2(x, z));
+        let q = d / basin.rim(along, across) * (1.0 + 0.15 * self.shore.sample2(x, z));
         if q < 1.0 {
             let floor = level - 1.0 - (basin.depth - 1.0) * (1.0 - q * q);
             let floor = island(height.min(floor));
@@ -450,11 +462,25 @@ impl Basins {
 }
 
 impl Basin {
-    /// `direction` scaled to `distance` along the basin's stretched shape.
+    /// The radius of the shore (a crater's rim) towards `(along, across)` (crosswise to the
+    /// axis, before stretching), blocks: lobed.
+    fn rim(&self, along: f64, across: f64) -> f64 {
+        let lobes = if self.kind == Kind::Crater {
+            CRATER_LOBES
+        } else {
+            LAKE_LOBES
+        };
+        self.radius * (1.0 + lobes * self.lobes.towards(along, across))
+    }
+
+    /// `direction` scaled to `distance` (a share of the radius) along the basin's stretched,
+    /// lobed shape.
     fn offset(&self, [dx, dz]: [f64; 2], distance: f64) -> [f64; 2] {
         let [ax, az] = self.axis;
-        let along = (dx * ax + dz * az) * self.stretch;
+        let along = dx * ax + dz * az;
         let across = -dx * az + dz * ax;
+        let distance = distance * self.rim(along, across) / self.radius;
+        let along = along * self.stretch;
         [
             (along * ax - across * az) * distance,
             (along * az + across * ax) * distance,
@@ -481,10 +507,11 @@ impl Basin {
 /// How far a basin of `kind` with `radius` shapes the land, blocks.
 fn reach(kind: Kind, shape: &Shape, radius: f64) -> f64 {
     if kind == Kind::Crater {
-        return radius + rim_flank(shape.wall);
+        return (radius + rim_flank(shape.wall)) * (1.0 + CRATER_LOBES) * 1.05;
     }
+    // The shore band lies outside the lobed, stretched shore that the shore noise moves.
     let band = (shape.dam / shape.dam_slope).max(shape.wall / shape.wall_slope);
-    radius * shape.stretch * 1.25 + band + SHORE_BLOCKS + 2.0
+    (radius + band + SHORE_BLOCKS) * (1.0 + LAKE_LOBES) * shape.stretch * 1.1 + 2.0
 }
 
 /// Width of a crater's outer flank with `wall` (its highest rim), blocks.

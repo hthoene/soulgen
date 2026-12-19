@@ -7,7 +7,7 @@ use soulgen_core::role::{ColumnContext, Landform};
 use soulgen_noise::{Fractal, Warp};
 
 use super::{
-    Build, EROSION, LandformsConfig, Member, Site, WARM, above, below, between, smoothstep,
+    Build, EROSION, LandformsConfig, Member, Site, WARM, above, below, between, rhythm, smoothstep,
     stretched, terrace,
 };
 
@@ -33,6 +33,7 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
         side: at.fractal("landform.canyons.side", 4, width * 3.5),
         table: at.fractal("landform.canyons.table", 3, width * 4.0),
         warp: at.warp("landform.canyons.warp", width * 6.0, 0.35),
+        rhythm: at.fractal("landform.canyons.rhythm", 1, width * 12.0),
         depth: options.depth_blocks,
     })
 }
@@ -46,6 +47,8 @@ struct Canyons {
     /// Gentle relief of the table.
     table: Fractal,
     warp: Warp,
+    /// Varies the heights of the wall's steps.
+    rhythm: Fractal,
     depth: f64,
 }
 
@@ -80,7 +83,8 @@ impl Landform for Canyons {
         // Side canyons are shallower and only branch off near the main ones.
         let near_main = 1.0 - smoothstep(MAIN_WIDTH, MAIN_WIDTH * 4.0, main);
         let cut = gorge.max(0.65 * side * near_main);
-        let walls = terrace(self.depth * (1.0 - cut), self.depth / 4.0, 0.4);
+        let phase = rhythm(&self.rhythm, at.x, at.z);
+        let walls = terrace(self.depth * (1.0 - cut), self.depth / 4.0, 0.4, phase);
         let table = 4.0 * stretched(&self.table, at.x, at.z);
         crate::to_f32((walls + table) * (0.4 + 0.6 * site.inland))
     }

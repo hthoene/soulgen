@@ -403,3 +403,103 @@ Type `f64`, default `230.0`, range `64.0..=300.0`.
 Distance between neighbouring summits, in blocks.
 
 Type `f64`, default `1100.0`, range `256.0..=4096.0`.
+
+## `[ores]`
+
+Ores: how often the features step places each ore's Vanilla ore features, as a factor of
+Vanilla's (1 is Vanilla, 0.5 half as many). Ore veins in the terrain (large iron and
+copper veins) and loot are not changed. No ore can be switched off: every ore stays
+findable.
+
+### `ores.coal`
+
+Coal ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.copper`
+
+Copper ore, including the large copper ore of dripstone caves.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.iron`
+
+Iron ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.gold`
+
+Gold ore, including the extra gold of badlands.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.redstone`
+
+Redstone ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.lapis`
+
+Lapis lazuli ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.diamond`
+
+Diamond ore: half of Vanilla's by default, so wealth does not come easy.
+
+Type `f64`, default `0.5`, range `0.1..=10.0`.
+
+### `ores.emerald`
+
+Emerald ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.quartz`
+
+Nether quartz ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.nether_gold`
+
+Nether gold ore.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+### `ores.ancient_debris`
+
+Ancient debris.
+
+Type `f64`, default `1.0`, range `0.1..=10.0`.
+
+## `[features]`
+
+Features: rules for any of the built-in placed features, applied after `[ores]` and
+SoulGen's own rules (which they override). Skipping a feature can make a block
+unobtainable; the defaults never do.
+
+### `features.rules`
+
+The rules, in order: a later rule overrides an earlier one for the features both
+name.
+
+Table (`Vec<FeatureRuleConfig>`).
+
+### `features.rules[].feature`
+
+A placed feature key as the biomes list it (`minecraft:trees_plains`) or `#` and a
+tag of them. An unknown one stops the world from starting.
+
+Type `String`, default `""`.
+
+### `features.rules[].scale`
+
+How often it is placed, as a factor of Vanilla's: 0 skips it, 1 is Vanilla's, 0.5
+places each with probability one half.
+
+Type `f64`, default `1.0`, range `0.0..=64.0`.

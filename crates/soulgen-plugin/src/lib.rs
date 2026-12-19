@@ -17,9 +17,9 @@ impl Plugin for SoulGen {
     fn load(_load: &mut Load<Self>) -> Result<Self> {
         // Presets and pinned world configurations live in the plugin's folder.
         let dir = soulshale_plugin::data_dir()?;
-        slots::generator("soulgen", false, move |world| {
-            generator::create(&dir, world)
-        })?;
+        slots::Generator::named("soulgen")
+            .feature_rules()
+            .register(move |world| generator::create(&dir, world))?;
         Ok(SoulGen)
     }
 }

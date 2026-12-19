@@ -9,6 +9,7 @@ use soulgen_config::{DEFAULT_PRESET, Schema};
 use crate::climate::ClimateConfig;
 use crate::continents::ContinentsConfig;
 use crate::landforms::LandformsConfig;
+use crate::tuning::{FeaturesConfig, OresConfig};
 
 /// The schema of SoulGen's world: sections in module order, then the built-in presets.
 pub fn schema() -> Schema {
@@ -16,6 +17,8 @@ pub fn schema() -> Schema {
         .section::<ContinentsConfig>()
         .section::<ClimateConfig>()
         .section::<LandformsConfig>()
+        .section::<OresConfig>()
+        .section::<FeaturesConfig>()
         .preset(DEFAULT_PRESET, "")
 }
 

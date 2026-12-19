@@ -25,15 +25,17 @@ use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
-/// The pipeline of a world. Without modules yet it is empty: the world is Soulshale's
-/// built-in generation.
+/// The pipeline of a world. Without terrain modules yet it only tunes the built-in features:
+/// the world is Soulshale's built-in generation.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
 ) -> soulgen_core::Result<Pipeline> {
-    let _ = (config, seed, resolver);
-    Ok(Pipeline::default())
+    let _ = (seed, resolver);
+    let mut pipeline = Pipeline::default();
+    tuning::add_feature_rules(config, &mut pipeline)?;
+    Ok(pipeline)
 }
 
 /// A noise value or block count as stored in fields (`f32`): fields need no more precision.

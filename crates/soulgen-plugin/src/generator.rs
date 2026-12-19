@@ -83,6 +83,14 @@ impl ChunkGenerator for SoulGenGenerator {
         }
     }
 
+    fn feature_rules(&self) -> Vec<(String, f32)> {
+        self.pipeline
+            .feature_rules()
+            .iter()
+            .map(|rule| (rule.feature.clone(), rule.scale))
+            .collect()
+    }
+
     fn step(&self, step: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {
         let Some(&(step, _)) = STEPS.iter().find(|(_, flag)| *flag == step) else {
             return Ok(());

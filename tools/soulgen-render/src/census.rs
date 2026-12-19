@@ -30,6 +30,8 @@ const TEMPERATURE_LEVELS: [f32; 4] = [-0.45, -0.15, 0.2, 0.55];
 const PROBE_STEP: usize = 4;
 /// Threads measuring distances at most (each holds one distance grid).
 const DISTANCE_THREADS: usize = 4;
+/// Parts of a patch narrower than this are thin: ribbons, strips and small fragments.
+const THIN_BLOCKS: f32 = 128.0;
 
 /// What to count.
 #[derive(Debug)]
@@ -52,6 +54,8 @@ struct Stats {
     largest: u64,
     /// Median and 90th percentile distance to the nearest column of the biome, in grid steps.
     distance: (f32, f32),
+    /// Columns in parts of its patches narrower than [`THIN_BLOCKS`].
+    thin: u64,
 }
 
 /// Counts the biomes of `request` in `model` and returns the report (Markdown).
@@ -66,6 +70,9 @@ pub(crate) fn run(model: &dyn WorldModel, request: &Request<'_>) -> String {
         let layer = request.table.layer(depth);
         let biomes = classify(&fields, &layer);
         let stats = measure(&biomes, grid, names.len(), request.threads);
+        if depth == 0.0 {
+            thin_summary(&mut out, &stats, names);
+        }
         for (seen, s) in found.iter_mut().zip(&stats) {
             *seen |= s.columns > 0;
         }
@@ -113,12 +120,13 @@ fn measure(biomes: &[u16], grid: Grid, count: usize, threads: usize) -> Vec<Stat
     patches(biomes, grid, &mut stats);
     let present: Vec<usize> = (0..count).filter(|b| stats[*b].columns > 0).collect();
     let next = AtomicUsize::new(0);
-    let distances: Vec<(usize, (f32, f32))> = std::thread::scope(|scope| {
+    let distances: Vec<(usize, (f32, f32), u64)> = std::thread::scope(|scope| {
         let work = || {
             let mut field = Vec::new();
             let mut done = Vec::new();
             while let Some(&b) = present.get(next.fetch_add(1, Ordering::Relaxed)) {
-                done.push((b, distance(biomes, grid, b, &mut field)));
+                let d = distance(biomes, grid, b, &mut field);
+                done.push((b, d, thin(biomes, grid, b, &mut field)));
             }
             done
         };
@@ -131,8 +139,9 @@ fn measure(biomes: &[u16], grid: Grid, count: usize, threads: usize) -> Vec<Stat
         }
         all
     });
-    for (b, d) in distances {
+    for (b, d, t) in distances {
         stats[b].distance = d;
+        stats[b].thin = t;
     }
     stats
 }
@@ -179,7 +188,6 @@ fn patches(biomes: &[u16], grid: Grid, stats: &mut [Stats]) {
 /// grid (away from its edges, beyond which biomes are unknown) to the nearest column of
 /// `biome`. `field` is scratch space.
 fn distance(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> (f32, f32) {
-    const DIAGONAL: f32 = std::f32::consts::SQRT_2;
     let (w, h) = (grid.width, grid.depth);
     field.clear();
     field.extend(biomes.iter().map(|b| {
@@ -189,7 +197,55 @@ fn distance(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> (
             f32::MAX
         }
     }));
-    // Two-pass chamfer distance (Borgefors 1986): within 8% of the true distance.
+    chamfer(field, w, h);
+    let at = |f: &[f32], i: usize, j: usize| f[j * w + i];
+    let mut probes: Vec<f32> = (h / 4..h - h / 4)
+        .step_by(PROBE_STEP)
+        .flat_map(|j| (w / 4..w - w / 4).step_by(PROBE_STEP).map(move |i| (i, j)))
+        .map(|(i, j)| at(field, i, j))
+        .collect();
+    if probes.is_empty() {
+        return (0.0, 0.0);
+    }
+    probes.sort_by(f32::total_cmp);
+    let pick = |q: usize| probes[(probes.len() - 1) * q / 100];
+    (pick(50), pick(90))
+}
+
+/// Columns of `biome` in parts of its patches narrower than [`THIN_BLOCKS`]: those not covered
+/// by any disc of that diameter lying wholly inside the biome (a morphological opening).
+/// `field` is scratch space.
+fn thin(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> u64 {
+    let (w, h) = (grid.width, grid.depth);
+    #[expect(clippy::cast_precision_loss, reason = "grid steps are small")]
+    let radius = THIN_BLOCKS / 2.0 / grid.step as f32;
+    // Distance to the nearest column of another biome; beyond the grid counts as the biome.
+    field.clear();
+    field.extend(biomes.iter().map(|b| {
+        if usize::from(*b) == biome {
+            f32::MAX
+        } else {
+            0.0
+        }
+    }));
+    chamfer(field, w, h);
+    // Centres of the discs, then everything within a radius of one.
+    for d in field.iter_mut() {
+        *d = if *d >= radius { 0.0 } else { f32::MAX };
+    }
+    chamfer(field, w, h);
+    biomes
+        .iter()
+        .zip(field.iter())
+        .filter(|(b, d)| usize::from(**b) == biome && **d > radius)
+        .map(|_| 1)
+        .sum()
+}
+
+/// Two-pass chamfer distance (Borgefors 1986) in place: each entry becomes its distance in grid
+/// steps to the nearest zero entry, within 8% of the true distance.
+fn chamfer(field: &mut [f32], w: usize, h: usize) {
+    const DIAGONAL: f32 = std::f32::consts::SQRT_2;
     let at = |f: &[f32], i: usize, j: usize| f[j * w + i];
     for j in 0..h {
         for i in 0..w {
@@ -227,17 +283,26 @@ fn distance(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> (
             field[j * w + i] = d;
         }
     }
-    let mut probes: Vec<f32> = (h / 4..h - h / 4)
-        .step_by(PROBE_STEP)
-        .flat_map(|j| (w / 4..w - w / 4).step_by(PROBE_STEP).map(move |i| (i, j)))
-        .map(|(i, j)| at(field, i, j))
-        .collect();
-    if probes.is_empty() {
-        return (0.0, 0.0);
-    }
-    probes.sort_by(f32::total_cmp);
-    let pick = |q: usize| probes[(probes.len() - 1) * q / 100];
-    (pick(50), pick(90))
+}
+
+/// The share of the land in thin parts of biome patches. Oceans, beaches, shores and rivers
+/// are left out: shores and rivers are narrow by nature.
+fn thin_summary(out: &mut String, stats: &[Stats], names: &[String]) {
+    let inland = |name: &String| {
+        !["ocean", "beach", "shore", "river"]
+            .iter()
+            .any(|kind| name.contains(kind))
+    };
+    let land = || stats.iter().zip(names).filter(|(_, n)| inland(n));
+    let total: u64 = land().map(|(s, _)| s.columns).sum::<u64>().max(1);
+    let thin: u64 = land().map(|(s, _)| s.thin).sum();
+    let _ = writeln!(
+        out,
+        "Thin parts: {:.2}% of the land (without shores and rivers) lies in parts of biome \
+         patches narrower than {THIN_BLOCKS} blocks: ribbons, strips, fragments, and the seams \
+         where three or more biomes meet.\n",
+        100.0 * as_f64(thin) / as_f64(total)
+    );
 }
 
 /// Neighbouring columns whose temperature levels are two or more apart.
@@ -280,8 +345,8 @@ fn section(
     let _ = writeln!(
         out,
         "## {name} (depth {depth})\n\n\
-         | biome | share | patches | typical patch, blocks across | largest patch, blocks across | nearest one, median blocks | nearest one, 90% within blocks |\n\
-         |---|--:|--:|--:|--:|--:|--:|"
+         | biome | share | patches | typical patch, blocks across | largest patch, blocks across | nearest one, median blocks | nearest one, 90% within blocks | thin |\n\
+         |---|--:|--:|--:|--:|--:|--:|--:|"
     );
     let mut order: Vec<usize> = (0..stats.len()).filter(|b| stats[*b].columns > 0).collect();
     order.sort_by(|a, b| stats[*b].columns.cmp(&stats[*a].columns).then(a.cmp(b)));
@@ -291,12 +356,13 @@ fn section(
         let largest = as_f64(s.largest).sqrt() * step;
         let _ = writeln!(
             out,
-            "| {} | {:.2}% | {} | {typical:.0} | {largest:.0} | {:.0} | {:.0} |",
+            "| {} | {:.2}% | {} | {typical:.0} | {largest:.0} | {:.0} | {:.0} | {:.0}% |",
             short(&names[b]),
             100.0 * as_f64(s.columns) / as_f64(total),
             s.patches,
             f64::from(s.distance.0) * step,
             f64::from(s.distance.1) * step,
+            100.0 * as_f64(s.thin) / as_f64(s.columns),
         );
     }
     out.push('\n');

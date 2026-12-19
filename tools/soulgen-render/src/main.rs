@@ -6,6 +6,7 @@
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
 //! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
 //! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
+//! soulgen-render pacing  [--seeds N,...] [--preset NAME] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--walks N] [--out FILE]
 //! soulgen-render trees   [--seed N] [--config FILE] [--zoom N] [--out DIR]
 //! soulgen-render spawn   [--seed N] [--config FILE]
 //! ```
@@ -21,6 +22,7 @@ mod font;
 mod iso;
 mod maps;
 mod material;
+mod pacing;
 mod section;
 mod table;
 mod trees;
@@ -62,6 +64,13 @@ USAGE:
       patch of every biome Vanilla's table chooses, at the surface and in caves, as Markdown
       (FILE, default: printed). Default area 32768 blocks around 0,0, scale fits into 2048
       columns.
+  soulgen-render pacing  [--seeds N,...] [--preset NAME] [--config FILE]
+                         [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--walks N] [--out FILE]
+      Pacing census of SoulGen's world model (docs/design/fantasy-nature.md, section 1): random
+      straight walks over land, up to 3 km each or until the sea; how often a walker meets a
+      river, a lake, a slope, a cliff, a sight of each tier and kind, and the relief within
+      256 blocks, per seed, as Markdown (FILE, default: printed). Default seeds 1,2, 400 walks
+      per seed starting in the 24000 blocks around 0,0.
   soulgen-render trees   [--seed N] [--config FILE] [--zoom N] [--out DIR]
       Gallery of SoulGen's tree species, no server or world needed: each species alone on a
       flat 64 x 64 plot of its home biome, drawn isometric (default zoom 6):
@@ -70,6 +79,8 @@ USAGE:
   soulgen-render spawn   [--seed N] [--config FILE]
       Where SoulGen starts a new world's spawn search: X Y Z and the column's fields.
 
+  --preset NAME     a built-in preset (default, calm, ...); --config then names a preset file
+                    on top of it, as on a server
   --vanilla DIR     Vanilla's data from scripts/vanilla-data.sh (its biome table)
   --dimension NAME  the dimension's biome table (default overworld)
 
@@ -101,10 +112,14 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.command == "spawn" {
         return spawn(&args);
     }
-    if matches!(args.command.as_str(), "fields" | "census" | "trees") {
+    if matches!(
+        args.command.as_str(),
+        "fields" | "census" | "pacing" | "trees"
+    ) {
         let out = match args.command.as_str() {
             "fields" => render_fields(&args, threads)?,
             "census" => census(&args, threads)?,
+            "pacing" => pacing(&args, threads)?,
             _ => render_trees(&args, threads)?,
         };
         println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
@@ -161,13 +176,20 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 type Error = Box<dyn std::error::Error>;
 
-/// The configuration of `--config`, the defaults without one.
+/// The configuration of `--preset` and `--config`: the preset with the file on top, or the
+/// file alone (a complete configuration), or the defaults.
 fn config(args: &Args) -> Result<soulgen_config::Config, Error> {
-    Ok(match &args.config {
-        Some(path) => {
-            soulgen_world::config::schema().load(path, &std::fs::read_to_string(path)?)?
+    let file = match &args.config {
+        Some(path) => Some((path.as_str(), std::fs::read_to_string(path)?)),
+        None => None,
+    };
+    let schema = soulgen_world::config::schema();
+    Ok(match (&args.preset, &file) {
+        (Some(preset), file) => {
+            schema.resolve(preset, file.as_ref().map(|(p, t)| (*p, t.as_str())))?
         }
-        None => soulgen_config::Config::default(),
+        (None, Some((path, text))) => schema.load(path, text)?,
+        (None, None) => soulgen_config::Config::default(),
     })
 }
 
@@ -268,6 +290,67 @@ fn census(args: &Args, threads: usize) -> Result<String, Error> {
     } else {
         print!("{report}");
         Ok("the census".to_owned())
+    }
+}
+
+/// The `pacing` command: returns where the report went.
+fn pacing(args: &Args, threads: usize) -> Result<String, Error> {
+    let config = config(args)?;
+    let nature = config.section::<soulgen_world::nature::NatureConfig>()?;
+    let area = args
+        .area()?
+        .unwrap_or_else(|| Area::centered((0, 0), (24000, 24000)));
+    let seeds = match (&args.seeds, args.seed) {
+        (Some(seeds), _) => seeds.clone(),
+        (None, Some(seed)) => vec![seed],
+        (None, None) => vec![1, 2],
+    };
+    let walks = args.walks.unwrap_or(400);
+    let mut censuses = Vec::new();
+    for &seed in &seeds {
+        let world_seed = soulgen_core::seed::WorldSeed::new(seed);
+        let model = std::sync::Arc::new(soulgen_world::model::Model::new(&config, world_seed)?);
+        let sites =
+            soulgen_world::nature::Sites::new(&nature, world_seed.derive("nature"), model.clone());
+        let mut sights: Vec<&dyn pacing::Sights> = Vec::new();
+        if nature.enabled && sites.any() {
+            sights.push(&sites);
+        }
+        let request = pacing::Request {
+            seed,
+            start: [
+                area.x0,
+                area.z0,
+                i32::try_from(area.width)?,
+                i32::try_from(area.depth)?,
+            ],
+            walks,
+            threads,
+            sights: &sights,
+        };
+        censuses.push((seed, pacing::run(model.as_ref(), &request)));
+    }
+    let heading = format!(
+        "# Pacing census\n\nConfiguration {}{}; {walks} random straight walks per seed starting on \
+         land in X {}..{}, Z {}..{}, up to 3 km each or until the sea. A walker meets what lies \
+         within 32 blocks of the path; the same kind within 96 blocks counts once.\n",
+        args.preset.as_deref().unwrap_or("default"),
+        args.config
+            .as_deref()
+            .map(|c| format!(" + {c}"))
+            .unwrap_or_default(),
+        area.x0,
+        area.x1(),
+        area.z0,
+        area.z1(),
+    );
+    let report = pacing::report(&heading, &mut censuses);
+    if let Some(path) = &args.out {
+        std::fs::write(path, report)?;
+        Ok(path.clone())
+    } else {
+        print!("{report}");
+        Ok("the pacing census".to_owned())
     }
 }
 

@@ -33,8 +33,9 @@ use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
-/// hook that fills rivers and lakes with water, the natural features, the trees, which switch
-/// Vanilla's off through feature rules, the ores' feature rules and its spawn finder.
+/// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
+/// trees, which switch Vanilla's off through feature rules, the ores' feature rules and its spawn
+/// finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -43,6 +44,9 @@ pub fn build(
     let spawn = config
         .section::<spawn::SpawnConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let surface = config
+        .section::<surface::SurfaceConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
     let owner = ColumnOwner::unique();
     let mut pipeline = Pipeline::default();
@@ -50,6 +54,9 @@ pub fn build(
         pipeline.add_density(density);
     }
     pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    pipeline.add_hook(Box::new(surface::SurfaceHook::new(
+        &model, owner, surface, seed, resolver,
+    )?));
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;

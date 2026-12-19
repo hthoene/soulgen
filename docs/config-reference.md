@@ -116,6 +116,16 @@ biome of each kind is about this factor farther away than in Vanilla.
 
 Type `f64`, default `3.0`, range `0.5..=12.0`.
 
+### `climate.glades`
+
+Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
+300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
+forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds
+none where no glade fits inside one biome, away from its borders, or where its biome
+has no glades. 0 turns them off.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
 ## `[landforms]`
 
 Landforms: the shapes of land and how they merge. Where each one grows follows the

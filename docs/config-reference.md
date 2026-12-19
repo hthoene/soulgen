@@ -1059,6 +1059,116 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
 
+## `[wonders]`
+
+Wonders: the sited highlights of the landscape, by tier.
+
+### `wonders.highlight`
+
+Highlights: floating islands, volcanoes, giant arches, crystal fields; about one per
+square kilometre.
+
+Table (`TierOptions`).
+
+### `wonders.highlight.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `wonders.highlight.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `1024`, range `64..=65536`.
+
+### `wonders.highlight.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `wonders.highlight.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `wonders.highlight.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `5.0`, range `1.0..=64.0`.
+
+### `wonders.highlight.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `wonders.highlight.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `300`, range `16..=16384`.
+
+### `wonders.legendary`
+
+Legendary wonders: a floating archipelago, a world tree, a caldera lake; about one
+per 64 km².
+
+Table (`TierOptions`).
+
+### `wonders.legendary.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `wonders.legendary.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `8192`, range `64..=65536`.
+
+### `wonders.legendary.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `wonders.legendary.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `wonders.legendary.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `3.0`, range `1.0..=64.0`.
+
+### `wonders.legendary.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `wonders.legendary.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `1024`, range `16..=16384`.
+
 ## `[surface]`
 
 The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and

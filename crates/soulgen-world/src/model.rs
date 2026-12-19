@@ -46,6 +46,7 @@ pub struct Model {
     sea_level: i32,
     continents: Box<dyn Continents>,
     climate: Box<dyn Climate>,
+    glades: Option<climate::Glades>,
     landforms: Landforms,
     sites: Sites,
     hydrology: Box<dyn Hydrology>,
@@ -79,6 +80,7 @@ impl Model {
                 sea_level,
             )),
             climate: Box::new(climate::ZonedClimate::new(&climate, seed)),
+            glades: climate::Glades::new(&climate, seed),
             landforms: Landforms::new(&landforms, seed),
             sites: Sites::new(&sites, seed, sea_level),
             hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
@@ -116,6 +118,11 @@ impl Model {
             site,
             ..ColumnSample::default()
         };
+        if let Some(glades) = &self.glades
+            && let Some(humidity) = glades.humidity(at.x, at.z, |x, z| self.context(x, z))
+        {
+            out.climate.humidity = humidity;
+        }
         if !fields.contains_any(SHAPED) {
             return out;
         }
@@ -132,7 +139,8 @@ impl Model {
 }
 
 impl Model {
-    /// What continents and climate say about the column at `(x, z)`.
+    /// What continents and climate say about the column at `(x, z)`. Glades are not part of
+    /// it: they set only the biome input, so the drainage's rain stays as the climate makes it.
     fn context(&self, x: f64, z: f64) -> ColumnContext {
         let continent = self.continents.sample(x, z);
         ColumnContext {

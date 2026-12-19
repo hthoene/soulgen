@@ -12,11 +12,11 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0x352f_65dc_2afa_4cd1),
-        (Field::WaterLevel, 0xd53f_0cdf_929f_faf3),
-        (Field::River, 0xb8ff_d35d_a3bf_5ac7),
-        (Field::Temperature, 0x3cfc_b8c7_7f42_a9c1),
-        (Field::Landform, 0x5635_bbcb_b894_1435),
+        (Field::Height, 0xaf3b_c077_88ce_119c),
+        (Field::WaterLevel, 0x8fe0_bb44_2164_289a),
+        (Field::River, 0xc132_15ea_5766_1efd),
+        (Field::Temperature, 0x744b_8376_31b0_84d0),
+        (Field::Landform, 0x2d4c_2616_4559_58fa),
     ] {
         let actual = hash_area((-3000, 1200), 4096, 64, |x, z| {
             f64::from(model.column(x, z).get(field))

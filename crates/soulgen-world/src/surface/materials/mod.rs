@@ -93,8 +93,12 @@ const GLACIER_SLOPE: f32 = 1.5;
 /// the chunk to lie above it.
 const GLACIER_MARGIN: f64 = 0.15;
 /// Below this temperature valleys are cold enough for glaciers at any height (Vanilla's taiga
-/// and snowy levels); elsewhere from [`ALPINE_BLOCKS`] plus [`GLACIER_ALPINE_BLOCKS`].
+/// and snowy levels); elsewhere from [`ALPINE_BLOCKS`] plus [`GLACIER_ALPINE_BLOCKS`], but
+/// never from [`GLACIER_WARM`] up.
 const GLACIER_COLD: f32 = -0.15;
+/// From this temperature no glacier lies at any height: Vanilla's warm and hot levels, whose
+/// high land is snowless (stony peaks, jungles and savannas on tepuis).
+const GLACIER_WARM: f32 = 0.2;
 /// See [`GLACIER_COLD`].
 const GLACIER_ALPINE_BLOCKS: i32 = 20;
 /// Size of the regions with and without glaciers, blocks.
@@ -611,9 +615,10 @@ impl Materials {
         }
         let lowest = crate::as_f32(self.sea_level + self.config.glacier_end_blocks);
         let alpine = crate::as_f32(self.sea_level + ALPINE_BLOCKS + GLACIER_ALPINE_BLOCKS);
-        let cold = lattice
-            .iter()
-            .any(|p| p[HEIGHT] >= lowest && (p[TEMPERATURE] < GLACIER_COLD || p[HEIGHT] >= alpine));
+        let cold = lattice.iter().any(|p| {
+            let t = p[TEMPERATURE];
+            p[HEIGHT] >= lowest && (t < GLACIER_COLD || p[HEIGHT] >= alpine && t < GLACIER_WARM)
+        });
         let (x0, z0) = (pos.x * 16, pos.z * 16);
         let [broad, detail, ..] = self.seeds.glacier;
         if !cold
@@ -668,7 +673,10 @@ impl Materials {
         let valley = (a * (1.0 - fx) + b * fx) * (1.0 - fz) + (cc * (1.0 - fx) + d * fx) * fz;
         let deep = ((valley - VALLEY_DEPTH.0) / (VALLEY_DEPTH.1 - VALLEY_DEPTH.0)).clamp(0.0, 1.0);
         let (t, above) = (c.fields[TEMPERATURE], surface - self.sea_level);
-        if deep <= 0.0 || t >= GLACIER_COLD && above < ALPINE_BLOCKS + GLACIER_ALPINE_BLOCKS {
+        if deep <= 0.0
+            || t >= GLACIER_WARM
+            || t >= GLACIER_COLD && above < ALPINE_BLOCKS + GLACIER_ALPINE_BLOCKS
+        {
             return 0.0;
         }
         let [broad, detail, end, ..] = self.seeds.glacier;

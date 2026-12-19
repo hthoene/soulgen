@@ -488,10 +488,10 @@ Type `bool`, default `true`.
 
 ### `landforms.tepuis.height_blocks`
 
-Height of the tallest tepuis' tops above the land's base height (hills reach about
-half of it), in blocks.
+Height of the tallest tepuis' tops above the land around them, in blocks. Tepuis
+over flat land and near their region's edge stay lower.
 
-Type `f64`, default `140.0`, range `24.0..=220.0`.
+Type `f64`, default `64.0`, range `16.0..=160.0`.
 
 ### `landforms.tepuis.spacing_blocks`
 

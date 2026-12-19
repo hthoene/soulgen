@@ -1336,6 +1336,14 @@ Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
 
+### `surface.badlands_sand`
+
+About the share of the badlands' ground that is red sand: their flats, washes and
+shores, as below Vanilla's terracotta bands; slopes and cliffs show the bands. 0
+leaves the bands everywhere.
+
+Type `f64`, default `0.35`, range `0.0..=0.9`.
+
 ### `surface.patches`
 
 Patches of variety inside every biome.
@@ -1507,7 +1515,7 @@ Type `u32`, default `128`, range `8..=512`.
 ### `surface.patches.snow`
 
 Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes.
+biomes; on high ground of taigas and windswept biomes too.
 
 Table (`PatchOptions`).
 
@@ -1528,6 +1536,13 @@ Type `f64`, default `0.3`, range `0.0..=0.9`.
 About the width of one patch, blocks.
 
 Type `u32`, default `40`, range `8..=512`.
+
+### `surface.patches.snow_line_blocks`
+
+How high above the sea snow patches begin in taigas and windswept biomes, blocks
+(it varies by 12 either way); snowy biomes have them at any height.
+
+Type `u32`, default `24`, range `0..=200`.
 
 ## `[spawn]`
 

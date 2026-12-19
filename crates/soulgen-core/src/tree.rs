@@ -108,6 +108,8 @@ pub enum Layer {
     Tread,
     /// Air cut over a path ([`Lanes`]): replaces plants, decorations and leaves, never logs.
     Cut,
+    /// Decorations under water (sea pickles, glow lichen on a lake bed): replace water only.
+    Submerged,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -389,7 +391,8 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 | Spot::Rock,
             )
             | (Layer::Clear, Spot::Plant | Spot::Decor)
-            | (Layer::Cut, Spot::Plant | Spot::Decor | Spot::Leaves) => true,
+            | (Layer::Cut, Spot::Plant | Spot::Decor | Spot::Leaves)
+            | (Layer::Submerged, Spot::Water) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
             (Layer::Tread, s) => s.is_ground(),
             (Layer::Log, Spot::Log) => !grown && lower,

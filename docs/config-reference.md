@@ -1435,7 +1435,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_islands.frequency`
 
@@ -1467,7 +1467,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.giant_arches.frequency`
 
@@ -1499,7 +1499,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.sea_stacks.frequency`
 
@@ -1715,7 +1715,8 @@ Type `i32`, default `200`, range `1..=4096`.
 ### `wonders.crystal_fields`
 
 Crystal fields (fantasy, highlight): hollows with amethyst spires on calcite and
-tuff in hills and mountains; size: the width of the hollow.
+tuff, geodes cut open and a crystal grotto in the hillside beside them, in hills and
+mountains; size: the width of the hollow.
 
 Table (`KindOptions`).
 
@@ -1723,7 +1724,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.crystal_fields.frequency`
 
@@ -1746,8 +1747,9 @@ Type `i32`, default `60`, range `1..=4096`.
 
 ### `wonders.glowing_lakes`
 
-Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
-width of the glowing part.
+Glowing lakes (fantasy, highlight): lakes of humid land glowing at night with sea
+pickles and glow lichen on their bed and shroomlight in their banks; size: the width
+of the glowing part.
 
 Table (`KindOptions`).
 
@@ -1755,7 +1757,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.glowing_lakes.frequency`
 
@@ -1851,7 +1853,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_archipelago.frequency`
 
@@ -1935,6 +1937,90 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.dripstone_grottos`
+
+Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
+mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
+far it runs into the slope.
+
+Table (`KindOptions`).
+
+### `wonders.dripstone_grottos.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.dripstone_grottos.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.dripstone_grottos.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `12`, range `1..=4096`.
+
+### `wonders.dripstone_grottos.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `24`, range `1..=4096`.
+
+### `wonders.overhangs`
+
+Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
+in mountains, canyons, plateaus and coasts.
+
+Table (`OverhangOptions`).
+
+### `wonders.overhangs.enabled`
+
+Whether shelves stick out of cliffs.
+
+Type `bool`, default `true`.
+
+### `wonders.overhangs.cell_blocks`
+
+Blocks per cell side of their grid: at most one shelf per cell, where a cliff runs
+through it.
+
+Type `i32`, default `64`, range `32..=4096`.
+
+### `wonders.overhangs.chance`
+
+Share of the cells a cliff runs through that get a shelf.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `wonders.overhangs.min_drop_blocks`
+
+Least drop below a cliff's edge for a shelf, in blocks.
+
+Type `i32`, default `14`, range `12..=128`.
+
+### `wonders.overhangs.min_reach_blocks`
+
+Least reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `5`, range `3..=24`.
+
+### `wonders.overhangs.max_reach_blocks`
+
+Most reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `11`, range `3..=24`.
+
+### `wonders.waterfall_caves`
+
+Waterfall caves (natural, notable): a hollow behind the curtain of every river
+waterfall of 12 blocks and more that falls free into its pool.
+
+Type `bool`, default `true`.
 
 ## `[surface]`
 
@@ -2195,6 +2281,50 @@ How high above the sea snow patches begin in taigas and windswept biomes, blocks
 (it varies by 12 either way); snowy biomes have them at any height.
 
 Type `u32`, default `24`, range `0..=200`.
+
+### `surface.materials`
+
+Wonder surfaces: vivid strata, glacier tongues, basalt coasts, the wonders' rock.
+
+Table (`MaterialsConfig`).
+
+### `surface.materials.vivid_strata`
+
+About the share of rugged land (mountains, canyons, mesas) whose cliffs show vivid
+strata: bands of terracotta, granite, calcite, tuff and dripstone instead of the plain
+layers of their climate. 0 none.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `surface.materials.glaciers`
+
+About the share of the stream valleys of cold mountains that hold a glacier tongue:
+packed ice over the stream with a core of blue ice and crevasses, down to where it
+melts. 0 none.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `surface.materials.glacier_end_blocks`
+
+The lowest a glacier tongue reaches in snowy land, in blocks above the sea: many end
+up to 40 blocks higher, and in milder cold land 40 blocks higher still.
+
+Type `i32`, default `25`, range `0..=320`.
+
+### `surface.materials.basalt_coasts`
+
+About the share of the coasts of cold and temperate land where hexagonal basalt
+columns step into the sea (a fantasy element: times the fantasy intensity, none
+without fantasy). 0 none.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `surface.materials.wonders`
+
+Whether wonders wear their rock: volcanoes tuff slopes, basalt flows and a blackstone
+crater, hot springs calcite sinter, the sea stacks of cool coasts basalt columns.
+
+Type `bool`, default `true`.
 
 ## `[spawn]`
 

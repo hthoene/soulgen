@@ -25,6 +25,9 @@ const CLUSTERS: usize = 256;
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Blocks between a crown's limbs and the edge of the wonder's footprint: a twig and a cluster.
 const CROWN_MARGIN: i32 = 7;
+/// Blocks the ground under a root may lie below the giant's anchor: deeper, the root ends, so
+/// it stays within the giant's extent.
+const DEEPEST_ROOT: i32 = 12;
 
 /// The kinds of giant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,9 +187,10 @@ pub(super) fn objects(
     });
 }
 
-/// Draws the giant tree `o`.
+/// Draws the giant tree `o` on the ground of `model`.
 pub(super) fn draw(
     b: &Blocks,
+    model: &dyn WorldModel,
     o: &Object,
     p: Params,
     (ground, c): (&Ground<'_>, &mut Canvas<'_, '_>),
@@ -206,6 +210,7 @@ pub(super) fn draw(
     let footprint = (o.extent.max[0] - o.extent.min[0]) / 2;
     let mut g = Giant {
         b,
+        model,
         wood,
         species,
         look,
@@ -233,6 +238,8 @@ pub(super) fn draw(
 #[derive(Debug)]
 struct Giant<'a> {
     b: &'a Blocks,
+    /// The ground its roots creep over.
+    model: &'a dyn WorldModel,
     wood: &'a Wood,
     species: Species,
     look: Look,
@@ -320,7 +327,7 @@ impl Giant<'_> {
             let angle = start + TAU * f(i) / f(k) + rng.range(-0.25, 0.25);
             let length = f(arch) * rng.range(1.1, 1.6) + 1.0;
             let thick = rng.range(1.0, 1.4) * (self.rt / 3.5).clamp(0.8, 1.6);
-            self.root(c, angle, (bottom + 1, self.g - 1), (length, thick));
+            self.root(c, angle, bottom + 1, (length, thick));
         }
         bottom
     }
@@ -344,7 +351,8 @@ impl Giant<'_> {
                     continue;
                 }
                 let depth = round(deep * (1.0 - (d / rc).powi(2))).max(1);
-                let floor = self.g - depth;
+                let top = round(f64::from(height).ceil()) - 1;
+                let floor = self.g.min(top) - depth;
                 for y in floor + 1..bottom {
                     c.place(x, y, z, b.air, Layer::Carve);
                     c.place(x, y, z, b.air, Layer::Clear);
@@ -360,29 +368,54 @@ impl Giant<'_> {
         }
     }
 
-    /// A root from the trunk's foot at `y_top` out along `angle` and down into the ground at
-    /// `y_end`, `length` blocks from the trunk's edge, `thick` blocks in radius at the trunk.
-    fn root(
-        &self,
-        c: &mut Canvas<'_, '_>,
-        angle: f64,
-        (y_top, y_end): (i32, i32),
-        (length, thick): (f64, f64),
-    ) {
+    /// A root from the trunk's foot at `y_top` out along `angle`, `length` blocks from the
+    /// trunk's edge and `thick` blocks in radius at the trunk: it arches down into the ground
+    /// and creeps along it as the terrain has it, down slopes and over bumps, its end buried.
+    /// Where the ground falls away more than [`DEEPEST_ROOT`] blocks below the trunk, it ends
+    /// reaching down to the ground. Roots wholly outside the canvas's clip are skipped.
+    fn root(&self, c: &mut Canvas<'_, '_>, angle: f64, y_top: i32, (length, thick): (f64, f64)) {
         let (dx, dz) = (angle.cos(), angle.sin());
         let start = self.rt - 0.5;
-        let drop = f(y_top - y_end);
+        let end = [dx, dz].map(|d| d * (start + length));
+        let margin = thick + 2.0;
+        let [x0, z0, x1, z1] = c.clip().map(f);
+        let (x, z) = (f(self.x), f(self.z));
+        if x + end[0].min(0.0) - margin > x1
+            || x + end[0].max(0.0) + margin < x0
+            || z + end[1].min(0.0) - margin > z1
+            || z + end[1].max(0.0) + margin < z0
+        {
+            return;
+        }
+        let drop = f(y_top - self.g + 1);
         let steps = round((length + drop) * 1.5).max(4);
         let along = if dx.abs() > dz.abs() { X } else { Z };
-        let mut end = [self.x, y_end, self.z];
+        let mut column = [i32::MIN; 3];
+        let mut last: Option<[i32; 3]> = None;
         for i in 0..=steps {
             let s = f(i) / f(steps);
             let r = start + length * s;
-            let p = [
-                f(self.x) + dx * r,
-                f(y_top) - drop * s * s,
-                f(self.z) + dz * r,
-            ];
+            let (px, pz) = (x + dx * r, z + dz * r);
+            let (bx, bz) = (round(px), round(pz));
+            if [bx, bz] != [column[0], column[1]] {
+                column = [bx, bz, top_block(self.model, bx, bz)];
+            }
+            let top = column[2];
+            if top < self.g - DEEPEST_ROOT {
+                break;
+            }
+            // The arch over flat ground, lifted or lowered with the ground under it once clear
+            // of the trunk.
+            let follow = (s / 0.3).min(1.0);
+            let p = [px, f(y_top) - drop * s * s + f(top - self.g) * follow, pz];
+            let at = p.map(round);
+            if let Some(prev) = last {
+                // Logs in its column between this step and the last, so a root stepping down
+                // a slope or up a bump stays whole.
+                for y in (at[1].min(prev[1])..=at[1].max(prev[1])).filter(|&y| y != at[1]) {
+                    self.wood.log(c, [at[0], y, at[2]], Y);
+                }
+            }
             ball(
                 c,
                 self.wood,
@@ -390,11 +423,15 @@ impl Giant<'_> {
                 thick * (1.0 - 0.5 * s),
                 if s > 0.6 { Y } else { along },
             );
-            end = p.map(round);
             if s > 0.85 {
-                self.ground_log(c, end);
+                self.ground_log(c, at);
             }
+            last = Some(at);
         }
+        let Some(end) = last else {
+            return;
+        };
+        self.ground_log(c, end);
         for y in end[1] - 3..end[1] {
             c.place(end[0], y, end[2], self.b.rooted_dirt, Layer::Root);
         }
@@ -434,7 +471,10 @@ impl Giant<'_> {
     fn arch(&self, c: &mut Canvas<'_, '_>, angle: f64, attach: i32, (length, aerial): (f64, f64)) {
         let (dx, dz) = (angle.cos(), angle.sin());
         let start = self.rt - 0.3;
-        let drop = f(attach - self.g + 1);
+        let [fx, fz] =
+            [(self.x, dx), (self.z, dz)].map(|(v, d)| round(f(v) + d * (start + length)));
+        let foot = top_block(self.model, fx, fz);
+        let drop = f(attach - foot.max(self.g - DEEPEST_ROOT) + 1).max(2.0);
         let steps = round((length + drop) * 1.6).max(6);
         let along = if dx.abs() > dz.abs() { X } else { Z };
         let mut dropped = false;

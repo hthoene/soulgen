@@ -111,10 +111,10 @@ chooses each biome, and how large biomes are.
 ### `climate.biome_scale`
 
 How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+Vanilla's sizes, 2 biomes twice as wide (four times the area). The nearest
 biome of each kind is about this factor farther away than in Vanilla.
 
-Type `f64`, default `3.0`, range `0.5..=12.0`.
+Type `f64`, default `2.0`, range `0.5..=12.0`.
 
 ### `climate.glades`
 
@@ -1343,6 +1343,14 @@ Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
 
+### `surface.badlands_sand`
+
+About the share of the badlands' ground that is red sand: their flats, washes and
+shores, as below Vanilla's terracotta bands; slopes and cliffs show the bands. 0
+leaves the bands everywhere.
+
+Type `f64`, default `0.35`, range `0.0..=0.9`.
+
 ### `surface.patches`
 
 Patches of variety inside every biome.
@@ -1433,7 +1441,7 @@ Type `u32`, default `40`, range `8..=512`.
 ### `surface.patches.reeds`
 
 Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
-pads and seagrass in their shallows, in temperate and warm biomes.
+pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
 
 Table (`PatchOptions`).
 
@@ -1514,7 +1522,7 @@ Type `u32`, default `128`, range `8..=512`.
 ### `surface.patches.snow`
 
 Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes.
+biomes; on high ground of taigas and windswept biomes too.
 
 Table (`PatchOptions`).
 
@@ -1535,6 +1543,13 @@ Type `f64`, default `0.3`, range `0.0..=0.9`.
 About the width of one patch, blocks.
 
 Type `u32`, default `40`, range `8..=512`.
+
+### `surface.patches.snow_line_blocks`
+
+How high above the sea snow patches begin in taigas and windswept biomes, blocks
+(it varies by 12 either way); snowy biomes have them at any height.
+
+Type `u32`, default `24`, range `0..=200`.
 
 ## `[spawn]`
 
@@ -1564,8 +1579,8 @@ Type `bool`, default `true`.
 
 ## `[nature]`
 
-Nature: boulders, erratics, tors, spires, arches, scree, termite mounds and the forest
-floor.
+Nature: boulders, erratics, tors, spires, arches, scree, termite mounds, the forest
+floor, rock gardens and dressed cliffs.
 
 ### `nature.enabled`
 
@@ -1814,6 +1829,112 @@ Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
 jungle, pale garden).
 
 Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+### `nature.gardens`
+
+Rock gardens: hoodoo valleys, stone forests, arch and tor groups, tree graveyards.
+
+Table (`GardensOptions`).
+
+### `nature.gardens.enabled`
+
+Whether rock gardens appear at all.
+
+Type `bool`, default `true`.
+
+### `nature.gardens.spacing`
+
+Side of the square cells, in blocks, each holding at most one garden.
+
+Type `i32`, default `512`, range `256..=4096`.
+
+### `nature.gardens.min_radius`
+
+Smallest radius of a garden, in blocks.
+
+Type `i32`, default `36`, range `16..=100`.
+
+### `nature.gardens.max_radius`
+
+Largest radius of a garden, in blocks.
+
+Type `i32`, default `90`, range `16..=100`.
+
+### `nature.gardens.chance`
+
+Share of the cells holding a garden where the land suits one best, `0..=1`; it
+changes slowly across the world, from none to twice this.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `nature.gardens.density`
+
+Share of the chunks in the middle of a garden holding a member, `0..=1`; fewer
+towards its edge.
+
+Type `f64`, default `0.85`, range `0.05..=1.0`.
+
+### `nature.gardens.hoodoo_valleys`
+
+Weight of hoodoo valleys among the gardens (0: none).
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `nature.gardens.stone_forests`
+
+Weight of stone forests.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `nature.gardens.arch_groups`
+
+Weight of arch groups.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.gardens.tor_groups`
+
+Weight of tor groups.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.gardens.tree_graveyards`
+
+Weight of tree graveyards.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.cliffs`
+
+Hanging gardens and lush cave mouths on cliffs.
+
+Table (`CliffsOptions`).
+
+### `nature.cliffs.enabled`
+
+Whether cliffs get dressed at all.
+
+Type `bool`, default `true`.
+
+### `nature.cliffs.hanging_gardens`
+
+Share of the cliffs in humid biomes or above water that grow a hanging garden,
+`0..=1`, in patches of a few hundred blocks.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `nature.cliffs.lush_cave_mouths`
+
+Whether the faces and feet of cliffs over lush caves turn to moss, with azaleas,
+dripleaves and glow berries.
+
+Type `bool`, default `true`.
+
+### `nature.cliffs.min_height`
+
+The lowest face that gets dressed, in blocks.
+
+Type `i32`, default `4`, range `2..=32`.
 
 ## `[trees]`
 
@@ -2101,6 +2222,78 @@ Type `f64`, default `0.4`, range `0.0..=1.0`.
 Share of the stalks with podzol at their foot, `0..=1`.
 
 Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.fireflies`
+
+Firefly groves in swamps.
+
+Table (`FirefliesOptions`).
+
+### `trees.fireflies.enabled`
+
+Whether swamps get firefly groves.
+
+Type `bool`, default `true`.
+
+### `trees.fireflies.spacing`
+
+Side of the square cells, in blocks, each holding at most one grove.
+
+Type `i32`, default `160`, range `32..=2048`.
+
+### `trees.fireflies.min_radius`
+
+Smallest radius of a grove, in blocks.
+
+Type `i32`, default `12`, range `2..=200`.
+
+### `trees.fireflies.max_radius`
+
+Largest radius of a grove, in blocks.
+
+Type `i32`, default `28`, range `2..=200`.
+
+### `trees.fireflies.biomes`
+
+The biomes with firefly groves, with the share of cells holding one.
+
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:swamp", chance = 0.5 }, { biome = "minecraft:mangrove_swamp", chance = 0.4 }]`.
+
+### `trees.fireflies.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`.
+
+Type `String`, default `""`.
+
+### `trees.fireflies.biomes[].chance`
+
+Share of the patch cells that hold a patch where this biome is, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.fireflies.bushes`
+
+Share of the ground in a grove with a firefly bush, `0..=1`; twice as many by water.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
+### `trees.fireflies.lily_pads`
+
+Share of the shallow water in a grove with a lily pad, `0..=1`.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `trees.fireflies.species`
+
+The species of the grove's trees (empty: the biome's own).
+
+Type `String`, default `"mangrove"`.
+
+### `trees.fireflies.trees_per_chunk`
+
+Trees per chunk in the grove, at least.
+
+Type `f64`, default `4.0`, range `0.0..=16.0`.
 
 ### `trees.oak`
 

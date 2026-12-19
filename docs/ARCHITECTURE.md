@@ -26,7 +26,8 @@ rules looking at the wrong ground.
 
 **SoulGen therefore supplies its terrain and climate as density functions** that replace the
 inputs of the built-in noise router (offset, factor, jaggedness, the 3D terrain density;
-continents, erosion, ridges, temperature, vegetation). Everything built-in then follows
+continents, erosion, ridges, temperature, vegetation, and the biome depth, which counts
+from a level below high ground so cave biomes reach bedrock). Everything built-in then follows
 SoulGen's terrain and climate by itself: biome choice, noise caves, aquifers, ore veins,
 surface rules, carvers, features, structure placement and beards, `/locate`, the spawn search.
 SoulGen adds only what Vanilla's engine cannot express: water of rivers and lakes above sea

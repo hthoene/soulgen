@@ -10,6 +10,10 @@
 //! - **Scree**: fans of gravel and broken rock below cliffs.
 //! - **Mounds**: termite mounds of coarse dirt and terracotta in savannas.
 //! - **Forest floor**: stumps of the forest's own wood and mossy patches in forests.
+//! - **Rock gardens** ([`gardens`]): rare hoodoo valleys, stone forests, arch and tor groups and
+//!   graveyards of bleached dead trees, crowded with members on a denser grid.
+//! - **Dressed cliffs** ([`cliffs`]): hanging gardens of vines, moss, azaleas and glow berries on
+//!   humid and watered cliffs, and lush cave mouths.
 //!
 //! Rock features stand on a grid of 48-block cells, at most one per cell and inside it, so two
 //! of them never touch. Where one stands, what it is and how big is a pure function of the
@@ -23,7 +27,9 @@
 //!
 //! Fallen trees are the tree species' own ([`crate::flora`], `fallen` of each species).
 
+mod cliffs;
 mod floor;
+mod gardens;
 mod palette;
 mod rock;
 mod sites;
@@ -38,6 +44,8 @@ use soulgen_core::hook::{Hook, Step};
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Canvas, Clearings, Disc, Kinds};
 
+pub use cliffs::CliffsOptions;
+pub use gardens::{GardenKind, GardensOptions};
 pub use sites::{Kind, Site, Sites};
 
 soulgen_config::options! {
@@ -78,8 +86,8 @@ const fn feature(frequency: f64, min_size: i32, max_size: i32) -> FeatureOptions
 }
 
 soulgen_config::options! {
-    /// Nature: boulders, erratics, tors, spires, arches, scree, termite mounds and the forest
-    /// floor.
+    /// Nature: boulders, erratics, tors, spires, arches, scree, termite mounds, the forest
+    /// floor, rock gardens and dressed cliffs.
     pub struct NatureConfig {
         /// Whether SoulGen places natural features at all.
         pub enabled: bool = true;
@@ -99,6 +107,10 @@ soulgen_config::options! {
         pub mounds: FeatureOptions = feature(0.8, 3, 7);
         /// The forest floor: stumps and mossy patches.
         pub forest_floor: ForestFloorOptions = ForestFloorOptions::default();
+        /// Rock gardens: hoodoo valleys, stone forests, arch and tor groups, tree graveyards.
+        pub gardens: GardensOptions = GardensOptions::default();
+        /// Hanging gardens and lush cave mouths on cliffs.
+        pub cliffs: CliffsOptions = CliffsOptions::default();
     }
 }
 
@@ -116,7 +128,8 @@ impl NatureConfig {
         ]
     }
 
-    /// Switches every rock feature off but `kind`, and the forest floor too.
+    /// Switches every rock feature off but `kind`, and the forest floor, gardens and cliffs
+    /// too.
     pub fn only(&mut self, kind: Kind) {
         for (k, options) in [
             (Kind::Boulders, &mut self.boulders),
@@ -130,6 +143,8 @@ impl NatureConfig {
             options.enabled &= k == kind;
         }
         self.forest_floor.enabled = false;
+        self.gardens.enabled = false;
+        self.cliffs.enabled = false;
     }
 }
 
@@ -137,6 +152,8 @@ impl Section for NatureConfig {
     const NAME: &'static str = "nature";
 
     fn rules(&self, problems: &mut Problems) {
+        self.gardens
+            .rules(&format!("{}.gardens", Self::NAME), problems);
         for (kind, options) in self.features() {
             let at = format!("{}.{}", Self::NAME, kind.name());
             if options.min_size > options.max_size {
@@ -183,7 +200,8 @@ pub fn build(
         .enabled
         .then(|| floor::Floor::new(&config.forest_floor, resolver, seed.derive("forest_floor")))
         .transpose()?;
-    if sites.is_none() && floor.is_none() {
+    let cliffs = cliffs::Cliffs::new(&config.cliffs, resolver, seed.derive("cliffs"))?;
+    if sites.is_none() && floor.is_none() && cliffs.is_none() {
         return Ok((None, None));
     }
     let nature = Nature {
@@ -191,13 +209,15 @@ pub fn build(
         palettes: palette::Palettes::new(resolver)?,
         sites: sites.clone(),
         floor,
+        cliffs,
     };
     let clearings = sites.map(|s| s as Arc<dyn Clearings>);
     Ok((Some(Box::new(nature)), clearings))
 }
 
-/// The most clearings around one chunk: the 48-block cells reaching near it.
-const MAX_DISCS: usize = 9;
+/// The most clearings around one chunk: the 48-block cells and the chunks of gardens reaching
+/// near it.
+const MAX_DISCS: usize = 40;
 /// How far the forest floor of a chunk reaches beyond it, with its distance to clearings.
 const FLOOR_REACH: i32 = floor::REACH + 2;
 
@@ -208,6 +228,7 @@ struct Nature {
     palettes: palette::Palettes,
     sites: Option<Arc<Sites>>,
     floor: Option<floor::Floor>,
+    cliffs: Option<cliffs::Cliffs>,
 }
 
 impl Hook for Nature {
@@ -229,6 +250,9 @@ impl Hook for Nature {
             && let Some(site) = sites.of_chunk(cx, cz)
         {
             rock::grow(&site, &mut canvas, &self.palettes);
+        }
+        if let Some(cliffs) = &self.cliffs {
+            cliffs.grow(&mut canvas, &self.palettes, cx, cz);
         }
         if let Some(floor) = &self.floor {
             floor.grow(&mut canvas, cx, cz);

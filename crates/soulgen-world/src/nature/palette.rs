@@ -187,7 +187,13 @@ pub(super) struct Palettes {
     loose: Vec<BlockId>,
     /// What termite mounds are built of.
     pub(super) mound: Pick,
+    /// The bleached wood of dead trees: per kind, its logs along X, Y and Z.
+    dead_wood: [[BlockId; 3]; 2],
 }
+
+/// The bleached wood of dead trees, by weight in [`Palettes::dead_wood`]: stripped birch twice
+/// as often as stripped pale oak.
+const DEAD_WOOD: [&str; 2] = ["stripped_birch_log", "stripped_pale_oak_log"];
 
 const NONE: u8 = u8::MAX;
 
@@ -283,6 +289,7 @@ impl Palettes {
             air: block(resolver, "air", "")?,
             loose,
             mound: Pick::new(resolver, &[("coarse_dirt", 5), ("terracotta", 3)])?,
+            dead_wood: [logs(resolver, DEAD_WOOD[0])?, logs(resolver, DEAD_WOOD[1])?],
         })
     }
 
@@ -412,8 +419,34 @@ impl Palettes {
         self.sets.get(usize::from(i))
     }
 
+    /// The logs along X, Y and Z of a dead tree with seed `seed`.
+    pub(super) fn dead_wood(&self, seed: u64) -> [BlockId; 3] {
+        let [birch, pale] = self.dead_wood;
+        if seed.is_multiple_of(3) { pale } else { birch }
+    }
+
+    /// Whether vines and moss grow on the cliffs of `biome` by themselves (`true`: humid
+    /// forests, jungles and swamps) or near water (`false`: temperate land and mountains);
+    /// `None` where they do not (cold, dry, oceans).
+    pub(super) fn humid(&self, biome: u32) -> Option<bool> {
+        match *self.by_biome.get(biome as usize)? {
+            1 => Some(true),
+            0 | 4 | 7 => Some(false),
+            _ => None,
+        }
+    }
+
     /// Whether `biome` is a badlands biome (its spires are hoodoos).
     pub(super) fn banded(&self, biome: u32) -> bool {
         self.of(biome).is_some_and(|p| p.bands.is_some())
     }
+}
+
+/// The logs of `name` along X, Y and Z.
+fn logs(resolver: &dyn Resolver, name: &str) -> Result<[BlockId; 3]> {
+    Ok([
+        block(resolver, name, "axis=x")?,
+        block(resolver, name, "axis=y")?,
+        block(resolver, name, "axis=z")?,
+    ])
 }

@@ -29,3 +29,6 @@ enabled = false
 
 [landforms.dunes]
 height_blocks = 20.0
+
+[climate]
+glades = 0.3

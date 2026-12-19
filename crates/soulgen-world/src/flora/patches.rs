@@ -91,6 +91,8 @@ pub(crate) struct PatchPlants {
     /// Snow by layers (1 to [`SNOW_LAYERS`]).
     snow: Vec<BlockId>,
     ice: BlockId,
+    /// Ground among sand and mud sugar cane does not grow on: gravel and clay.
+    bare: [BlockId; 2],
 }
 
 /// The carpet of petals `name` in every facing and amount.
@@ -155,6 +157,7 @@ impl PatchPlants {
                 .map(|n| block(resolver, "snow", &format!("layers={n}")))
                 .collect::<Result<_>>()?,
             ice: one("ice")?,
+            bare: [one("gravel")?, one("clay")?],
         })
     }
 
@@ -287,7 +290,8 @@ impl PatchPlants {
     }
 
     /// Reeds on a shore whose ground's top is `y`, or lily pads and seagrass in water whose
-    /// surface is `y`.
+    /// surface is `y`. Like Vanilla's sugar cane, which grows before the water freezes, reeds
+    /// also stand beside ice, in place of the snow on the shore.
     fn reeds(&self, c: &mut Canvas<'_, '_>, [x, y, z]: [i32; 3], spot: Spot, strength: f64) {
         let mut rng = Rng::new(mix64(hash::at2(self.seed, x, z) ^ 0x7265));
         if spot == Spot::Water {
@@ -301,26 +305,41 @@ impl PatchPlants {
                 && rng.chance(0.04 + 0.18 * strength)
             {
                 c.place(x, y + 1, z, self.lily_pad, Layer::Decor);
-            } else if depth >= 2 && rng.chance(0.1 + 0.3 * strength) {
+            } else if depth >= 2
+                && c.spot(x, bed, z) != Spot::Water
+                && rng.chance(0.1 + 0.3 * strength)
+            {
                 place_in_water(c, [x, bed + 1, z], self.seagrass, self.water);
             }
             return;
         }
-        let wet = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-            .iter()
-            .any(|&(dx, dz)| c.spot(x + dx, y, z + dz) == Spot::Water);
-        if !wet {
+        let wet = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+            c.spot(x + dx, y, z + dz) == Spot::Water || c.get(x + dx, y, z + dz) == Some(self.ice)
+        });
+        if !wet || c.get(x, y, z).is_some_and(|b| self.bare.contains(&b)) {
             return;
         }
+        // Snow on the shore gives way to the first block.
+        let first = if self.snowy(c, x, y + 1, z) {
+            Layer::Clear
+        } else {
+            Layer::Decor
+        };
         if rng.chance(0.3 + 0.5 * strength) {
             for dy in 1..=rng.int(1, 3) {
-                if !c.place(x, y + dy, z, self.sugar_cane, Layer::Decor) {
+                let layer = if dy == 1 { first } else { Layer::Decor };
+                if !c.place(x, y + dy, z, self.sugar_cane, layer) {
                     break;
                 }
             }
         } else if rng.chance(0.15) {
-            c.place(x, y + 1, z, self.firefly_bush, Layer::Decor);
+            c.place(x, y + 1, z, self.firefly_bush, first);
         }
+    }
+
+    /// Whether a layer of snow lies at `(x, y, z)`.
+    fn snowy(&self, c: &Canvas<'_, '_>, x: i32, y: i32, z: i32) -> bool {
+        c.get(x, y, z).is_some_and(|b| self.snow.contains(&b))
     }
 }
 
@@ -402,7 +421,7 @@ impl Hook for PatchPlants {
                 let Some(biome) = c.biome(x, y, z) else {
                     continue;
                 };
-                if free
+                if (free || self.snowy(&c, x, y + 1, z))
                     && matches!(spot, Spot::Water | Spot::Sand | Spot::Mud | Spot::Soil)
                     && let Some(strength) = self.patches.reeds(x, z, biome)
                 {

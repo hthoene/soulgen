@@ -38,7 +38,8 @@ use blocks::{Decor, Wood};
 pub(crate) use patches::PatchPlants;
 
 pub use variety::{
-    AutumnOptions, ClearingsOptions, GroveKind, GrovesOptions, PatchBiome, ThicketsOptions,
+    AutumnOptions, ClearingsOptions, FirefliesOptions, GroveKind, GrovesOptions, PatchBiome,
+    ThicketsOptions,
 };
 
 soulgen_config::options! {
@@ -99,6 +100,8 @@ soulgen_config::options! {
         pub autumn: AutumnOptions = AutumnOptions::default();
         /// Bamboo thickets in jungles.
         pub thickets: ThicketsOptions = ThicketsOptions::default();
+        /// Firefly groves in swamps.
+        pub fireflies: FirefliesOptions = FirefliesOptions::default();
         /// Oaks: round crowns on spreading branches, broad old giants; fallen trunks.
         pub oak: SpeciesOptions = species::oak::options();
         /// Birches: slender white trunks with narrow, airy crowns.

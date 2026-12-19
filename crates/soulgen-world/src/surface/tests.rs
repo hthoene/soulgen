@@ -253,3 +253,45 @@ fn snow_patches_keep_pond_water_enclosed() {
         "snow, pond water: {counts:?}"
     );
 }
+
+/// Badlands terracotta gets red sand on flats and in washes, about the share asked for; a
+/// cliff keeps its terracotta bands.
+#[test]
+fn badlands_flats_get_red_sand_and_cliffs_keep_terracotta() {
+    let names = Names::default();
+    let hook = hook(&names);
+    let (terracotta, red_sand) = (
+        names.id("minecraft:orange_terracotta"),
+        names.id("minecraft:red_sand"),
+    );
+    let mut counts = [0_u32; 2];
+    for i in 0..64 {
+        let flat = i % 2 == 0;
+        let top = |x: usize, _: usize| if flat { 120 } else { 100 + 3 * to_i32(x) };
+        let mut chunk = chunk(
+            &names,
+            ChunkPos {
+                x: 3 * i,
+                z: 50 - 5 * i,
+            },
+            top,
+            MIN_Y,
+        );
+        for z in 0..16 {
+            for x in 0..16 {
+                chunk.data().set(x, top(x, z), z, BlockId(terracotta));
+            }
+        }
+        hook.run(&mut chunk.data());
+        for z in 0..16 {
+            for x in 1..15 {
+                let b = block(&mut chunk, x, top(x, z), z);
+                assert!(b == terracotta || b == red_sand && flat, "{b} at {x} {z}");
+                counts[0] += u32::from(b == red_sand);
+                counts[1] += u32::from(flat);
+            }
+        }
+    }
+    let share = f64::from(counts[0]) / f64::from(counts[1]);
+    assert!((0.2..0.5).contains(&share), "red sand on {share} of flats");
+}

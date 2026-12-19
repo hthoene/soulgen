@@ -37,8 +37,9 @@ const CAVE_DEPTHS: [i32; 2] = [12, 28];
 /// How far trunks keep from a clearing: wide trunks, buttresses, prop roots and the slope
 /// check stay out of it.
 const CLEARING_MARGIN: i32 = 6;
-/// The most clearings an area holds.
-const MAX_CLEARINGS: usize = 16;
+/// The most clearings an area holds: the cells of rock features and the chunks of rock gardens
+/// reaching it.
+const MAX_CLEARINGS: usize = 48;
 
 /// The trees of a world: its species and where they grow.
 #[derive(Debug)]

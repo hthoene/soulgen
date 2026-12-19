@@ -182,7 +182,7 @@ impl Model {
         }
         let ground = self.sites.shape(x, z, ground, near);
         let water = self.hydrology.sample(&at, ground, self);
-        out.height = ground - water.carve;
+        out.height = self.sites.dry(x, z, ground - water.carve, &water, near);
         out.ground = out.height;
         out.water_level = water.level;
         out.river = water.river;
@@ -211,8 +211,10 @@ impl Model {
 
     /// The sites that reach chunk (`cx`, `cz`).
     fn near(&self, cx: i32, cz: i32) -> Near {
-        self.sites
-            .near(cx, cz, &|x, z| self.landforms.ground(&self.context(x, z)).0)
+        self.sites.near(cx, cz, &|x, z| {
+            let at = self.context(x, z);
+            (self.landforms.ground(&at).0, at.climate.continentalness)
+        })
     }
 }
 

@@ -6,6 +6,12 @@ use soulgen_core::role::{Bounds, WaterBodies, WonderGround};
 
 /// How far a lake wonder looks for its lake, in blocks.
 pub(super) const LAKE_REACH: i32 = 256;
+/// Blocks between the columns a lake wonder searches for a filled basin at.
+const BASIN_STEP: i32 = 16;
+/// How far a filled basin's water reaches from the first column of it found, in blocks.
+const BASIN_SPREAD: i32 = 64;
+/// Fewest columns of water a basin needs: no pond, a lake of about 40 blocks and more.
+const BASIN_COLUMNS: usize = 5;
 /// Of the 16 points around a land wonder, how many must be dry.
 const DRY_AROUND: usize = 12;
 /// Deepest water at the centre of a coast wonder: shallow seas only, so ocean monuments in
@@ -54,8 +60,14 @@ pub(super) fn ground_fits(
     }
 }
 
-/// The centre of the lake above sea level nearest to `(x, z)` within [`LAKE_REACH`].
+/// The centre of the lake above sea level nearest to `(x, z)` within [`LAKE_REACH`]: a lake of
+/// the drainage, else a basin the model fills with water.
 pub(super) fn lake_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, i32)> {
+    listed_lake_near(model, x, z).or_else(|| basin_near(model, x, z))
+}
+
+/// The centre of the lake of the drainage above sea level nearest to `(x, z)`.
+fn listed_lake_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, i32)> {
     let reach = f64::from(LAKE_REACH);
     let (fx, fz) = (f64::from(x), f64::from(z));
     let area = Bounds {
@@ -84,6 +96,56 @@ pub(super) fn lake_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, 
         reason = "within the lake reach of a block coordinate"
     )]
     Some((cx.round() as i32, cz.round() as i32))
+}
+
+/// The middle of the still water above sea level nearest to `(x, z)` within [`LAKE_REACH`],
+/// searched every [`BASIN_STEP`] blocks: the water column nearest to the middle of the water
+/// within [`BASIN_SPREAD`] blocks of the nearest one, if that holds [`BASIN_COLUMNS`].
+fn basin_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, i32)> {
+    let steps = LAKE_REACH / BASIN_STEP;
+    let mut positions = Vec::new();
+    for j in -steps..=steps {
+        for i in -steps..=steps {
+            if i * i + j * j <= steps * steps {
+                positions.push([x + i * BASIN_STEP, z + j * BASIN_STEP]);
+            }
+        }
+    }
+    let mut out = vec![ColumnSample::default(); positions.len()];
+    let fields = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River]);
+    model.sample(&positions, fields, &mut out);
+    let sea = crate::as_f32(model.sea_level());
+    let water: Vec<[i32; 2]> = positions
+        .iter()
+        .zip(&out)
+        .filter(|(_, s)| s.water_level > s.height + 1.0 && s.water_level > sea + 0.5)
+        .filter(|(_, s)| s.river <= 0.0)
+        .map(|(p, _)| *p)
+        .collect();
+    let distance =
+        |p: &[i32; 2], (cx, cz): (f64, f64)| (f64::from(p[0]) - cx).hypot(f64::from(p[1]) - cz);
+    let nearest = |to: (f64, f64)| {
+        water
+            .iter()
+            .min_by(|a, b| distance(a, to).total_cmp(&distance(b, to)))
+            .copied()
+    };
+    let first = nearest((f64::from(x), f64::from(z)))?;
+    let first_at = (f64::from(first[0]), f64::from(first[1]));
+    let basin: Vec<&[i32; 2]> = water
+        .iter()
+        .filter(|p| distance(p, first_at) <= f64::from(BASIN_SPREAD))
+        .collect();
+    if basin.len() < BASIN_COLUMNS {
+        return None;
+    }
+    #[expect(clippy::cast_precision_loss, reason = "a few hundred columns")]
+    let n = basin.len() as f64;
+    let middle = (
+        basin.iter().map(|p| f64::from(p[0])).sum::<f64>() / n,
+        basin.iter().map(|p| f64::from(p[1])).sum::<f64>() / n,
+    );
+    nearest(middle).map(|[x, z]| (x, z))
 }
 
 /// Eight directions, in tenths of a radius.

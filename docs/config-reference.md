@@ -1565,8 +1565,8 @@ Type `f64`, default `0.6`, range `0.0..=1.0`.
 
 ### `wonders.cenotes`
 
-Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
-and jungle; size: the width of the opening.
+Cenotes (natural, highlight): open sinkholes with a clear pool in warm and mild karst,
+plains and hills (jungle, savanna, forest); size: the width of the opening.
 
 Table (`KindOptions`).
 

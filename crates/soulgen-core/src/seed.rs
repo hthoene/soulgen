@@ -12,6 +12,12 @@ impl WorldSeed {
         Self(seed.cast_unsigned())
     }
 
+    /// The seed as the host gave it: Vanilla's own generation (structure placement) draws
+    /// from it.
+    pub const fn value(self) -> i64 {
+        self.0.cast_signed()
+    }
+
     /// The independent seed of a named part (`"rivers"`, `"trees.oak"`): each module draws only
     /// from its own, so adding or changing one never changes another's output.
     pub const fn derive(self, name: &str) -> u64 {

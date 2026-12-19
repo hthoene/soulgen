@@ -93,6 +93,7 @@ pub fn field_doc<T: Options>(
     doc: &'static str,
     out: &mut Vec<OptionDoc>,
 ) {
+    let table = default.and_then(toml::Value::as_table);
     let default = if T::TABLE {
         None
     } else {
@@ -106,7 +107,29 @@ pub fn field_doc<T: Options>(
         range,
         doc,
     });
+    let first = out.len();
     T::reference(&at, out);
+    // A table's own defaults may differ from its type's (`villages` and `igloos` share a type):
+    // the options inside show the defaults of this field.
+    let Some(table) = table else { return };
+    for option in out.iter_mut().skip(first) {
+        let Some(inner) = option
+            .path
+            .strip_prefix(&at)
+            .and_then(|p| p.strip_prefix('.'))
+        else {
+            continue;
+        };
+        let mut value = None;
+        let mut inside = Some(table);
+        for key in inner.split('.') {
+            value = inside.and_then(|t| t.get(key));
+            inside = value.and_then(toml::Value::as_table);
+        }
+        if let Some(value) = value.filter(|v| !v.is_table()) {
+            option.default = Some(value.to_string());
+        }
+    }
 }
 
 /// Checks one field of a table; used by [`options!`](crate::options).
@@ -232,7 +255,7 @@ mod tests {
             /// Names.
             pub(crate) names: Vec<String> = vec!["a".to_owned()];
             /// The depths.
-            pub(crate) depth: Depth = Depth::default();
+            pub(crate) depth: Depth = Depth { min: 3, max: 10 };
             /// Depths per order.
             pub(crate) orders: Vec<Depth> = Vec::new();
         }
@@ -290,7 +313,7 @@ mod tests {
             OptionDoc {
                 path: "rivers.depth.min".to_owned(),
                 ty: "i32",
-                default: Some("2".to_owned()),
+                default: Some("3".to_owned()),
                 range: Some("-4..=8"),
                 doc: " Smallest depth, in blocks.\n",
             }

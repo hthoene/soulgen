@@ -2,8 +2,8 @@
 //!
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
-//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`terrain`] → [`surface`] →
-//! [`flora`]; [`tuning`] adjusts the built-in features. [`model`] composes the first ones into
+//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`terrain`] →
+//! [`surface`] → [`flora`]; [`tuning`] adjusts the built-in features. [`model`] composes the first ones into
 //! the world model's 2D fields, which tools sample without a server. [`config::schema`] lists
 //! the modules' configuration sections.
 
@@ -16,6 +16,7 @@ pub mod flora;
 pub mod hydrology;
 pub mod landforms;
 pub mod model;
+pub mod sites;
 pub mod surface;
 pub mod terrain;
 pub mod tuning;

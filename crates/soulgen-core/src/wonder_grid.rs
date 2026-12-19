@@ -2,7 +2,7 @@
 //! 2, "Building blocks").
 //!
 //! A jittered grid of square cells, one grid per tier (highlights about every kilometre,
-//! legendary wonders about every 8 km). A cell holds at most one candidate, anywhere in the
+//! legendary wonders about every 6 km). A cell holds at most one candidate, anywhere in the
 //! cell, so neighbours stand from a few dozen blocks to almost two cells apart. Whether a cell
 //! holds one follows a slow noise of richer and quieter regions: where it is low, long
 //! stretches stay empty. Now and then a candidate brings one or two companions close by (a

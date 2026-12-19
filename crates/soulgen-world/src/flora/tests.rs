@@ -213,7 +213,7 @@ fn no_trees_where_none_grow_or_when_switched_off() {
         ..TreesConfig::default()
     };
     assert!(
-        build(&off, SEED, &Names::default(), None)
+        build(&off, SEED, &Names::default(), None, None)
             .unwrap()
             .is_none()
     );

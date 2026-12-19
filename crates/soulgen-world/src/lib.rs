@@ -67,7 +67,7 @@ pub fn build(
     let trees = config
         .section::<flora::TreesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    if let Some(hook) = flora::build(&trees, seed, resolver, clearings)? {
+    if let Some(hook) = flora::build(&trees, seed, resolver, clearings, Some(model.clone()))? {
         pipeline.add_hook(hook);
         if !trees.vanilla {
             for feature in flora::VANILLA_TREES {

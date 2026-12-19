@@ -26,6 +26,7 @@ use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::block::{BiomeId, Resolver};
+use soulgen_core::field::WorldModel;
 use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
@@ -229,12 +230,14 @@ pub const VANILLA_TREES: [&str; 27] = [
 ];
 
 /// The trees of a world as a populate hook, `None` if they are switched off. Trees keep clear
-/// of `clearings`, the sites of rock features.
+/// of `clearings`, the sites of rock features; fallen trunks stand up on the building ground of
+/// structures in `model`.
 pub fn build(
     config: &TreesConfig,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     clearings: Option<Arc<dyn Clearings>>,
+    model: Option<Arc<dyn WorldModel>>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
     if !config.enabled {
         return Ok(None);
@@ -264,6 +267,7 @@ pub fn build(
         seed.derive("trees"),
         (config.giants, config.max_slope),
         clearings,
+        model,
     );
     Ok(Some(Box::new(place)))
 }

@@ -13,7 +13,12 @@
 </p>
 
 <p align="center">
+  <img src="docs/images/birch-lake-below-cliff.webp" width="100%" alt="A clear lake in a flowery birch meadow below a tall stone cliff">
+</p>
+
+<p align="center">
   <a href="#goals">Goals</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#previews">Previews</a> ·
   <a href="#build">Build</a> ·
   <a href="#documentation">Documentation</a>
@@ -34,6 +39,31 @@
 - **Light and fast.** Very little RAM and fast chunk generation, measured from the start.
 - **Configurable.** Presets and options for almost everything, with a clear error for every
   wrong value.
+
+## Screenshots
+
+### Landscapes and rivers
+
+<p align="center">
+  <img src="docs/images/forest-hills-overlook.webp" width="49%" alt="View from a cliff over wide forested hills">
+  <img src="docs/images/mangrove-river.webp" width="49%" alt="A wide river with lily pads winding through a mangrove forest">
+</p>
+<p align="center">
+  <img src="docs/images/swamp-creek.webp" width="49%" alt="A creek with lily pads and bamboo at the edge of a swamp">
+  <img src="docs/images/dark-forest-clearing.webp" width="49%" alt="A mossy boulder in a sunlit clearing of a dark forest">
+</p>
+<p align="center"><sub>Forested hills from a cliff · a mangrove river · a swamp creek · a clearing in a dark forest</sub></p>
+
+### Fantasy highlights
+
+<p align="center">
+  <img src="docs/images/giant-tree.webp" width="49%" alt="A giant tree towering over a savanna-like hillside">
+  <img src="docs/images/giant-mushroom-forest.webp" width="49%" alt="A forest of giant mushrooms at sunset">
+</p>
+<p align="center">
+  <img src="docs/images/glowing-grotto.webp" width="49%" alt="A mossy grotto lit by hanging glow berries">
+</p>
+<p align="center"><sub>A giant tree · a giant mushroom forest at sunset · a grotto lit by glow berries</sub></p>
 
 ## Previews
 

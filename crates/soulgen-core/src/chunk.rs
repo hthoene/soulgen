@@ -1,6 +1,7 @@
 //! A chunk, or the area around one, as the hooks see it: dense arrays of block and biome ids.
 
 use crate::block::BlockId;
+use crate::object::Extent;
 use crate::pos::ChunkPos;
 
 /// Blocks and biomes of a chunk (`radius` 0) or of the `(2r + 1)²` chunks around one, borrowed
@@ -23,6 +24,9 @@ pub struct ChunkData<'a> {
     /// Absolute positions marked for post-processing ([`Self::mark`]); the host is told after
     /// the hook ran.
     pub marks: &'a mut Vec<[i32; 3]>,
+    /// The boxes of the structure pieces that reach the area in the populate step (empty in
+    /// the others): where the host places structures, also in chunks it places them in later.
+    pub structures: &'a [Extent],
 }
 
 impl ChunkData<'_> {
@@ -88,6 +92,7 @@ mod tests {
             blocks: &mut blocks,
             biomes: &mut biomes,
             marks: &mut marks,
+            structures: &[],
         };
         chunk.set(15, 3, 15, BlockId(7));
         chunk.set(16, 0, 0, BlockId(9));

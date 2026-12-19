@@ -121,6 +121,7 @@ fn drawn_at_once() -> BTreeMap<ChunkPos, Vec<u32>> {
         blocks: &mut blocks,
         biomes: &mut biomes,
         marks: &mut marks,
+        structures: &[],
     };
     let spots = spots();
     objects().draw(&mut Canvas::new(&mut area, &spots));
@@ -163,7 +164,7 @@ fn objects_meet_without_seams_in_any_chunk_order() {
     for order in orders {
         let mut chunks = world(ChunkPos { x: 0, z: 0 }, WORLD);
         for &pos in &order {
-            populate(&pipeline, &mut chunks, pos);
+            populate(&pipeline, &mut chunks, pos, &[]);
         }
         for (pos, blocks) in &expected {
             assert!(
@@ -176,7 +177,7 @@ fn objects_meet_without_seams_in_any_chunk_order() {
     // Each chunk alone, with only its neighbours' terrain, on four threads.
     let alone = |pos: ChunkPos| {
         let mut chunks = world(pos, 1);
-        populate(&pipeline, &mut chunks, pos);
+        populate(&pipeline, &mut chunks, pos, &[]);
         chunks.remove(&pos).map(|c| c.blocks)
     };
     assert_order_independent(&inner(), alone);
@@ -191,7 +192,7 @@ fn chunks_no_object_reaches_stay() {
     let far = ChunkPos { x: 40, z: -40 };
     let mut chunks = world(far, 1);
     let before = chunks.get(&far).map(|c| c.blocks.clone());
-    populate(&pipeline, &mut chunks, far);
+    populate(&pipeline, &mut chunks, far, &[]);
     assert_eq!(chunks.get(&far).map(|c| c.blocks.clone()), before);
 }
 

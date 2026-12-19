@@ -196,6 +196,19 @@ pub struct Chunk<'a> {
     pub status: &'a str,
     /// Sections that have block data, sorted by y, lowest first.
     pub sections: Vec<Section<'a>>,
+    /// The pieces of the structures whose start is this chunk.
+    pub pieces: Vec<Piece<'a>>,
+}
+
+/// One piece of a structure, as its start chunk stores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Piece<'a> {
+    /// The structure, such as `minecraft:pillager_outpost`.
+    pub structure: &'a str,
+    /// Its lowest block X, Y and Z.
+    pub min: [i32; 3],
+    /// Its highest block X, Y and Z.
+    pub max: [i32; 3],
 }
 
 impl<'a> Chunk<'a> {
@@ -212,6 +225,7 @@ impl<'a> Chunk<'a> {
             data_version: 0,
             status: "",
             sections: Vec::new(),
+            pieces: Vec::new(),
         };
         let mut seen_pos = (false, false);
         while let Some((id, name)) = r.next_field()? {
@@ -221,6 +235,7 @@ impl<'a> Chunk<'a> {
                 (tag::INT, "zPos") => (chunk.z, seen_pos.1) = (r.i32()?, true),
                 (tag::STRING, "Status" | "status") => chunk.status = r.string()?,
                 (tag::LIST, "sections") => chunk.sections = parse_sections(&mut r)?,
+                (tag::COMPOUND, "structures") => chunk.pieces = parse_structures(&mut r)?,
                 (tag::COMPOUND, "Level") => {
                     return Err(Error::Chunk("pre-1.18 chunk format is not supported"));
                 }
@@ -242,6 +257,50 @@ impl<'a> Chunk<'a> {
             .ok()
             .map(|i| &self.sections[i])
     }
+}
+
+/// The pieces of the starts in a chunk's `structures` compound.
+fn parse_structures<'a>(r: &mut Reader<'a>) -> Result<Vec<Piece<'a>>, Error> {
+    let mut pieces = Vec::new();
+    while let Some((id, name)) = r.next_field()? {
+        if (id, name) != (tag::COMPOUND, "starts") {
+            r.skip(id)?;
+            continue;
+        }
+        while let Some((id, structure)) = r.next_field()? {
+            if id != tag::COMPOUND {
+                r.skip(id)?;
+                continue;
+            }
+            while let Some((id, name)) = r.next_field()? {
+                if (id, name) != (tag::LIST, "Children") {
+                    r.skip(id)?;
+                    continue;
+                }
+                let (id, len) = r.list_header()?;
+                for _ in 0..len {
+                    if id != tag::COMPOUND {
+                        return Err(Error::Chunk("structure children are not compounds"));
+                    }
+                    while let Some((id, name)) = r.next_field()? {
+                        match (id, name) {
+                            (tag::INT_ARRAY, "BB") => {
+                                if let [x0, y0, z0, x1, y1, z1] = r.int_array()?[..] {
+                                    pieces.push(Piece {
+                                        structure,
+                                        min: [x0, y0, z0],
+                                        max: [x1, y1, z1],
+                                    });
+                                }
+                            }
+                            _ => r.skip(id)?,
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(pieces)
 }
 
 fn parse_sections<'a>(r: &mut Reader<'a>) -> Result<Vec<Section<'a>>, Error> {

@@ -9,7 +9,8 @@
 //! decorations over air and plants; within a layer the nearer leaf, else the lower block id.
 //! These rules are a total order, so the blocks of trees meeting each other are the same
 //! whichever tree grows first: trees of neighbouring chunks meet the same way in any generation
-//! order. Blocks the canvas does not know (stone, structures) are never replaced.
+//! order. Blocks the canvas does not know (stone, structures) are never replaced, and nothing is
+//! placed in or next to the host's structure pieces, also where the host places them later.
 
 use std::fmt;
 
@@ -17,6 +18,10 @@ use soulgen_noise::{Lobes, gradient2};
 
 use crate::block::BlockId;
 use crate::chunk::ChunkData;
+use crate::object::Extent;
+
+/// Blocks around a structure piece kept free of everything a canvas places.
+pub const STRUCTURE_MARGIN: i32 = 2;
 
 /// What occupies a block, as trees see it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -284,6 +289,12 @@ pub struct Canvas<'c, 'd> {
     clearings: &'c [Disc],
     /// Paths trees keep off, if any.
     lanes: Option<&'c dyn Lanes>,
+    /// The boxes of the area's structure pieces ([`ChunkData::structures`]): nothing is placed
+    /// in them or within [`STRUCTURE_MARGIN`] of them.
+    structures: &'c [Extent],
+    /// While probing ([`Self::grow_clear`]): whether a write reached a structure. Nothing is
+    /// written then.
+    probe: Option<bool>,
 }
 
 impl<'c, 'd> Canvas<'c, 'd> {
@@ -294,6 +305,7 @@ impl<'c, 'd> Canvas<'c, 'd> {
         let z0 = (chunk.pos.z - r) * 16;
         let width = i32::try_from(chunk.width()).unwrap_or(0);
         let max_y = chunk.min_y + i32::try_from(chunk.height).unwrap_or(0) - 1;
+        let structures = chunk.structures;
         Self {
             chunk,
             kinds,
@@ -304,6 +316,8 @@ impl<'c, 'd> Canvas<'c, 'd> {
             clip: [x0, z0, x0 + width - 1, z0 + width - 1],
             clearings: &[],
             lanes: None,
+            structures,
+            probe: None,
         }
     }
 
@@ -344,6 +358,32 @@ impl<'c, 'd> Canvas<'c, 'd> {
     /// Whether `(x, z)` lies on a path or within `margin` blocks of one.
     pub fn on_lane(&self, x: i32, z: i32, margin: f32) -> bool {
         self.lanes.is_some_and(|l| l.edge(x, z) <= margin)
+    }
+
+    /// Runs `grow` (a tree, a rock: a shape drawn whole by one chunk) only if none of the blocks
+    /// it places would reach a structure: a dry run first finds out where structures are near.
+    /// Returns whether it grew. Shapes drawn by several chunks ([`crate::object`]) cannot ask
+    /// this the same way in each of them; [`Self::place`] keeps their blocks out alone.
+    pub fn grow_clear(&mut self, grow: impl Fn(&mut Self)) -> bool {
+        if !self.structures.is_empty() {
+            self.probe = Some(false);
+            grow(self);
+            if self.probe.take() == Some(true) {
+                return false;
+            }
+        }
+        grow(self);
+        true
+    }
+
+    /// Whether `(x, y, z)` lies in a structure piece or within [`STRUCTURE_MARGIN`] of one.
+    fn in_structure(&self, x: i32, y: i32, z: i32) -> bool {
+        let m = STRUCTURE_MARGIN;
+        self.structures.iter().any(|b| {
+            (b.min[0] - m..=b.max[0] + m).contains(&x)
+                && (b.min[2] - m..=b.max[2] + m).contains(&z)
+                && (b.min[1] - m..=b.max[1] + m).contains(&y)
+        })
     }
 
     /// The lowest and highest block Y.
@@ -389,8 +429,8 @@ impl<'c, 'd> Canvas<'c, 'd> {
             .copied()
     }
 
-    /// Places `block` at `(x, y, z)` if `layer` may replace what is there; returns whether it
-    /// did.
+    /// Places `block` at `(x, y, z)` if `layer` may replace what is there and no structure is
+    /// near ([`STRUCTURE_MARGIN`]); returns whether it did.
     #[inline(always)]
     pub fn place(&mut self, x: i32, y: i32, z: i32, block: BlockId, layer: Layer) -> bool {
         let Some((lx, lz)) = self.local(x, y, z) else {
@@ -439,10 +479,19 @@ impl<'c, 'd> Canvas<'c, 'd> {
             (Layer::Decor, Spot::Decor) => lower,
             _ => false,
         };
-        if replace {
+        if !replace {
+            return false;
+        }
+        if !self.structures.is_empty() && self.in_structure(x, y, z) {
+            if let Some(hit) = &mut self.probe {
+                *hit = true;
+            }
+            return false;
+        }
+        if self.probe.is_none() {
             self.chunk.set(lx, y, lz, block);
         }
-        replace
+        true
     }
 
     /// The highest ground block (soil, mud, sand or rock) at column `(x, z)` from `top` down
@@ -521,6 +570,7 @@ mod tests {
             blocks: &mut blocks,
             biomes: &mut biomes,
             marks: &mut marks,
+            structures: &[],
         };
         let mut canvas = Canvas::new(&mut chunk, &kinds);
         for &(block, layer) in order {
@@ -596,6 +646,7 @@ mod tests {
             blocks: &mut blocks,
             biomes: &mut biomes,
             marks: &mut marks,
+            structures: &[],
         };
         let mut canvas = Canvas::new(&mut chunk, &kinds);
         assert!(!canvas.place(3, 3, 3, LOG, Layer::Log));

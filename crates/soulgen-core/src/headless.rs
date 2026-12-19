@@ -10,6 +10,7 @@ use rustc_hash::FxHashMap;
 use crate::block::{BiomeId, BlockId, Resolver};
 use crate::chunk::ChunkData;
 use crate::hook::Step;
+use crate::object::Extent;
 use crate::pipeline::Pipeline;
 use crate::pos::ChunkPos;
 
@@ -54,17 +55,20 @@ impl OwnedChunk {
             blocks: &mut self.blocks,
             biomes: &mut self.biomes,
             marks: &mut self.marks,
+            structures: &[],
         }
     }
 }
 
 /// Runs the populate hooks of `pipeline` on the chunk `centre` of `chunks` as a host does: the
-/// 3×3 chunks around it copied into one area, the hooks run on it, the area copied back.
-/// Does nothing unless all nine chunks are there (with the same height).
+/// 3×3 chunks around it copied into one area, the hooks run on it with the structure pieces
+/// `structures`, the area copied back. Does nothing unless all nine chunks are there (with the
+/// same height).
 pub fn populate(
     pipeline: &Pipeline,
     chunks: &mut BTreeMap<ChunkPos, OwnedChunk>,
     centre: ChunkPos,
+    structures: &[Extent],
 ) {
     let Some(first) = chunks.get(&centre) else {
         return;
@@ -101,6 +105,7 @@ pub fn populate(
         blocks: &mut blocks,
         biomes: &mut biomes,
         marks: &mut marks,
+        structures,
     };
     pipeline.run(Step::Populate, &mut data);
     for (i, pos) in around.iter().enumerate() {

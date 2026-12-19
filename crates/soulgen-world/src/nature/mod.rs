@@ -261,7 +261,7 @@ impl Hook for Nature {
         if let Some(sites) = &self.sites
             && let Some(site) = sites.of_chunk(cx, cz)
         {
-            rock::grow(&site, &mut canvas, &self.palettes);
+            canvas.grow_clear(|c| rock::grow(&site, c, &self.palettes));
         }
         if let Some(cliffs) = &self.cliffs {
             cliffs.grow(&mut canvas, &self.palettes, cx, cz);

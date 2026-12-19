@@ -315,7 +315,7 @@ impl Hook for Trees {
             for i in 0..CELLS {
                 let cell = (cx * CELLS + i, cz * CELLS + j);
                 if let Some((tree, species)) = self.tree(&canvas, lanes.as_ref(), cell.0, cell.1) {
-                    species.grow(&tree, &mut canvas);
+                    canvas.grow_clear(|c| species.grow(&tree, c));
                 }
             }
         }

@@ -111,6 +111,18 @@ impl<'a> Reader<'a> {
         self.take(len.checked_mul(8).ok_or(Error::Nbt("array too long"))?)
     }
 
+    /// Reads an int array.
+    pub(crate) fn int_array(&mut self) -> Result<Vec<i32>, Error> {
+        let len = self.len()?;
+        let bytes = self.take(len.checked_mul(4).ok_or(Error::Nbt("array too long"))?)?;
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&b| i32::from_be_bytes(b))
+            .collect())
+    }
+
     /// Reads an integer of any integral tag, for fields whose width changed between versions.
     pub(crate) fn int_of(&mut self, id: u8) -> Result<i64, Error> {
         match id {

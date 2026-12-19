@@ -9,6 +9,7 @@ use soulgen_config::{Config, ConfigError, pin};
 use soulgen_core::chunk::ChunkData;
 use soulgen_core::density::Grid;
 use soulgen_core::hook::Step;
+use soulgen_core::object::Extent;
 use soulgen_core::pipeline::{FeatureRule, Pipeline};
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
@@ -39,10 +40,13 @@ const STEPS: [(Step, u32); 3] = [
     (Step::Populate, gen_step::POPULATE),
 ];
 
+/// A thread's buffers for [`SoulGenGenerator::step`], reused across calls: the positions a hook
+/// marked for post-processing (SoulGen's and the host's form) and the structure boxes of a
+/// chunk.
+type Buffers = (Vec<[i32; 3]>, Vec<BlockPos>, Vec<Extent>);
+
 thread_local! {
-    /// The positions a hook marked for post-processing, reused across calls.
-    static MARKS: RefCell<(Vec<[i32; 3]>, Vec<BlockPos>)> =
-        const { RefCell::new((Vec::new(), Vec::new())) };
+    static BUFFERS: RefCell<Buffers> = const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
 }
 
 /// The worlds whose generator exists, by (world, dimension): the density functions of a world
@@ -305,7 +309,7 @@ impl ChunkGenerator for SoulGenGenerator {
         let Some(&(step, _)) = STEPS.iter().find(|(_, flag)| *flag == step) else {
             return Ok(());
         };
-        MARKS.with_borrow_mut(|(marks, positions)| {
+        BUFFERS.with_borrow_mut(|(marks, positions, structures)| {
             for view in chunks.iter_mut() {
                 marks.clear();
                 let pos = ChunkPos {
@@ -313,6 +317,11 @@ impl ChunkGenerator for SoulGenGenerator {
                     z: view.z(),
                 };
                 let (radius, min_y, height) = (view.radius(), view.min_y(), view.height());
+                structures.clear();
+                structures.extend(view.structures().iter().map(|b| Extent {
+                    min: [b.min.x, b.min.y, b.min.z],
+                    max: [b.max.x, b.max.y, b.max.z],
+                }));
                 let (blocks, biomes) = view.parts();
                 let mut chunk = ChunkData {
                     pos,
@@ -322,6 +331,7 @@ impl ChunkGenerator for SoulGenGenerator {
                     blocks,
                     biomes,
                     marks,
+                    structures,
                 };
                 self.world.pipeline.run(step, &mut chunk);
                 if !marks.is_empty() {

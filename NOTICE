@@ -1,0 +1,17 @@
+SoulGen
+Copyright 2026 Hannes Thöne
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Minecraft
+---------
+Minecraft is a trademark of Mojang AB. SoulGen is not an official Minecraft product and is not
+approved by, associated with or endorsed by Mojang or Microsoft. The name "Minecraft" is used
+only to describe what SoulGen is compatible with.
+
+Vanilla data
+------------
+data/vanilla/ holds facts derived from Mojang's data generator reports and data pack (block,
+biome and feature names, counts and similar values) that SoulGen's checks compare its worlds
+against; no Minecraft code, assets or structure templates are in this repository.
+scripts/vanilla-data.sh downloads Mojang's server jar on the developer's machine to refresh them.

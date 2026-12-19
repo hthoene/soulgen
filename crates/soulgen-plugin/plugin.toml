@@ -5,3 +5,5 @@ version = "0.1.0"
 # Plugin API version the plugin needs.
 api = "1.0"
 library = "soulgen_plugin"
+description = "Overworld terrain generator: big landscapes, rivers, lakes and rare fantasy highlights."
+website = "https://github.com/hthoene/soulgen"

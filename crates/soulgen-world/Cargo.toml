@@ -4,6 +4,8 @@ description = "SoulGen's built-in generation modules and the pipeline they form.
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]

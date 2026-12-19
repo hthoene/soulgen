@@ -1780,8 +1780,8 @@ Type `i32`, default `80`, range `1..=4096`.
 
 ### `wonders.hot_springs`
 
-Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
-cold mountains and plateaus; size: the spread of the basin.
+Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
+and geyser cones in cold mountains and plateaus; size: the spread of the basin.
 
 Table (`KindOptions`).
 
@@ -1789,7 +1789,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.hot_springs.frequency`
 
@@ -1937,6 +1937,46 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.sinter_terraces`
+
+Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
+a steaming spring in hills, mountains, savannas and badlands; size: the length of
+the cascade.
+
+Table (`KindOptions`).
+
+### `wonders.sinter_terraces.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.sinter_terraces.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.sinter_terraces.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.sinter_terraces.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.volcano_vents`
+
+Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
+none.
+
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `wonders.dripstone_grottos`
 

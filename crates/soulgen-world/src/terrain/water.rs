@@ -43,6 +43,9 @@ const MAX_FILL_BLOCKS: i32 = 48;
 const RING: usize = 18;
 /// The four sideways neighbours of a column, `(dx, dz)`.
 const SIDES: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+/// How deep the seal closes a chunk's border beside lake water of the next chunk, blocks:
+/// lakes are shallow at their shores.
+const SHORE_BLOCKS: i32 = 6;
 /// Lattice points per side of the chunk and its ring: one before the chunk, the chunk's and
 /// the one after its far edge.
 const SIDE: usize = 16 / LATTICE as usize + 3;
@@ -56,7 +59,7 @@ thread_local! {
 }
 
 /// Fills rivers and lakes with water.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct WaterHook {
     model: Arc<Model>,
     owner: ColumnOwner,
@@ -69,6 +72,8 @@ pub(crate) struct WaterHook {
 /// Closes the water of rivers and lakes from the caves the built-in carvers cut below it.
 #[derive(Debug)]
 pub(crate) struct WaterSeal {
+    /// Where the water of the next chunks stands.
+    hook: WaterHook,
     sea_level: i32,
     water: BlockId,
     air: BlockId,
@@ -109,13 +114,56 @@ impl WaterHook {
         })
     }
 
-    /// The water of the columns of the chunk at `(x0, z0)` and the ring around it.
-    fn columns(&self, chunk: &ChunkData<'_>, courses: &[(Reach, Course)]) -> [Column; RING * RING] {
+    /// The water of the columns of the chunk and the ring around it; of the ring's only if
+    /// `ring_only`.
+    fn water(&self, chunk: &ChunkData<'_>, ring_only: bool) -> [Column; RING * RING] {
+        NEAR.with_borrow_mut(|(bodies, courses)| {
+            let (x0, z0) = (f64::from(chunk.pos.x * 16), f64::from(chunk.pos.z * 16));
+            let pad = 1.0 + EDGE_BLOCKS;
+            bodies.clear();
+            self.model.water_bodies(
+                Bounds {
+                    x0: x0 - pad,
+                    z0: z0 - pad,
+                    x1: x0 + 16.0 + pad,
+                    z1: z0 + 16.0 + pad,
+                },
+                bodies,
+            );
+            courses.clear();
+            courses.extend(
+                bodies
+                    .reaches
+                    .iter()
+                    .filter(|r| r.level[0] > crate::as_f32(self.sea_level))
+                    .map(|r| (*r, r.course())),
+            );
+            // Lake water stands well inside its lake's bounds: without a lake near, none.
+            let lakes = if bodies.lakes.is_empty() {
+                [[f32::NEG_INFINITY; 6]; 6]
+            } else {
+                self.lake_levels(chunk)
+            };
+            self.columns(chunk, courses, &lakes, ring_only)
+        })
+    }
+
+    /// The water of the columns of the chunk and the ring around it with the `lakes`' levels
+    /// ([`Self::lake_levels`]), see [`Self::water`].
+    fn columns(
+        &self,
+        chunk: &ChunkData<'_>,
+        courses: &[(Reach, Course)],
+        lakes: &[[f32; 6]; 6],
+        ring_only: bool,
+    ) -> [Column; RING * RING] {
         let mut out = [NONE; RING * RING];
-        let lakes = self.lake_levels(chunk);
         let (x0, z0) = (chunk.pos.x * 16 - 1, chunk.pos.z * 16 - 1);
         for (k, o) in out.iter_mut().enumerate() {
             let (i, j) = (k % RING, k / RING);
+            if ring_only && (1..RING - 1).contains(&i) && (1..RING - 1).contains(&j) {
+                continue;
+            }
             let (x, z) = (x0 + to_i32(i), z0 + to_i32(j));
             *o = river(courses, x, z).unwrap_or_else(|| {
                 let level = lakes[cell(i)][cell(j)];
@@ -280,14 +328,48 @@ impl WaterHook {
 }
 
 impl WaterSeal {
-    /// The seal of `model`'s water.
-    pub(crate) fn new(model: &Model, resolver: &dyn Resolver) -> soulgen_core::Result<Self> {
-        Ok(Self {
-            sea_level: model.sea_level(),
-            water: resolver.block("minecraft:water")?,
-            air: resolver.block("minecraft:air")?,
-            stone: resolver.block("minecraft:stone")?,
-        })
+    /// The seal of `hook`'s water.
+    pub(crate) fn new(hook: &WaterHook) -> Self {
+        Self {
+            hook: hook.clone(),
+            sea_level: hook.sea_level,
+            water: hook.water,
+            air: hook.air,
+            stone: hook.stone,
+        }
+    }
+
+    /// Closes the chunk's border beside the water of the next chunks, which the seal cannot
+    /// see: air the carvers cut there turns to stone down to the water's bed, except above
+    /// the chunk's own lower water, where the next chunk's water flows down.
+    fn seal_border(&self, chunk: &mut ChunkData<'_>) {
+        let columns = self.hook.water(chunk, true);
+        for k in 0..256 {
+            let (x, z) = (k % 16, k / 16);
+            if !(x == 0 || x == 15 || z == 0 || z == 15) {
+                continue;
+            }
+            for (dx, dz) in SIDES {
+                let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
+                if (0..16).contains(&nx) && (0..16).contains(&nz) {
+                    continue;
+                }
+                let n = usize::try_from((nz + 1) * to_i32(RING) + nx + 1).unwrap_or(0);
+                let c = columns[n];
+                if c.top == DRY
+                    || (chunk.get(x, c.top, z) == Some(self.air)
+                        && self.over_water(chunk, x, c.top, z))
+                {
+                    continue;
+                }
+                let bed = c.bed.unwrap_or(c.top - SHORE_BLOCKS + 1);
+                for y in bed..=c.top {
+                    if chunk.get(x, y, z) == Some(self.air) {
+                        chunk.set(x, y, z, self.stone);
+                    }
+                }
+            }
+        }
     }
 
     /// Turns the air beside the water at `(x, y, z)` of the chunk to stone; at the water's
@@ -320,7 +402,8 @@ impl Hook for WaterSeal {
 
     /// Walks each column down from the sky to its first solid block, layer by layer: air right
     /// below water above the sea turns to stone, and so does air beside it below its surface,
-    /// and beside its surface where no lower water lies below (a rim the carvers cut).
+    /// and beside its surface where no lower water lies below (a rim the carvers cut); then
+    /// the chunk's border beside the next chunks' water.
     fn run(&self, chunk: &mut ChunkData<'_>) {
         // Per column: Y of its water's surface, `DRY` while none was met, `DONE` once solid.
         const DONE: i32 = i32::MAX;
@@ -376,6 +459,7 @@ impl Hook for WaterSeal {
                 break;
             }
         }
+        self.seal_border(chunk);
     }
 }
 
@@ -388,45 +472,23 @@ impl Hook for WaterHook {
         if chunk.radius != 0 {
             return;
         }
-        NEAR.with_borrow_mut(|(bodies, courses)| {
-            let (x0, z0) = (f64::from(chunk.pos.x * 16), f64::from(chunk.pos.z * 16));
-            let pad = 1.0 + EDGE_BLOCKS;
-            bodies.clear();
-            self.model.water_bodies(
-                Bounds {
-                    x0: x0 - pad,
-                    z0: z0 - pad,
-                    x1: x0 + 16.0 + pad,
-                    z1: z0 + 16.0 + pad,
-                },
-                bodies,
-            );
-            courses.clear();
-            courses.extend(
-                bodies
-                    .reaches
-                    .iter()
-                    .filter(|r| r.level[0] > crate::as_f32(self.sea_level))
-                    .map(|r| (*r, r.course())),
-            );
-            let columns = self.columns(chunk, courses);
-            let mut placed = [false; 256];
-            for z in 0..16 {
-                for x in 0..16 {
-                    let column = columns[(z + 1) * RING + x + 1];
-                    placed[z * 16 + x] = column.top != DRY && self.place(chunk, x, z, column);
+        let columns = self.water(chunk, false);
+        let mut placed = [false; 256];
+        for z in 0..16 {
+            for x in 0..16 {
+                let column = columns[(z + 1) * RING + x + 1];
+                placed[z * 16 + x] = column.top != DRY && self.place(chunk, x, z, column);
+            }
+        }
+        // Only once all water stands is it known where it lies open.
+        self.rim(chunk, &columns, &placed);
+        for z in 0..16 {
+            for x in 0..16 {
+                if placed[z * 16 + x] {
+                    self.hold(chunk, (x, z), &columns);
                 }
             }
-            // Only once all water stands is it known where it lies open.
-            self.rim(chunk, &columns, &placed);
-            for z in 0..16 {
-                for x in 0..16 {
-                    if placed[z * 16 + x] {
-                        self.hold(chunk, (x, z), &columns);
-                    }
-                }
-            }
-        });
+        }
     }
 }
 
@@ -726,7 +788,7 @@ mod tests {
     fn caves_stay_closed_under_water() {
         let model = Arc::new(Model::new(&Config::default(), WorldSeed::new(7)).unwrap());
         let hook = WaterHook::new(&model, ColumnOwner::unique(), &Ids).unwrap();
-        let seal = WaterSeal::new(&model, &Ids).unwrap();
+        let seal = WaterSeal::new(&hook);
         let bodies = inland(&model);
         let reach = bodies
             .reaches

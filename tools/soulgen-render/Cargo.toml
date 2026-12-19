@@ -13,6 +13,7 @@ soulgen-core.workspace = true
 soulgen-world.workspace = true
 png.workspace = true
 rustc-hash.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

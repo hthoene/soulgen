@@ -6,6 +6,7 @@
 
 use soulgen_config::{DEFAULT_PRESET, Schema};
 
+use crate::climate::ClimateConfig;
 use crate::continents::ContinentsConfig;
 use crate::landforms::LandformsConfig;
 
@@ -13,6 +14,7 @@ use crate::landforms::LandformsConfig;
 pub fn schema() -> Schema {
     Schema::new()
         .section::<ContinentsConfig>()
+        .section::<ClimateConfig>()
         .section::<LandformsConfig>()
         .preset(DEFAULT_PRESET, "")
 }

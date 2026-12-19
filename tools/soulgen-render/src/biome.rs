@@ -80,6 +80,7 @@ pub(crate) const BIOMES: &[BiomeColors] = &[
         ([119, 130, 114], [135, 141, 118]),
         [118, 136, 157],
     ),
+    b("dappled_forest", [96, 128, 56], FOREST, WATER),
     b("taiga", [11, 102, 89], TAIGA, WATER),
     b("snowy_taiga", [49, 85, 74], SNOWY, WATER),
     b(
@@ -157,6 +158,7 @@ pub(crate) const BIOMES: &[BiomeColors] = &[
     b("lush_caves", [112, 200, 50], TEMPERATE, WATER),
     b("deep_dark", [20, 40, 50], TEMPERATE, WATER),
     b("sulfur_caves", [210, 200, 60], TEMPERATE, WATER),
+    b("ice_caves", [150, 210, 235], SNOWY, WATER),
 ];
 
 /// Colours of a biome that is not in the table.

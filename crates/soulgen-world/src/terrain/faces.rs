@@ -1,0 +1,664 @@
+//! Cliff faces: the rock of steep walls broken up block by block after the built-in terrain.
+//!
+//! The terrain is a height field read on a 4-block lattice and interpolated between: a steep
+//! wall becomes a row of plane facets, one per lattice cell, its flutes evenly spaced and
+//! equally deep, its top edge sharp. This hook reshapes the faces of such walls, whichever
+//! landform raised them: each block of a face takes the ground of the wall a few blocks in or
+//! out of it ([`REACH`]), by multi-scale noise. Buttresses and recesses stand along the wall,
+//! narrow gullies cut into it, rock bands stick out as ledges or weather back, the face turns
+//! gentler or steeper along the wall and its foot bulges out in slumps. Now and then ledge
+//! paths run across a wall, a shelf with headroom above it, descending where the wall runs
+//! across their dip: ways down a cliff that is otherwise too steep to walk.
+//!
+//! What the hook places is the wall's own rock moved a few blocks, so the surface rules paint
+//! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Walls
+//! near rivers, lakes or the sea stay as the terrain made them, so no water runs out where the
+//! hook cut the rock. Only blocks the height field made change: the hook fills air above the
+//! ground and cuts rock below it, so what sculpted wonders cut or raised stays. Every block is a pure function of the seed and the
+//! model, so chunks meet without seams.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use soulgen_config::Config;
+use soulgen_core::block::{BlockId, Resolver};
+use soulgen_core::chunk::ChunkData;
+use soulgen_core::field::WorldModel;
+use soulgen_core::hook::{Hook, Step};
+use soulgen_core::scratch::ColumnOwner;
+use soulgen_core::seed::WorldSeed;
+use soulgen_noise::{gradient2, gradient3};
+
+use super::{HEIGHT, LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, lattice_point};
+use crate::landforms::LandformsConfig;
+use crate::model::Model;
+
+soulgen_config::options! {
+    /// Cliff faces: the rock of steep walls (mountains, plateaus, mesas, canyons, escarpments,
+    /// tepuis) broken up into buttresses, gullies, ledges and slumps instead of evenly
+    /// fluted faces, with ledge paths down some of them.
+    pub struct CliffFacesOptions {
+        /// Whether cliff faces are broken up at all.
+        pub enabled: bool = true;
+        /// How far buttresses, gullies and ledges reach out of and into a wall, as a factor:
+        /// 0 leaves the faces as smooth as the terrain makes them.
+        pub relief: f64 = 1.0, 0.0..=1.5;
+        /// Share of the cliffs, `0..=1`, in stretches of a few hundred blocks, that ledge paths
+        /// cross: shelves with headroom running across the face, ways down for players.
+        pub paths: f64 = 0.35, 0.0..=1.0;
+    }
+}
+
+/// The farthest a face block takes the ground from, in blocks along the slope.
+const REACH: f64 = 4.0;
+/// Rise per block where faces start to change, and where they change fully.
+const MIN_SLOPE: f64 = 1.4;
+const FULL_SLOPE: f64 = 2.4;
+/// Lattice points per side the hook reads: the chunk's, one before it and the one after the
+/// point past its far edge, so [`REACH`] around every column stays inside.
+const SIDE: usize = 16 / LATTICE as usize + 3;
+/// How far below a ground the water may stand before a wall counts as near water, in blocks.
+const WET_BLOCKS: f32 = 2.0;
+/// How far the shelf of a ledge path stands out of the face, and how far its headroom cuts
+/// in, in blocks.
+const SHELF: f64 = 2.5;
+const HEADROOM: f64 = 1.5;
+/// Blocks of headroom above a shelf.
+const HEADROOM_BLOCKS: usize = 3;
+/// How far a protruding block may stand from the wall behind it, in blocks.
+const ANCHOR: f64 = 2.0;
+
+/// The range of a column the faces left as it was.
+const UNCHANGED: (i32, i32) = (0, -1);
+/// States of the blocks [`Faces::loosen`] looks at: outside the reshaped ranges or air, rock
+/// not known to hold yet, rock that holds on to the terrain.
+const OUTSIDE: u8 = 0;
+const LOOSE_ROCK: u8 = 1;
+const HELD: u8 = 2;
+/// The six neighbours of a block.
+const SIX: [(i32, i32, i32); 6] = [
+    (-1, 0, 0),
+    (1, 0, 0),
+    (0, -1, 0),
+    (0, 1, 0),
+    (0, 0, -1),
+    (0, 0, 1),
+];
+
+thread_local! {
+    /// The block states and the stack of [`Faces::loosen`], reused across chunks.
+    static LOOSE: RefCell<(Vec<u8>, Vec<u32>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// Noises of a face, by their index in [`Faces::seeds`].
+const WARP_X: usize = 0;
+const WARP_Z: usize = 1;
+const BUTTRESS: usize = 2;
+const BUTTRESS_FINE: usize = 3;
+const GULLY: usize = 4;
+const TILT: usize = 5;
+const SLUMP: usize = 6;
+const PATH_ZONE: usize = 7;
+const PATH_BEND: usize = 8;
+const PATH: usize = 9;
+const BANDS: usize = 10;
+const ROUGH: usize = 11;
+const NOISES: usize = 12;
+
+/// Breaks up the faces of steep walls.
+#[derive(Debug)]
+pub(crate) struct Faces {
+    model: Arc<Model>,
+    owner: ColumnOwner,
+    sea_level: i32,
+    relief: f64,
+    /// The level of the path zone noise above which walls have ledge paths; above 1 none.
+    paths: f64,
+    /// The direction ledge paths dip towards, as a unit vector.
+    dip: [f64; 2],
+    seeds: [u64; NOISES],
+    air: BlockId,
+    stone: BlockId,
+    water: BlockId,
+    lava: BlockId,
+}
+
+/// The ground heights of the lattice around a chunk.
+struct Lattice {
+    /// Lowest lattice point (in lattice units).
+    i0: i32,
+    j0: i32,
+    heights: [f32; SIDE * SIDE],
+    /// Whether a point lies near water.
+    kept: [bool; SIDE * SIDE],
+}
+
+impl Lattice {
+    fn read(model: &Model, owner: ColumnOwner, cx: i32, cz: i32) -> Self {
+        let (i0, j0) = (
+            (cx << 4 >> LATTICE_SHIFT) - 1,
+            (cz << 4 >> LATTICE_SHIFT) - 1,
+        );
+        let mut heights = [0.0; SIDE * SIDE];
+        let mut kept = [false; SIDE * SIDE];
+        for (k, (h, kept)) in (0..).zip(heights.iter_mut().zip(&mut kept)) {
+            let p = lattice_point(model, owner, [i0 + k % 7, j0 + k / 7]);
+            *h = p[HEIGHT];
+            *kept = p[RIVER] > 0.0 || p[WATER_LEVEL] > p[HEIGHT] - WET_BLOCKS;
+        }
+        Self {
+            i0,
+            j0,
+            heights,
+            kept,
+        }
+    }
+
+    fn point(&self, i: i32, j: i32) -> f64 {
+        let (i, j) = ((i - self.i0).clamp(0, 6), (j - self.j0).clamp(0, 6));
+        let k = usize::try_from(j * 7 + i).unwrap_or(0);
+        f64::from(self.heights.get(k).copied().unwrap_or(0.0))
+    }
+
+    /// The ground at `(x, z)` (absolute blocks) as the terrain interpolates it.
+    fn height(&self, x: f64, z: f64) -> f64 {
+        let (u, v) = (x / f64::from(LATTICE), z / f64::from(LATTICE));
+        let (fu, fv) = (u.floor(), v.floor());
+        let (i, j) = (to_i32(fu), to_i32(fv));
+        let (tx, tz) = (u - fu, v - fv);
+        let top = self.point(i, j) * (1.0 - tx) + self.point(i + 1, j) * tx;
+        let bottom = self.point(i, j + 1) * (1.0 - tx) + self.point(i + 1, j + 1) * tx;
+        top * (1.0 - tz) + bottom * tz
+    }
+
+    /// Whether the column at `(x, z)` lies within a lattice cell of water.
+    fn kept(&self, x: i32, z: i32) -> bool {
+        let (i, j) = (
+            (x >> LATTICE_SHIFT) - self.i0,
+            (z >> LATTICE_SHIFT) - self.j0,
+        );
+        (i - 1..=i + 2).any(|i| {
+            (j - 1..=j + 2).any(|j| {
+                usize::try_from(j.clamp(0, 6) * 7 + i.clamp(0, 6))
+                    .ok()
+                    .and_then(|k| self.kept.get(k))
+                    .copied()
+                    .unwrap_or(true)
+            })
+        })
+    }
+
+    /// The steepest rise per block between neighbouring lattice points.
+    fn steepest(&self) -> f64 {
+        let mut most = 0.0_f32;
+        for j in 0..7 {
+            for i in 0..7 {
+                let h = self.heights[j * 7 + i];
+                if i < 6 {
+                    most = most.max((self.heights[j * 7 + i + 1] - h).abs());
+                }
+                if j < 6 {
+                    most = most.max((self.heights[(j + 1) * 7 + i] - h).abs());
+                }
+            }
+        }
+        f64::from(most) / f64::from(LATTICE)
+    }
+
+    /// The highest ground of the chunk's own lattice points.
+    fn chunk_top(&self) -> f64 {
+        (1..6)
+            .flat_map(|j| (1..6).map(move |i| self.heights[j * 7 + i]))
+            .fold(f32::MIN, f32::max)
+            .into()
+    }
+}
+
+/// What a column of a face is made of, computed once for all its blocks.
+struct Column {
+    x: f64,
+    z: f64,
+    /// Downhill, as a unit vector.
+    down: [f64; 2],
+    /// How much it is a face, `0..=1`.
+    face: f64,
+    /// The ground of the wall as far above and below it as its blocks reach.
+    top: f64,
+    foot: f64,
+    /// Warped position of the column for the noises along the wall.
+    warped: [f64; 2],
+    /// Displacement of the whole column (buttresses, gullies).
+    shift: f64,
+    tilt: f64,
+    slump: f64,
+    /// Phase of ledge paths, `None` outside their zones.
+    path: Option<f64>,
+}
+
+impl Faces {
+    /// The faces of `config`'s [`CliffFacesOptions`] on `model`, sharing the per-thread
+    /// lattice points of `owner` with its densities; `None` if they stay as they are.
+    pub(crate) fn new(
+        config: &Config,
+        model: &Arc<Model>,
+        owner: ColumnOwner,
+        seed: WorldSeed,
+        resolver: &dyn Resolver,
+    ) -> soulgen_core::Result<Option<Self>> {
+        let options = config
+            .section::<LandformsConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?
+            .cliff_faces;
+        if !options.enabled || options.relief <= 0.0 && options.paths <= 0.0 {
+            return Ok(None);
+        }
+        let seeds: [u64; NOISES] =
+            std::array::from_fn(|i| seed.derive(&format!("terrain.cliff_faces.{i}")));
+        let angle =
+            f64::from(u32::try_from(seeds[0] % 3600).unwrap_or(0)) / 3600.0 * std::f64::consts::TAU;
+        Ok(Some(Self {
+            model: Arc::clone(model),
+            owner,
+            sea_level: model.sea_level(),
+            relief: options.relief,
+            // The zone noise lies mostly within ±0.5: this covers about the share asked for.
+            paths: if options.paths > 0.0 {
+                0.45 - 0.9 * options.paths
+            } else {
+                2.0
+            },
+            dip: [angle.cos(), angle.sin()],
+            seeds,
+            air: resolver.block("minecraft:air")?,
+            stone: resolver.block("minecraft:stone")?,
+            water: resolver.block("minecraft:water")?,
+            lava: resolver.block("minecraft:lava")?,
+        }))
+    }
+
+    fn noise2(&self, i: usize, x: f64, z: f64, wave: f64) -> f64 {
+        gradient2(self.seeds[i], x / wave, z / wave)
+    }
+
+    /// The face of the column at `(x, z)`, `None` if it is no face or must stay.
+    fn column(&self, lattice: &Lattice, x: i32, z: i32) -> Option<Column> {
+        let (fx, fz) = (f64::from(x), f64::from(z));
+        let gx = (lattice.height(fx + 1.0, fz) - lattice.height(fx - 1.0, fz)) / 2.0;
+        let gz = (lattice.height(fx, fz + 1.0) - lattice.height(fx, fz - 1.0)) / 2.0;
+        let slope = gx.hypot(gz);
+        if slope < MIN_SLOPE || lattice.kept(x, z) {
+            return None;
+        }
+        let down = [-gx / slope, -gz / slope];
+        let warped = [
+            fx + 9.0 * self.noise2(WARP_X, fx, fz, 45.0),
+            fz + 9.0 * self.noise2(WARP_Z, fx, fz, 45.0),
+        ];
+        let [wx, wz] = warped;
+        // Gullies along the zero lines of a noise: narrow, irregularly spaced, at any angle.
+        let gully = 1.0 - smoothstep(0.0, 0.09, self.noise2(GULLY, wx, wz, 70.0).abs());
+        let shift = 2.0 * self.noise2(BUTTRESS, wx, wz, 30.0)
+            + 0.8 * self.noise2(BUTTRESS_FINE, wx, wz, 13.0)
+            + 3.5 * gully;
+        let path = (self.noise2(PATH_ZONE, fx, fz, 240.0) > self.paths).then(|| {
+            fx * self.dip[0] + fz * self.dip[1] + 12.0 * self.noise2(PATH_BEND, fx, fz, 90.0)
+        });
+        let face = smoothstep(MIN_SLOPE, FULL_SLOPE, slope);
+        let reach = REACH * face;
+        Some(Column {
+            x: fx,
+            z: fz,
+            down,
+            face,
+            top: lattice.height(fx - reach * down[0], fz - reach * down[1]),
+            foot: lattice.height(fx + reach * down[0], fz + reach * down[1]),
+            warped,
+            shift,
+            tilt: 1.6 * self.noise2(TILT, wx, wz, 80.0),
+            slump: 0.5 + 0.5 * self.noise2(SLUMP, fx, fz, 24.0),
+            path,
+        })
+    }
+
+    /// How far block `y` of column `c` takes its ground from down the slope (negative: up
+    /// it), before the ledge paths.
+    fn shift(&self, c: &Column, y: f64) -> f64 {
+        let [wx, wz] = c.warped;
+        let f = ((y - c.foot) / (c.top - c.foot).max(1.0)).clamp(0.0, 1.0);
+        // Rock bands: a band noise sharpened to flat-topped ledges and recesses.
+        let bands = (5.0 * (gradient3(self.seeds[BANDS], wx / 40.0, y / 6.5, wz / 40.0) - 0.1))
+            .clamp(-1.0, 1.0);
+        let rough = 0.9 * gradient3(self.seeds[ROUGH], c.x / 3.7, y / 4.3, c.z / 3.7);
+        let slump = 2.5 * c.slump * (1.0 - f / 0.3).max(0.0);
+        (c.shift + c.tilt * (2.0 * f - 1.0) - 1.5 * bands + rough - slump) * self.relief
+    }
+
+    /// Whether block `y` of a ledge path's column with phase `phase` lies in its shelf.
+    fn shelf(&self, c: &Column, phase: f64, y: f64) -> bool {
+        let u = (y + 0.85 * phase) / 10.0;
+        let v = (c.x - c.z) / 170.0;
+        gradient2(self.seeds[PATH], u, v).abs() < 0.12
+    }
+
+    /// Reshapes the face of column `(lx, lz)`; the blocks it reshaped, if it changed any.
+    fn reshape(
+        &self,
+        chunk: &mut ChunkData<'_>,
+        lattice: &Lattice,
+        (lx, lz): (usize, usize),
+        c: &Column,
+        cap: f64,
+    ) -> Option<(i32, i32)> {
+        let ground = |d: f64| lattice.height(c.x + d * c.down[0], c.z + d * c.down[1]);
+        let here = ground(0.0);
+        let behind = ground(-ANCHOR);
+        let low = to_i32(c.foot.min(here).floor()).max(self.sea_level + 2);
+        let high = to_i32(c.top.max(here).min(cap).ceil());
+        // How many blocks below the current one were shelf, for the headroom above a shelf.
+        let mut since_shelf = usize::MAX;
+        let mut solid_below = f64::from(low - 1) < here;
+        let mut changed = false;
+        for y in low..=high {
+            let fy = f64::from(y);
+            let mut d = self.shift(c, fy);
+            if let Some(phase) = c.path {
+                if self.shelf(c, phase, fy) {
+                    d = -SHELF;
+                    since_shelf = 0;
+                } else {
+                    since_shelf = since_shelf.saturating_add(1);
+                    if since_shelf <= HEADROOM_BLOCKS {
+                        d = d.max(HEADROOM);
+                    }
+                }
+            }
+            let d = d.clamp(-REACH, REACH) * c.face;
+            let was = fy < here;
+            let mut solid = fy < ground(d);
+            // Nothing hangs free: rock over air only right out of the wall behind it.
+            if solid && !was && !solid_below && behind <= fy + 1.0 {
+                solid = false;
+            }
+            solid_below = solid;
+            if solid != was {
+                changed |= self.set(chunk, (lx, lz), y, solid);
+            }
+        }
+        changed.then_some((low, high))
+    }
+
+    /// Fills block `y` of column `(lx, lz)` with stone or cuts it to air, where it is the
+    /// terrain's rock or air and no fluid lies beside it; whether it did.
+    fn set(
+        &self,
+        chunk: &mut ChunkData<'_>,
+        (lx, lz): (usize, usize),
+        y: i32,
+        solid: bool,
+    ) -> bool {
+        let Some(block) = chunk.get(lx, y, lz) else {
+            return false;
+        };
+        if solid {
+            if block == self.air {
+                chunk.set(lx, y, lz, self.stone);
+                return true;
+            }
+            return false;
+        }
+        if block == self.air || self.fluid(block) {
+            return false;
+        }
+        let wet = |x: Option<usize>, y: i32, z: Option<usize>| {
+            x.zip(z)
+                .and_then(|(x, z)| chunk.get(x, y, z))
+                .is_some_and(|b| self.fluid(b))
+        };
+        let (x, z) = (Some(lx), Some(lz));
+        if wet(lx.checked_sub(1), y, z)
+            || wet(Some(lx + 1), y, z)
+            || wet(x, y, lz.checked_sub(1))
+            || wet(x, y, Some(lz + 1))
+            || wet(x, y + 1, z)
+        {
+            return false;
+        }
+        chunk.set(lx, y, lz, self.air);
+        true
+    }
+
+    /// Cuts the rock of the reshaped `ranges` (per column, `(low, high)`) that no longer holds
+    /// on to the terrain around: what the faces left hanging free in the air.
+    fn loosen(&self, chunk: &mut ChunkData<'_>, lattice: &Lattice, ranges: &[(i32, i32); 256]) {
+        let Some((y0, y1)) = ranges
+            .iter()
+            .filter(|r| r.0 <= r.1)
+            .fold(None, |acc: Option<(i32, i32)>, r| {
+                Some(acc.map_or(*r, |a| (a.0.min(r.0), a.1.max(r.1))))
+            })
+        else {
+            return;
+        };
+        let layers = usize::try_from(y1 - y0 + 1).unwrap_or(0);
+        let air = self.air;
+        let index =
+            |x: usize, y: i32, z: usize| usize::try_from(y - y0).unwrap_or(0) * 256 + z * 16 + x;
+        LOOSE.with_borrow_mut(|(state, stack)| {
+            state.clear();
+            state.resize(layers * 256, OUTSIDE);
+            stack.clear();
+            for (k, &(low, high)) in ranges.iter().enumerate() {
+                for y in low..=high {
+                    if chunk.get(k % 16, y, k / 16).is_some_and(|b| b != air) {
+                        state[index(k % 16, y, k / 16)] = LOOSE_ROCK;
+                    }
+                }
+            }
+            // Whether the block beside `(x, y, z)` at `(dx, dy, dz)` is rock that holds.
+            let holds =
+                |state: &[u8], x: usize, y: i32, z: usize, (dx, dy, dz): (i32, i32, i32)| {
+                    let (nx, ny, nz) = (to_i32_u(x) + dx, y + dy, to_i32_u(z) + dz);
+                    let (Ok(ux), Ok(uz)) = (usize::try_from(nx), usize::try_from(nz)) else {
+                        return beyond(chunk, lattice, nx, ny, nz);
+                    };
+                    if ux >= 16 || uz >= 16 {
+                        return beyond(chunk, lattice, nx, ny, nz);
+                    }
+                    if (y0..=y1).contains(&ny) {
+                        match state[index(ux, ny, uz)] {
+                            HELD => return true,
+                            LOOSE_ROCK => return false,
+                            _ => {}
+                        }
+                    }
+                    let (low, high) = ranges[uz * 16 + ux];
+                    !(low..=high).contains(&ny) && chunk.get(ux, ny, uz).is_some_and(|b| b != air)
+                };
+            for y in y0..=y1 {
+                for k in 0..256 {
+                    let (x, z) = (k % 16, k / 16);
+                    let i = index(x, y, z);
+                    if state[i] == LOOSE_ROCK && SIX.iter().any(|&s| holds(state, x, y, z, s)) {
+                        state[i] = HELD;
+                        stack.push(u32::try_from(i).unwrap_or(0));
+                    }
+                }
+            }
+            while let Some(i) = stack.pop() {
+                let i = usize::try_from(i).unwrap_or(0);
+                let (x, z, y) = (i % 16, i / 16 % 16, y0 + to_i32_u(i / 256));
+                for (dx, dy, dz) in SIX {
+                    let ny = y + dy;
+                    let (Ok(nx), Ok(nz)) = (
+                        usize::try_from(to_i32_u(x) + dx),
+                        usize::try_from(to_i32_u(z) + dz),
+                    ) else {
+                        continue;
+                    };
+                    if nx >= 16 || nz >= 16 || !(y0..=y1).contains(&ny) {
+                        continue;
+                    }
+                    let j = index(nx, ny, nz);
+                    if state[j] == LOOSE_ROCK {
+                        state[j] = HELD;
+                        stack.push(u32::try_from(j).unwrap_or(0));
+                    }
+                }
+            }
+            for (i, &s) in state.iter().enumerate() {
+                if s == LOOSE_ROCK {
+                    let y = y0 + to_i32_u(i / 256);
+                    chunk.set(i % 16, y, i / 16 % 16, air);
+                }
+            }
+        });
+    }
+
+    fn fluid(&self, block: BlockId) -> bool {
+        block == self.water || block == self.lava
+    }
+}
+
+impl Hook for Faces {
+    fn step(&self) -> Step {
+        Step::Noise
+    }
+
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        if chunk.radius != 0 {
+            return;
+        }
+        let lattice = Lattice::read(&self.model, self.owner, chunk.pos.x, chunk.pos.z);
+        if lattice.steepest() < MIN_SLOPE {
+            return;
+        }
+        let cap = lattice.chunk_top();
+        let mut ranges = [UNCHANGED; 256];
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let (x, z) = (
+                    chunk.pos.x * 16 + to_i32_u(lx),
+                    chunk.pos.z * 16 + to_i32_u(lz),
+                );
+                if let Some(c) = self.column(&lattice, x, z)
+                    && let Some(range) = self.reshape(chunk, &lattice, (lx, lz), &c, cap)
+                {
+                    ranges[lz * 16 + lx] = range;
+                }
+            }
+        }
+        self.loosen(chunk, &lattice, &ranges);
+    }
+}
+
+/// Whether the terrain holds rock at `(x, y, z)` (chunk coordinates) beyond the chunk's
+/// sides: the height field there.
+fn beyond(chunk: &ChunkData<'_>, lattice: &Lattice, x: i32, y: i32, z: i32) -> bool {
+    let (bx, bz) = (chunk.pos.x * 16 + x, chunk.pos.z * 16 + z);
+    f64::from(y) < lattice.height(f64::from(bx), f64::from(bz))
+}
+
+fn smoothstep(edge0: f64, edge1: f64, v: f64) -> f64 {
+    let t = ((v - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "lattice coordinates and block heights, far inside i32"
+)]
+fn to_i32(v: f64) -> i32 {
+    v as i32
+}
+
+fn to_i32_u(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use soulgen_config::DEFAULT_PRESET;
+    use soulgen_core::block::BiomeId;
+    use soulgen_core::headless::OwnedChunk;
+    use soulgen_core::pos::ChunkPos;
+
+    use super::*;
+
+    const AIR: u32 = 0;
+    const STONE: u32 = 1;
+
+    struct Ids;
+
+    impl Resolver for Ids {
+        fn block(&self, state: &str) -> soulgen_core::Result<BlockId> {
+            Ok(BlockId(match state {
+                "minecraft:air" => AIR,
+                "minecraft:stone" => STONE,
+                "minecraft:water" => 2,
+                _ => 3,
+            }))
+        }
+
+        fn biome(&self, _: &str) -> soulgen_core::Result<BiomeId> {
+            Ok(BiomeId(0))
+        }
+    }
+
+    /// The chunk at `pos` as the built-in terrain makes it from the lattice, before and after
+    /// the faces.
+    fn faced(faces: &Faces, pos: ChunkPos) -> (OwnedChunk, OwnedChunk) {
+        let lattice = Lattice::read(&faces.model, faces.owner, pos.x, pos.z);
+        let mut chunk = OwnedChunk::new(pos, -64, 384, AIR, 0);
+        let mut data = chunk.data();
+        for z in 0..16 {
+            for x in 0..16 {
+                let (bx, bz) = (pos.x * 16 + to_i32_u(x), pos.z * 16 + to_i32_u(z));
+                let height = lattice.height(f64::from(bx), f64::from(bz));
+                for y in -64..to_i32(height.ceil()) {
+                    data.set(x, y, z, BlockId(STONE));
+                }
+            }
+        }
+        let mut after = chunk.clone();
+        faces.run(&mut after.data());
+        (chunk, after)
+    }
+
+    /// A steep wall (an escarpment's scarp, seed `soulgen`) changes, without a block standing
+    /// free in the air; flat land stays as it is.
+    #[test]
+    fn faces_break_up_steep_walls_and_leave_flat_land() {
+        let config = crate::config::schema()
+            .resolve(DEFAULT_PRESET, None)
+            .unwrap();
+        let seed = WorldSeed::new(-2_022_051_715);
+        let model = Arc::new(Model::new(&config, seed).unwrap());
+        let faces = Faces::new(&config, &model, ColumnOwner::unique(), seed, &Ids)
+            .unwrap()
+            .unwrap();
+        let (before, mut after) = faced(&faces, ChunkPos { x: 38, z: -300 });
+        let changed = before
+            .blocks
+            .iter()
+            .zip(&after.blocks)
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(changed > 100, "only {changed} blocks of the wall changed");
+        let data = after.data();
+        let air = |x: usize, y: i32, z: usize| data.get(x, y, z).is_none_or(|b| b.0 == AIR);
+        for y in 64..200 {
+            for z in 1..15 {
+                for x in 1..15 {
+                    let free = !air(x, y, z)
+                        && [(x - 1, y, z), (x + 1, y, z), (x, y - 1, z), (x, y + 1, z)]
+                            .into_iter()
+                            .chain([(x, y, z - 1), (x, y, z + 1)])
+                            .all(|(x, y, z)| air(x, y, z));
+                    assert!(!free, "a block stands free at {x} {y} {z}");
+                }
+            }
+        }
+        let (before, after) = faced(&faces, ChunkPos { x: -32, z: -375 });
+        assert_eq!(before.blocks, after.blocks);
+    }
+}

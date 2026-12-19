@@ -72,6 +72,9 @@ pub fn build(
     for density in terrain::densities(&model, owner) {
         pipeline.add_density(density);
     }
+    if let Some(faces) = terrain::Faces::new(config, &model, owner, seed, resolver)? {
+        pipeline.add_hook(Box::new(faces));
+    }
     let water = terrain::WaterHook::new(&model, owner, resolver)?;
     let seal = terrain::WaterSeal::new(&water);
     pipeline.add_hook(Box::new(water));

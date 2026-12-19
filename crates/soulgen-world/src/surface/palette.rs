@@ -50,6 +50,15 @@ pub(super) struct Blocks {
     /// What the built-in surface rules cover the ground with and SoulGen may replace: grass,
     /// dirt, coarse dirt, podzol.
     soil: [BlockId; 4],
+    pub(super) coarse_dirt: BlockId,
+    pub(super) podzol: BlockId,
+    pub(super) rooted_dirt: BlockId,
+    pub(super) moss: BlockId,
+    pub(super) pale_moss: BlockId,
+    pub(super) red_sand: BlockId,
+    pub(super) calcite: BlockId,
+    pub(super) snow_block: BlockId,
+    pub(super) ice: BlockId,
     pub(super) stone: BlockId,
     pub(super) sand: BlockId,
     pub(super) sandstone: BlockId,
@@ -70,15 +79,25 @@ impl Blocks {
                 .map(|&(name, share)| Ok((block(name)?, share)))
                 .collect()
         };
+        let (coarse_dirt, podzol) = (block("minecraft:coarse_dirt")?, block("minecraft:podzol")?);
         Ok(Self {
             air: block("minecraft:air")?,
             water: block("minecraft:water")?,
             soil: [
                 block("minecraft:grass_block")?,
                 block("minecraft:dirt")?,
-                block("minecraft:coarse_dirt")?,
-                block("minecraft:podzol")?,
+                coarse_dirt,
+                podzol,
             ],
+            coarse_dirt,
+            podzol,
+            rooted_dirt: block("minecraft:rooted_dirt")?,
+            moss: block("minecraft:moss_block")?,
+            pale_moss: block("minecraft:pale_moss_block")?,
+            red_sand: block("minecraft:red_sand")?,
+            calcite: block("minecraft:calcite")?,
+            snow_block: block("minecraft:snow_block")?,
+            ice: block("minecraft:ice")?,
             stone: block("minecraft:stone")?,
             sand: block("minecraft:sand")?,
             sandstone: block("minecraft:sandstone")?,

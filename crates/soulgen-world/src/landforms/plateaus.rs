@@ -19,7 +19,7 @@ soulgen_config::options! {
         /// How much ground plateaus claim from their neighbours, as a factor on their weight.
         pub share: f64 = 1.0, 0.0..=8.0;
         /// Height of the highest tableland above the land around it, in blocks.
-        pub height_blocks: f64 = 64.0, 8.0..=180.0;
+        pub height_blocks: f64 = 96.0, 8.0..=180.0;
         /// Cliff steps from the lowland to the highest tableland.
         pub steps: u32 = 2, 1..=6;
         /// Width of a tableland, in blocks.

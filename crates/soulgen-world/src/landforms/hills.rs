@@ -15,9 +15,9 @@ soulgen_config::options! {
         /// How much ground hills claim from their neighbours, as a factor on their weight.
         pub share: f64 = 1.0, 0.0..=8.0;
         /// Height of the highest hills above their valleys, in blocks.
-        pub height_blocks: f64 = 40.0, 4.0..=120.0;
+        pub height_blocks: f64 = 100.0, 4.0..=160.0;
         /// Distance between neighbouring hilltops, in blocks.
-        pub size_blocks: f64 = 280.0, 64.0..=2048.0;
+        pub size_blocks: f64 = 240.0, 64.0..=2048.0;
     }
 }
 

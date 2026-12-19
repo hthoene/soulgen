@@ -8,8 +8,10 @@
 //! - **Autumn**: patches of trees in yellow, orange and red leaves, with leaf litter and pumpkins.
 //! - **Thickets**: bamboo grows in thickets between the jungle trees instead of everywhere.
 //! - **Density**: a slow wave over every forest, from light woods to closed stands.
+//! - **Firefly groves**: pockets of swamps with mangroves, firefly bushes and lily pads that
+//!   light up at dusk.
 //!
-//! Clearings, groves and autumn patches are discs with wavy edges, at most one per cell of their
+//! Clearings, groves, autumn patches and firefly groves are discs with wavy edges, at most one per cell of their
 //! own grid and kept inside it; thickets and the density wave are noise. Everything is a pure
 //! function of the seed and the position, so a cell decides the same in every chunk.
 
@@ -165,6 +167,31 @@ soulgen_config::options! {
     }
 }
 
+soulgen_config::options! {
+    /// Firefly groves: pockets of swamps with trees of one species, firefly bushes and lily pads
+    /// that light up at dusk.
+    pub struct FirefliesOptions {
+        /// Whether swamps get firefly groves.
+        pub enabled: bool = true;
+        /// Side of the square cells, in blocks, each holding at most one grove.
+        pub spacing: i32 = 160, 32..=2048;
+        /// Smallest radius of a grove, in blocks.
+        pub min_radius: i32 = 12, 2..=200;
+        /// Largest radius of a grove, in blocks.
+        pub max_radius: i32 = 28, 2..=200;
+        /// The biomes with firefly groves, with the share of cells holding one.
+        pub biomes: Vec<PatchBiome> = patch_biomes(&[("swamp", 0.5), ("mangrove_swamp", 0.4)]);
+        /// Share of the ground in a grove with a firefly bush, `0..=1`; twice as many by water.
+        pub bushes: f64 = 0.1, 0.0..=1.0;
+        /// Share of the shallow water in a grove with a lily pad, `0..=1`.
+        pub lily_pads: f64 = 0.3, 0.0..=1.0;
+        /// The species of the grove's trees (empty: the biome's own).
+        pub species: String = "mangrove".to_owned();
+        /// Trees per chunk in the grove, at least.
+        pub trees_per_chunk: f64 = 4.0, 0.0..=16.0;
+    }
+}
+
 fn patch_biomes(list: &[(&str, f64)]) -> Vec<PatchBiome> {
     list.iter()
         .map(|&(name, chance)| PatchBiome {
@@ -214,6 +241,12 @@ pub(super) fn rules(config: &TreesConfig, problems: &mut Problems) {
             config.autumn.min_radius,
             config.autumn.max_radius,
         ),
+        (
+            "fireflies",
+            config.fireflies.spacing,
+            config.fireflies.min_radius,
+            config.fireflies.max_radius,
+        ),
     ];
     for (name, spacing, min, max) in grids {
         let at = format!("{at}.{name}");
@@ -237,6 +270,7 @@ pub(super) fn rules(config: &TreesConfig, problems: &mut Problems) {
         ("clearings", &config.clearings.biomes),
         ("autumn", &config.autumn.biomes),
         ("thickets", &config.thickets.biomes),
+        ("fireflies", &config.fireflies.biomes),
     ];
     for (name, list) in lists {
         for (i, entry) in list.iter().enumerate() {
@@ -266,6 +300,13 @@ pub(super) fn rules(config: &TreesConfig, problems: &mut Problems) {
             );
         }
     }
+    let fireflies = &config.fireflies.species;
+    if !fireflies.is_empty() && config.species().iter().all(|(name, _)| name != fireflies) {
+        problems.push(
+            &format!("{at}.fireflies.species"),
+            format_args!("{fireflies:?} is not a tree species"),
+        );
+    }
     for (i, species) in config.autumn.species.iter().enumerate() {
         if config.species().iter().all(|(name, _)| name != species) {
             problems.push(
@@ -284,6 +325,9 @@ fn key(problems: &mut Problems, at: &str, biome: &str) {
         );
     }
 }
+
+/// The member and trees per chunk of a grove's species.
+type GroveTrees = Option<(usize, f64)>;
 
 /// A patch of a disc grid.
 #[derive(Debug, Clone, Copy)]
@@ -402,6 +446,11 @@ pub(super) struct Variety {
     thickets: Vec<f64>,
     bamboo_density: f64,
     podzol_share: f64,
+    fireflies: Option<Discs>,
+    /// The member and trees per chunk of firefly groves.
+    firefly_trees: Option<(usize, f64)>,
+    firefly_bushes: f64,
+    lily_pads: f64,
     blocks: Blocks,
 }
 
@@ -414,6 +463,33 @@ struct Blocks {
     /// Bamboo: trunk, small leaves, large leaves, large leaves at the top.
     bamboo: [BlockId; 4],
     podzol: BlockId,
+    firefly_bush: BlockId,
+    lily_pad: BlockId,
+    water: BlockId,
+}
+
+impl Blocks {
+    fn new(resolver: &dyn Resolver) -> soulgen_core::Result<Self> {
+        let decor = Decor::new(resolver)?;
+        Ok(Self {
+            flowers: FLOWERS
+                .iter()
+                .map(|n| blocks::block(resolver, n, ""))
+                .collect::<soulgen_core::Result<_>>()?,
+            litter: decor.leaf_litter,
+            pumpkin: blocks::block(resolver, "pumpkin", "")?,
+            bamboo: [
+                blocks::block(resolver, "bamboo", BAMBOO[0])?,
+                blocks::block(resolver, "bamboo", BAMBOO[1])?,
+                blocks::block(resolver, "bamboo", BAMBOO[2])?,
+                blocks::block(resolver, "bamboo", BAMBOO[3])?,
+            ],
+            podzol: blocks::block(resolver, "podzol", "snowy=false")?,
+            firefly_bush: blocks::block(resolver, "firefly_bush", "")?,
+            lily_pad: blocks::block(resolver, "lily_pad", "")?,
+            water: blocks::block(resolver, "water", "level=0")?,
+        })
+    }
 }
 
 /// Flowers and ferns of clearings.
@@ -532,22 +608,9 @@ impl Variety {
         } else {
             Vec::new()
         };
-        let decor = Decor::new(resolver)?;
-        let blocks = Blocks {
-            flowers: FLOWERS
-                .iter()
-                .map(|n| blocks::block(resolver, n, ""))
-                .collect::<soulgen_core::Result<_>>()?,
-            litter: decor.leaf_litter,
-            pumpkin: blocks::block(resolver, "pumpkin", "")?,
-            bamboo: [
-                blocks::block(resolver, "bamboo", BAMBOO[0])?,
-                blocks::block(resolver, "bamboo", BAMBOO[1])?,
-                blocks::block(resolver, "bamboo", BAMBOO[2])?,
-                blocks::block(resolver, "bamboo", BAMBOO[3])?,
-            ],
-            podzol: blocks::block(resolver, "podzol", "snowy=false")?,
-        };
+        let ff = &config.fireflies;
+        let (fireflies, firefly_trees) = Self::fireflies(ff, seed, resolver, members)?;
+        let blocks = Blocks::new(resolver)?;
         Ok(Self {
             seed: hash::derive(seed, "patches"),
             variation: config.variation,
@@ -564,8 +627,39 @@ impl Variety {
             thickets,
             bamboo_density: t.density,
             podzol_share: t.podzol,
+            fireflies,
+            firefly_trees,
+            firefly_bushes: ff.bushes,
+            lily_pads: ff.lily_pads,
             blocks,
         })
+    }
+
+    /// The discs of firefly groves and the member and trees per chunk of their species.
+    fn fireflies(
+        ff: &FirefliesOptions,
+        seed: u64,
+        resolver: &dyn Resolver,
+        members: &[&str],
+    ) -> soulgen_core::Result<(Option<Discs>, GroveTrees)> {
+        if !ff.enabled {
+            return Ok((None, None));
+        }
+        let chances = biomes_chances(
+            resolver,
+            "trees.fireflies",
+            ff.biomes.iter().map(|e| (e.biome.as_str(), e.chance)),
+        )?;
+        let discs = Discs::new(
+            hash::derive(seed, "fireflies"),
+            (ff.spacing, ff.min_radius, ff.max_radius),
+            chances,
+        );
+        let trees = members
+            .iter()
+            .position(|m| *m == ff.species)
+            .map(|member| (member, ff.trees_per_chunk));
+        Ok((discs, trees))
     }
 
     /// Adds the blocks patches place that trees should know: bamboo grows like a stem, pumpkins
@@ -612,6 +706,16 @@ impl Variety {
                 .iter()
                 .find(|&&(c, _, _)| p.draw < c)
                 .map(|&(_, member, trees)| (member, trees));
+        }
+        if look.grove.is_none()
+            && let Some(trees) = self.firefly_trees
+            && self
+                .fireflies
+                .as_ref()
+                .is_some_and(|d| d.at(x, z, biome, 0).is_some())
+            && hash::unit(mix64(h ^ 0x6e0)) < self.grove_share
+        {
+            look.grove = Some(trees);
         }
         if let Some(p) = self.autumn.as_ref().and_then(|d| d.at(x, z, biome, 0))
             && hash::unit(mix64(h ^ 0xa07)) < self.autumn_share
@@ -680,7 +784,11 @@ impl Variety {
     pub(super) fn grow(&self, c: &mut Canvas<'_, '_>, cx: i32, cz: i32) {
         let most = self.thickets.iter().copied().fold(0.0, f64::max);
         let any_thickets = most > 0.0 && self.thicket_biome_in(c, cx, cz);
-        if self.clearings.is_none() && self.autumn.is_none() && !any_thickets {
+        if self.clearings.is_none()
+            && self.autumn.is_none()
+            && self.fireflies.is_none()
+            && !any_thickets
+        {
             return;
         }
         for lz in 0..16 {
@@ -696,6 +804,13 @@ impl Variety {
                         .autumn
                         .as_ref()
                         .is_some_and(|d| d.near(x, z, 0).is_some());
+                let fireflies = self
+                    .fireflies
+                    .as_ref()
+                    .is_some_and(|d| d.near(x, z, 0).is_some());
+                if fireflies {
+                    self.firefly_grove(c, x, z);
+                }
                 if !reached {
                     continue;
                 }
@@ -748,6 +863,45 @@ impl Variety {
         }
     }
 
+    /// The ground of a firefly grove at column `(x, z)`: firefly bushes on the ground, more of
+    /// them by water, and lily pads on shallow water.
+    fn firefly_grove(&self, c: &mut Canvas<'_, '_>, x: i32, z: i32) {
+        let Some(d) = self.fireflies.as_ref() else {
+            return;
+        };
+        let Some((y, spot)) = surface(c, x, z) else {
+            return;
+        };
+        let Some(biome) = c.biome(x, y + 1, z) else {
+            return;
+        };
+        if d.at(x, z, biome, 0).is_none() {
+            return;
+        }
+        let draw = hash::unit(hash::at2(self.seed ^ 0xf1ef, x, z));
+        if spot == Spot::Water {
+            let shallow = (1..=2).any(|k| c.spot(x, y - k, z) != Spot::Water);
+            if shallow && c.get(x, y, z) == Some(self.blocks.water) && draw < self.lily_pads {
+                c.place(x, y + 1, z, self.blocks.lily_pad, Layer::Decor);
+            }
+            return;
+        }
+        if !matches!(spot, Spot::Soil | Spot::Mud) {
+            return;
+        }
+        let wet = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|&(dx, dz)| c.spot(x + dx, y, z + dz) == Spot::Water);
+        let share = if wet {
+            self.firefly_bushes * 2.0
+        } else {
+            self.firefly_bushes
+        };
+        if draw < share && free(c, [x, y + 1, z]) {
+            c.place(x, y + 1, z, self.blocks.firefly_bush, Layer::Decor);
+        }
+    }
+
     /// A bamboo stalk on the ground at `(x, y, z)`, with podzol at its foot now and then.
     fn bamboo(&self, c: &mut Canvas<'_, '_>, [x, y, z]: [i32; 3], h: u64) {
         let mut rng = Rng::new(mix64(h ^ 0xba));
@@ -792,6 +946,23 @@ fn free(c: &Canvas<'_, '_>, [x, y, z]: [i32; 3]) -> bool {
         Spot::Plant => c.spot(x, y + 1, z) != Spot::Plant,
         _ => false,
     }
+}
+
+/// The top of column `(x, z)`, ground or water, with its spot, passing air, plants and trees.
+fn surface(c: &Canvas<'_, '_>, x: i32, z: i32) -> Option<(i32, Spot)> {
+    let (min_y, max_y) = c.y_range();
+    let mut y = max_y;
+    while y - 4 > min_y && c.spot(x, y - 4, z) == Spot::Air {
+        y -= 4;
+    }
+    while y > min_y {
+        match c.spot(x, y, z) {
+            s if s.is_open() => y -= 1,
+            s if s.is_ground() || s == Spot::Rock || s == Spot::Water => return Some((y, s)),
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// The top ground of column `(x, z)` with its spot, passing air, plants and trees.

@@ -21,6 +21,7 @@ use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::scratch::LATTICE_FIELDS;
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::Lobes;
 use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash::{self, PRIME_Y, lattice, mix64};
 
@@ -129,6 +130,20 @@ const BASALT_DEPTH: i32 = 3;
 const BASALT_BLOCKS: f64 = 220.0;
 /// Width of a hexagonal basalt column across its flats, blocks.
 const HEX_BLOCKS: f64 = 3.0;
+/// Size of the clusters of basalt stepping stones, blocks.
+const STONE_BLOCKS: f64 = 18.0;
+/// How far the outlines of the clusters of stepping stones are warped, blocks.
+const STONE_WARP: f64 = 8.0;
+/// Cluster noise above which stepping stones rise, at the heart of a basalt coast and where it
+/// fades (so the stones thin out there).
+const STONE_THRESHOLD: (f64, f64) = (0.1, 0.35);
+/// How much each hexagonal column's own height varies, in cluster noise.
+const STONE_JITTER: f64 = 0.16;
+/// Blocks a stepping stone rises per unit of cluster noise above the threshold; the lowest stay
+/// a block under the water.
+const STONE_RISE: f64 = 9.0;
+/// The most blocks a stepping stone stands above the water.
+const STONE_HEIGHT: i32 = 3;
 
 /// How far the edge of a region (of strata, glaciers, basalt) fades, in noise above its
 /// threshold.
@@ -138,6 +153,8 @@ const WONDER_DEPTH: i32 = 3;
 /// How many unit circles the flow noise of a volcano runs round: more gives more, narrower
 /// lava-rock flows.
 const FLOW_RING: f64 = 2.6;
+/// How far a painted wonder's outline swings in, a share of its radius.
+const EDGE_SWING: f64 = 0.15;
 /// How much the flows bend with the distance from the crater, in noise per radius.
 const FLOW_BEND: f64 = 1.4;
 /// Flow noise from which a volcano's slope is a basalt flow, and its smooth core.
@@ -245,7 +262,7 @@ pub(crate) struct Materials {
 struct Seeds {
     strata: [u64; 3],
     glacier: [u64; 5],
-    basalt: [u64; 3],
+    basalt: [u64; 4],
 }
 
 impl Materials {
@@ -302,7 +319,12 @@ impl Materials {
                     part("glacier.crevasses"),
                     part("glacier.blue"),
                 ],
-                basalt: [part("basalt"), part("basalt.detail"), part("basalt.cells")],
+                basalt: [
+                    part("basalt"),
+                    part("basalt.detail"),
+                    part("basalt.cells"),
+                    part("basalt.stones"),
+                ],
             },
             strata,
             glaciers,
@@ -391,23 +413,25 @@ impl Materials {
             self.bulge(chunk, c, water, g);
             return true;
         }
-        if water < self.sea_level
-            && water - c.top <= BASALT_DEPTH
-            && self.basalt_coast_stretch(c) > 0.0
-        {
+        let b = if water < self.sea_level && water - c.top <= BASALT_DEPTH {
+            self.basalt_coast(c)
+        } else {
+            0.0
+        };
+        if b <= 0.0 {
+            return false;
+        }
+        self.cover(chunk, c, c.top, 2, |_| self.blocks.basalt);
+        if let Some(target) = self.stepping_stone(c.x, c.z, water, b) {
             let h = self.cell(c);
-            let rise = i32::try_from(h % 5).unwrap_or(0);
-            let target = (c.top + rise).min(water + 1);
-            self.cover(chunk, c, c.top, 2, |_| self.blocks.basalt);
             for y in c.top + 1..=target {
                 let here = chunk.get(c.lx, y, c.lz);
                 if here == Some(self.blocks.water) || here == Some(self.blocks.air) {
                     chunk.set(c.lx, y, c.lz, self.column_top(h, y == target));
                 }
             }
-            return true;
         }
-        false
+        true
     }
 
     /// How the bare rock of a steep column with climate `rock` is layered, `None` for its
@@ -418,7 +442,7 @@ impl Materials {
             matches!(p, Paint::Stacks)
                 && t < BASALT_WARM
                 && w.seed & 1 == 0
-                && distance(w, c) <= f64::from(w.radius)
+                && distance(w, c) <= f64::from(w.radius) * (1.0 - EDGE_SWING * outline(w, c))
         });
         if stacks {
             return Some(Strata::Columns);
@@ -479,15 +503,21 @@ impl Materials {
                         f64::from(c.z - w.z) / d.max(1.0),
                     );
                     let flow = gradient2(w.seed, ux * FLOW_RING + rr * FLOW_BEND, uz * FLOW_RING);
+                    // A ragged crater: lobed, its edge dithered.
+                    let lobed = 1.0 + EDGE_SWING * (1.0 - 2.0 * outline(w, c));
+                    let dither = 0.04 * (hash::unit(hash::at2(w.seed ^ 0xc4a7, c.x, c.z)) - 0.5);
                     let cone = Cone {
                         rr,
-                        crater,
+                        crater: crater * lobed + dither,
                         foot,
                         flow,
                     };
                     self.volcano(chunk, c, w.seed, &cone, water.is_some())
                 }
-                Paint::Sinter if rr < 1.0 => self.sinter(chunk, c, w, rr, water.is_some()),
+                Paint::Sinter => {
+                    let rr = rr / (1.0 - EDGE_SWING * outline(w, c));
+                    rr < 1.0 && self.sinter(chunk, c, w, rr, water.is_some())
+                }
                 _ => false,
             };
             if painted {
@@ -754,7 +784,7 @@ impl Materials {
         if self.basalt > 1.0 || c.fields[TEMPERATURE] >= BASALT_WARM {
             return 0.0;
         }
-        let [broad, detail, _] = self.seeds.basalt;
+        let [broad, detail, ..] = self.seeds.basalt;
         let n = Self::region(&[broad, detail], c.x, c.z, BASALT_BLOCKS);
         ((n - self.basalt) / EDGE).clamp(0.0, 1.0)
     }
@@ -787,6 +817,29 @@ impl Materials {
             }
             chunk.set(c.lx, y, c.lz, self.column_top(h, y == c.top + rise));
         }
+    }
+
+    /// The top of the basalt stepping stone at block `(x, z)` in shallow water up to `water`,
+    /// `b` into a basalt coast; `None` where the water stays open. The stones gather
+    /// in clusters with warped, ragged outlines that thin out where the coast fades: just under
+    /// or flush with the water at their edges, each hexagonal column its own height, the cores
+    /// standing up to [`STONE_HEIGHT`] blocks out of the water.
+    fn stepping_stone(&self, x: i32, z: i32, water: i32, b: f64) -> Option<i32> {
+        let [_, _, cells, stones] = self.seeds.basalt;
+        let (x0, z0) = (f64::from(x) / STONE_BLOCKS, f64::from(z) / STONE_BLOCKS);
+        let warp = STONE_WARP / STONE_BLOCKS;
+        let (x0, z0) = (
+            x0 + warp * gradient2(mix64(stones ^ 1), x0 * 2.0, z0 * 2.0),
+            z0 + warp * gradient2(mix64(stones ^ 2), x0 * 2.0, z0 * 2.0),
+        );
+        let cluster = patches::BROAD * gradient2(stones, x0, z0)
+            + (1.0 - patches::BROAD)
+                * gradient2(mix64(stones), x0 * patches::DETAIL, z0 * patches::DETAIL);
+        let (q, r) = hex(x, z);
+        let jitter = hash::unit(mix64(hash::at2(cells, q, r))) - 0.5;
+        let threshold = STONE_THRESHOLD.1 + (STONE_THRESHOLD.0 - STONE_THRESHOLD.1) * b;
+        let above = cluster + jitter * STONE_JITTER - threshold;
+        (above > 0.0).then(|| water + floor(above * STONE_RISE).min(STONE_HEIGHT + 1) - 1)
     }
 
     /// The block of a basalt column with hash `h`: smooth basalt on top of some.
@@ -842,6 +895,12 @@ fn distance(w: &Wonder, c: &Column) -> f64 {
     f64::from(c.x - w.x).hypot(f64::from(c.z - w.z))
 }
 
+/// The random lobes of wonder `w`'s painted outline towards column `c`, `0..=1`.
+fn outline(w: &Wonder, c: &Column) -> f64 {
+    let lobes = Lobes::new(w.seed ^ 0x0071_17e5, 2, 5);
+    0.5 + 0.5 * lobes.towards(f64::from(c.x - w.x), f64::from(c.z - w.z))
+}
+
 /// The axial coordinates of the cell of a hexagonal grid ([`HEX_BLOCKS`] across its flats)
 /// holding block `(x, z)`.
 fn hex(x: i32, z: i32) -> (i32, i32) {
@@ -881,5 +940,40 @@ mod tests {
         cells.dedup();
         // 900 blocks over cells of about 7.8 blocks (a hexagon 3 across its flats).
         assert!((100..130).contains(&cells.len()), "{}", cells.len());
+    }
+
+    #[test]
+    fn stepping_stones_vary_in_height_and_leave_open_water() {
+        let names = soulgen_core::headless::Names::default();
+        let materials = Materials::new(
+            MaterialsConfig::default(),
+            1.0,
+            WorldSeed::new(7),
+            &names,
+            None,
+            63,
+        )
+        .unwrap()
+        .unwrap();
+        // Tops at the heart of a basalt coast in water up to 62: open water, a block under the
+        // water, flush, 1, 2 and 3 blocks above it.
+        let mut tops = [0_u32; 6];
+        for z in 0..256 {
+            for x in 0..256 {
+                let top = materials
+                    .stepping_stone(x, z, 62, 1.0)
+                    .map_or(-2, |t| t - 62);
+                tops[usize::try_from(top + 2).unwrap()] += 1;
+            }
+        }
+        let stones: u32 = tops[1..].iter().sum();
+        assert!(
+            (0.2..0.6).contains(&(f64::from(stones) / 65536.0)),
+            "{tops:?}"
+        );
+        assert!(tops[1..].iter().all(|&n| n > 0), "{tops:?}");
+        assert!(tops[1..].iter().all(|&n| n * 2 < stones), "{tops:?}");
+        // A few stand tall.
+        assert!(tops[5] * 8 < stones, "{tops:?}");
     }
 }

@@ -896,7 +896,10 @@ impl Wonders {
 }
 
 impl Clearings for Wonders {
-    fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize {
+    fn discs(&self, [x0, z0, x1, z1]: [i32; 4], out: &mut [Disc]) -> usize {
+        // The ragged edges of the footprints' clearings reach beyond them.
+        let spread = Disc::MAX_SPREAD;
+        let area = [x0 - spread, z0 - spread, x1 + spread, z1 + spread];
         let mut n = 0;
         self.siting.each(&*self.model, area, |w| {
             if self.kind(w.kind).is_some_and(WonderKind::clears)
@@ -906,6 +909,7 @@ impl Clearings for Wonders {
                     x: w.x,
                     z: w.z,
                     r: w.radius,
+                    seed: w.seed,
                 };
                 n += 1;
             }

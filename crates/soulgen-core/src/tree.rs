@@ -13,6 +13,8 @@
 
 use std::fmt;
 
+use soulgen_noise::{Lobes, gradient2};
+
 use crate::block::BlockId;
 use crate::chunk::ChunkData;
 
@@ -202,30 +204,58 @@ pub trait TreeSpecies: Send + Sync + fmt::Debug {
     fn grow(&self, tree: &Tree, canvas: &mut Canvas<'_, '_>);
 }
 
-/// A disc of ground: its centre and radius, in blocks.
+/// A disc of ground with a ragged edge: its centre and radius, in blocks, and the seed of its
+/// edge, which wanders out beyond the radius by up to [`Disc::spread`] blocks in random lobes
+/// and bays, so that a clearing never looks drawn with compasses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Disc {
     /// Block X of the centre.
     pub x: i32,
     /// Block Z of the centre.
     pub z: i32,
-    /// Radius in blocks.
+    /// Radius in blocks: the disc covers at least this.
     pub r: i32,
+    /// The seed of its ragged edge.
+    pub seed: u64,
 }
 
 impl Disc {
-    /// Whether `(x, z)` lies within `margin` blocks of the disc.
-    pub const fn near(&self, x: i32, z: i32, margin: i32) -> bool {
+    /// The most blocks a disc's edge wanders beyond the radius of any disc.
+    pub const MAX_SPREAD: i32 = 12;
+
+    /// Blocks its edge wanders beyond its radius at most: a third of it, at most
+    /// [`Self::MAX_SPREAD`].
+    pub const fn spread(&self) -> i32 {
+        let spread = self.r / 3;
+        if spread < Self::MAX_SPREAD {
+            spread
+        } else {
+            Self::MAX_SPREAD
+        }
+    }
+
+    /// Whether `(x, z)` lies within `margin` blocks of the disc's ragged edge.
+    pub fn near(&self, x: i32, z: i32, margin: i32) -> bool {
         let (dx, dz, r) = (x - self.x, z - self.z, self.r + margin);
-        dx * dx + dz * dz <= r * r
+        let d2 = dx * dx + dz * dz;
+        let outer = r + self.spread();
+        if d2 <= r * r || d2 > outer * outer {
+            return d2 <= r * r;
+        }
+        let (fx, fz) = (f64::from(dx), f64::from(dz));
+        // Broad lobes around the disc, small bays along the edge.
+        let lobes = Lobes::new(self.seed, 2, 6).towards(fx, fz);
+        let bays = gradient2(self.seed, f64::from(x) / 7.0, f64::from(z) / 7.0);
+        let out = (0.5 + 0.35 * lobes + 0.25 * bays).clamp(0.0, 1.0);
+        fx.hypot(fz) <= f64::from(r) + f64::from(self.spread()) * out
     }
 }
 
 /// Ground trees keep clear of: the sites of rock features, a pure function of the position so
 /// that trees and rocks meet the same way whichever chunk is populated first.
 pub trait Clearings: Send + Sync + fmt::Debug {
-    /// Writes the discs that may overlap the blocks `x0..=x1` by `z0..=z1` into `out` and returns
-    /// how many it wrote (at most `out.len()`).
+    /// Writes the discs whose ragged edges ([`Disc::spread`]) may reach into the blocks
+    /// `x0..=x1` by `z0..=z1` into `out` and returns how many it wrote (at most `out.len()`).
     fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize;
 }
 

@@ -13,7 +13,6 @@
 //! [`super::ShapedBlocks`]; volcano materials of the slopes are the surface's.
 
 use std::cell::Cell;
-use std::f64::consts::TAU;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use soulgen_core::cache::Cache;
@@ -23,6 +22,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_core::wonder_grid::{Candidate, WonderGrid};
 use soulgen_noise::Cells;
 use soulgen_noise::hash::{self, mix64};
+use soulgen_noise::outline::{Lobes, wave};
 
 use super::{
     ACCEPT, CLIMATE, HIGHLIGHT_CACHE, Member, NEIGHBOURS, PICK, RING, SITE_SPACING, SPOT, SPOTS,
@@ -48,6 +48,8 @@ pub const NEARBY: usize = 6;
 const OUTLINE_SWING: f64 = 0.1;
 /// How far a cenote's opening swings in and out, as a share of its radius.
 const OPENING_SWING: f64 = 0.12;
+/// How far the foot of a tower of sea karst swings in and out, as a share of its radius.
+const TOWER_SWING: f64 = 0.25;
 /// Highest a volcano's rim stands below the highest ground, blocks.
 const TOP_HEADROOM: f32 = 12.0;
 /// Lowest and highest cone of a volcano above its foot, blocks.
@@ -347,7 +349,15 @@ impl Shape {
         if present >= 0.6 {
             return;
         }
-        let radius = 0.2 + 0.12 * size;
+        // Each tower's foot has its own lobes and dents, never a turned circle.
+        let base = 0.2 + 0.12 * size;
+        if cell.f1 >= base * (1.0 + TOWER_SWING) {
+            return;
+        }
+        let lobes = Lobes::new(cell.id.rotate_left(7), 2, 4);
+        let (px, pz) = (f64::from(x) / spacing, f64::from(z) / spacing);
+        let radius =
+            base * (1.0 + TOWER_SWING * lobes.towards(px - cell.point.0, pz - cell.point.1));
         let wall = 1.0 - smoothstep(radius * 0.85, radius, cell.f1);
         if wall <= 0.0 {
             return;
@@ -949,22 +959,6 @@ fn form_reach(form: &Form, size: i32) -> (f64, i32, f64) {
         }
         Form::SeaKarst(_) => (half, half.ceil() as i32, half),
     }
-}
-
-/// A random wave around a circle: three sines of whole frequencies in `low..=high`, `-1..=1`.
-fn wave(seed: u64, angle: f64, low: u64, high: u64) -> f64 {
-    let mut sum = 0.0;
-    let mut weight = 0.0;
-    for k in 1..=3_u64 {
-        let h = mix64(seed ^ k.wrapping_mul(0x9e37_79b9));
-        #[expect(clippy::cast_precision_loss, reason = "a small whole frequency")]
-        let frequency = (low + h % (high - low + 1)) as f64;
-        let phase = hash::unit(mix64(h)) * TAU;
-        let amplitude = 1.0 / f64::from(u32::try_from(k).unwrap_or(1));
-        sum += amplitude * (frequency * angle + phase).sin();
-        weight += amplitude;
-    }
-    sum / weight
 }
 
 /// 0 below `edge0`, 1 above `edge1`, smooth between.

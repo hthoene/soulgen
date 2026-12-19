@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use soulgen_config::Config;
 use soulgen_core::block::Resolver;
+use soulgen_core::field::WorldModel;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
@@ -38,9 +39,9 @@ use soulgen_core::tree::{Clearings, Disc};
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the ores' feature rules and its spawn
-/// finder. Trees and natural features keep off the wonders' footprints, the spawn keeps away from
-/// them.
+/// trees, which switch Vanilla's off through feature rules, the plants of the surface's patches,
+/// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
+/// footprints, the spawn keeps away from them.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -71,8 +72,16 @@ pub fn build(
         pipeline.add_density(density);
     }
     pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    pipeline.add_hook(Box::new(terrain::WaterSeal::new(&model, resolver)?));
+    let patches =
+        surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     pipeline.add_hook(Box::new(surface::SurfaceHook::new(
-        &model, owner, surface, seed, resolver,
+        &model,
+        owner,
+        surface,
+        seed,
+        resolver,
+        patches.clone(),
     )?));
     let nature = config
         .section::<nature::NatureConfig>()
@@ -95,6 +104,14 @@ pub fn build(
                 pipeline.add_feature_rule(feature, 0.0);
             }
         }
+        if trees.thickets.enabled {
+            for feature in flora::VANILLA_BAMBOO {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
+    }
+    if let Some(patches) = patches {
+        pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));

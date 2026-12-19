@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use soulgen_config::{Options, Problems, Schema};
-use soulgen_core::field::{ColumnSample, FieldSet};
+use soulgen_core::field::{ClimateSample, ColumnSample, FieldSet};
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::testing::FieldHash;
@@ -31,6 +31,12 @@ impl WorldModel for Stub {
         for o in out.iter_mut().take(positions.len()) {
             *o = ColumnSample {
                 height: 70.0,
+                // A savanna's climate: warm and dry (only termite mounds ask).
+                climate: ClimateSample {
+                    temperature: 0.3,
+                    humidity: -0.5,
+                    ..ClimateSample::default()
+                },
                 ..ColumnSample::default()
             };
         }
@@ -48,6 +54,7 @@ fn only(kind: Kind) -> NatureConfig {
         (3, &mut config.spires),
         (4, &mut config.arches),
         (5, &mut config.scree),
+        (6, &mut config.mounds),
     ] {
         options.frequency = 11.0;
     }
@@ -120,7 +127,7 @@ fn hash(plot: &Plot) -> u64 {
 }
 
 /// Each kind on a landform and biome it suits: `(kind, landform, biome, terraces)`.
-const CASES: [(Kind, &str, &str, bool); 7] = [
+const CASES: [(Kind, &str, &str, bool); 8] = [
     (
         Kind::Boulders,
         "mountains",
@@ -133,6 +140,7 @@ const CASES: [(Kind, &str, &str, bool); 7] = [
     (Kind::Spire, "mesas", "badlands", false),
     (Kind::Arch, "mesas", "desert", false),
     (Kind::Scree, "mountains", "snowy_slopes", true),
+    (Kind::Mounds, "plains", "savanna", false),
 ];
 
 #[test]

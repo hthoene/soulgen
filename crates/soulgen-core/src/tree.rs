@@ -227,6 +227,8 @@ pub struct Canvas<'c, 'd> {
     z0: i32,
     width: i32,
     max_y: i32,
+    /// The columns it reads and writes: `x0, z0, x1, z1`, inclusive.
+    clip: [i32; 4],
     /// Ground trees keep clear of ([`Clearings`]).
     clearings: &'c [Disc],
 }
@@ -246,8 +248,24 @@ impl<'c, 'd> Canvas<'c, 'd> {
             z0,
             width,
             max_y,
+            clip: [x0, z0, x0 + width - 1, z0 + width - 1],
             clearings: &[],
         }
+    }
+
+    /// The canvas limited to the columns `x0..=x1` by `z0..=z1` of its area: it reads and
+    /// writes nothing beside them. Large objects draw on a canvas clipped to the chunk in hand,
+    /// so each block of an object is written by its own chunk only ([`crate::object`]).
+    #[must_use]
+    pub fn clipped(mut self, [x0, z0, x1, z1]: [i32; 4]) -> Self {
+        let c = &mut self.clip;
+        *c = [c[0].max(x0), c[1].max(z0), c[2].min(x1), c[3].min(z1)];
+        self
+    }
+
+    /// The columns it reads and writes: `x0, z0, x1, z1`, inclusive.
+    pub fn clip(&self) -> [i32; 4] {
+        self.clip
     }
 
     /// The canvas with the clearings trees keep clear of.
@@ -272,7 +290,7 @@ impl<'c, 'd> Canvas<'c, 'd> {
         (self.x0, self.z0, self.width)
     }
 
-    /// The block at `(x, y, z)`, `None` outside the area.
+    /// The block at `(x, y, z)`, `None` outside the area or its clip.
     #[inline(always)]
     pub fn get(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
         let (lx, lz) = self.local(x, y, z)?;
@@ -372,13 +390,14 @@ impl<'c, 'd> Canvas<'c, 'd> {
         None
     }
 
-    /// Area coordinates of `(x, z)`, if inside the area and `y` inside its height.
+    /// Area coordinates of `(x, z)`, if inside the clip and `y` inside the height.
     #[inline(always)]
     fn local(&self, x: i32, y: i32, z: i32) -> Option<(usize, usize)> {
-        let (dx, dz) = (x - self.x0, z - self.z0);
-        if dx < 0 || dz < 0 || dx >= self.width || dz >= self.width || y > self.max_y {
+        let [x0, z0, x1, z1] = self.clip;
+        if x < x0 || z < z0 || x > x1 || z > z1 || y > self.max_y {
             return None;
         }
+        let (dx, dz) = (x - self.x0, z - self.z0);
         Some((usize::try_from(dx).ok()?, usize::try_from(dz).ok()?))
     }
 }

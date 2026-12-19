@@ -116,6 +116,16 @@ biome of each kind is about this factor farther away than in Vanilla.
 
 Type `f64`, default `3.0`, range `0.5..=12.0`.
 
+### `climate.glades`
+
+Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
+300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
+forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds
+none where no glade fits inside one biome, away from its borders, or where its biome
+has no glades. 0 turns them off.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
 ## `[landforms]`
 
 Landforms: the shapes of land and how they merge. Where each one grows follows the
@@ -1878,6 +1888,199 @@ Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
 
+### `surface.patches`
+
+Patches of variety inside every biome.
+
+Table (`PatchesConfig`).
+
+### `surface.patches.enabled`
+
+Whether biomes get patches at all.
+
+Type `bool`, default `true`.
+
+### `surface.patches.meadows`
+
+Flower meadows: dense flowers of a few kinds, changing from patch to patch, in
+plains, meadows, forests and cherry groves.
+
+Table (`PatchOptions`).
+
+### `surface.patches.meadows.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.meadows.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.22`, range `0.0..=0.9`.
+
+### `surface.patches.meadows.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `56`, range `8..=512`.
+
+### `surface.patches.heath`
+
+Heath: podzol, coarse and rooted dirt with ferns, bushes, azaleas and sweet berries
+in taigas, plains and windswept hills.
+
+Table (`PatchOptions`).
+
+### `surface.patches.heath.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.heath.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.2`, range `0.0..=0.9`.
+
+### `surface.patches.heath.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `72`, range `8..=512`.
+
+### `surface.patches.moss`
+
+Moss: moss blocks, carpets and mossy stones in old growth taigas, dark forests,
+jungles and swamps; pale moss in the pale garden.
+
+Table (`PatchOptions`).
+
+### `surface.patches.moss.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.moss.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.3`, range `0.0..=0.9`.
+
+### `surface.patches.moss.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
+### `surface.patches.reeds`
+
+Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
+pads and seagrass in their shallows, in temperate and warm biomes.
+
+Table (`PatchOptions`).
+
+### `surface.patches.reeds.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.reeds.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.5`, range `0.0..=0.9`.
+
+### `surface.patches.reeds.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `28`, range `8..=512`.
+
+### `surface.patches.alpine`
+
+Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
+mountain forests.
+
+Table (`PatchOptions`).
+
+### `surface.patches.alpine.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.alpine.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.6`, range `0.0..=0.9`.
+
+### `surface.patches.alpine.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `48`, range `8..=512`.
+
+### `surface.patches.alpine_blocks`
+
+How high above the sea alpine meadows begin, blocks (it varies by 12 either way).
+
+Type `u32`, default `40`, range `16..=200`.
+
+### `surface.patches.salt_flats`
+
+Salt flats: white crusts of calcite with cracks and thin sheets of water on flat
+ground of deserts and badlands.
+
+Table (`PatchOptions`).
+
+### `surface.patches.salt_flats.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.salt_flats.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.2`, range `0.0..=0.9`.
+
+### `surface.patches.salt_flats.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `128`, range `8..=512`.
+
+### `surface.patches.snow`
+
+Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
+biomes.
+
+Table (`PatchOptions`).
+
+### `surface.patches.snow.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.snow.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.3`, range `0.0..=0.9`.
+
+### `surface.patches.snow.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
 ## `[spawn]`
 
 The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat
@@ -1906,7 +2109,8 @@ Type `bool`, default `true`.
 
 ## `[nature]`
 
-Nature: boulders, erratics, tors, spires, arches, scree and the forest floor.
+Nature: boulders, erratics, tors, spires, arches, scree, termite mounds and the forest
+floor.
 
 ### `nature.enabled`
 
@@ -2100,6 +2304,37 @@ Largest size, in blocks.
 
 Type `i32`, default `11`, range `1..=24`.
 
+### `nature.mounds`
+
+Mounds: groups of termite mounds in savannas; size: height of the largest.
+
+Table (`FeatureOptions`).
+
+### `nature.mounds.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.mounds.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.8`, range `0.0..=11.0`.
+
+### `nature.mounds.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `3`, range `1..=24`.
+
+### `nature.mounds.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `7`, range `1..=24`.
+
 ### `nature.forest_floor`
 
 The forest floor: stumps and mossy patches.
@@ -2160,6 +2395,257 @@ Steepest ground a tree stands on: the largest height difference, in blocks, betw
 the ground at the trunk and 2 blocks beside it.
 
 Type `i32`, default `3`, range `0..=16`.
+
+### `trees.variation`
+
+How much the density of forests varies from place to place, in slow waves of about
+120 blocks: 0 evenly, 0.35 from light woods to closed stands, 1 from bare to twice
+as dense.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `trees.clearings`
+
+Clearings and glades in forests.
+
+Table (`ClearingsOptions`).
+
+### `trees.clearings.enabled`
+
+Whether forests get clearings.
+
+Type `bool`, default `true`.
+
+### `trees.clearings.spacing`
+
+Side of the square cells, in blocks, each holding at most one clearing.
+
+Type `i32`, default `128`, range `32..=2048`.
+
+### `trees.clearings.min_radius`
+
+Smallest radius of a clearing, in blocks (its edge waves by a third around it).
+
+Type `i32`, default `7`, range `2..=200`.
+
+### `trees.clearings.max_radius`
+
+Largest radius of a clearing, in blocks.
+
+Type `i32`, default `16`, range `2..=200`.
+
+### `trees.clearings.biomes`
+
+The biomes with clearings, with the share of cells holding one.
+
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:forest", chance = 0.4 }, { biome = "minecraft:flower_forest", chance = 0.3 }, { biome = "minecraft:birch_forest", chance = 0.4 }, { biome = "minecraft:old_growth_birch_forest", chance = 0.4 }, { biome = "minecraft:dark_forest", chance = 0.35 }, { biome = "minecraft:taiga", chance = 0.4 }, { biome = "minecraft:snowy_taiga", chance = 0.3 }, { biome = "minecraft:old_growth_pine_taiga", chance = 0.4 }, { biome = "minecraft:old_growth_spruce_taiga", chance = 0.4 }, { biome = "minecraft:windswept_forest", chance = 0.3 }, { biome = "minecraft:jungle", chance = 0.45 }, { biome = "minecraft:bamboo_jungle", chance = 0.3 }, { biome = "minecraft:cherry_grove", chance = 0.3 }, { biome = "minecraft:pale_garden", chance = 0.25 }, { biome = "minecraft:dappled_forest", chance = 0.35 }, { biome = "minecraft:wooded_badlands", chance = 0.3 }, { biome = "minecraft:swamp", chance = 0.2 }, { biome = "minecraft:savanna", chance = 0.5 }, { biome = "minecraft:savanna_plateau", chance = 0.5 }, { biome = "minecraft:windswept_savanna", chance = 0.4 }]`.
+
+### `trees.clearings.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`.
+
+Type `String`, default `""`.
+
+### `trees.clearings.biomes[].chance`
+
+Share of the patch cells that hold a patch where this biome is, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.clearings.lone_tree`
+
+Chance that a clearing has a lone old tree in its middle: a giant where the species
+grows giants (in savannas a giant acacia), `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.clearings.flowers`
+
+Share of the grass in a clearing that gets a flower or fern, `0..=1`.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
+### `trees.groves`
+
+Groves of a second species in forests.
+
+Table (`GrovesOptions`).
+
+### `trees.groves.enabled`
+
+Whether forests get groves of a second species.
+
+Type `bool`, default `true`.
+
+### `trees.groves.spacing`
+
+Side of the square cells, in blocks, each holding at most one grove.
+
+Type `i32`, default `192`, range `32..=2048`.
+
+### `trees.groves.min_radius`
+
+Smallest radius of a grove, in blocks.
+
+Type `i32`, default `12`, range `2..=200`.
+
+### `trees.groves.max_radius`
+
+Largest radius of a grove, in blocks.
+
+Type `i32`, default `28`, range `2..=200`.
+
+### `trees.groves.share`
+
+Share of the trees in a grove that are of its species, `0..=1`.
+
+Type `f64`, default `0.85`, range `0.0..=1.0`.
+
+### `trees.groves.kinds`
+
+The kinds of groves.
+
+Type `Vec<GroveKind>`, default `[{ biomes = ["minecraft:forest", "minecraft:flower_forest", "minecraft:windswept_forest", "minecraft:dark_forest"], chance = 0.3, species = "birch", trees_per_chunk = 6.0 }, { biomes = ["minecraft:taiga", "minecraft:old_growth_pine_taiga", "minecraft:old_growth_spruce_taiga"], chance = 0.3, species = "birch", trees_per_chunk = 6.0 }, { biomes = ["minecraft:birch_forest", "minecraft:old_growth_birch_forest"], chance = 0.25, species = "spruce", trees_per_chunk = 6.0 }, { biomes = ["minecraft:birch_forest", "minecraft:old_growth_birch_forest", "minecraft:taiga"], chance = 0.15, species = "oak", trees_per_chunk = 5.0 }, { biomes = ["minecraft:forest"], chance = 0.1, species = "dark_oak", trees_per_chunk = 8.0 }, { biomes = ["minecraft:meadow", "minecraft:windswept_hills"], chance = 0.3, species = "cherry", trees_per_chunk = 4.0 }, { biomes = ["minecraft:dark_forest"], chance = 0.2, species = "pale_oak", trees_per_chunk = 9.0 }]`.
+
+### `trees.groves.kinds[].species`
+
+The species of the grove, e.g. `birch`.
+
+Type `String`, default `""`.
+
+### `trees.groves.kinds[].biomes`
+
+The biomes it grows in as groves.
+
+Type `Vec<String>`, default `[]`.
+
+### `trees.groves.kinds[].chance`
+
+Share of the grove cells holding a grove of this kind where these biomes are, `0..=1`.
+The kinds of a biome share its cells.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `trees.groves.kinds[].trees_per_chunk`
+
+Trees per chunk in the grove, at least: a pocket of cherries stands dense even in
+sparse hills.
+
+Type `f64`, default `5.0`, range `0.0..=16.0`.
+
+### `trees.autumn`
+
+Autumn patches in forests.
+
+Table (`AutumnOptions`).
+
+### `trees.autumn.enabled`
+
+Whether forests get autumn patches.
+
+Type `bool`, default `true`.
+
+### `trees.autumn.spacing`
+
+Side of the square cells, in blocks, each holding at most one patch.
+
+Type `i32`, default `256`, range `32..=2048`.
+
+### `trees.autumn.min_radius`
+
+Smallest radius of a patch, in blocks.
+
+Type `i32`, default `16`, range `2..=200`.
+
+### `trees.autumn.max_radius`
+
+Largest radius of a patch, in blocks.
+
+Type `i32`, default `36`, range `2..=200`.
+
+### `trees.autumn.biomes`
+
+The biomes with autumn patches, with the share of cells holding one.
+
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:forest", chance = 0.35 }, { biome = "minecraft:flower_forest", chance = 0.3 }, { biome = "minecraft:birch_forest", chance = 0.35 }, { biome = "minecraft:old_growth_birch_forest", chance = 0.35 }, { biome = "minecraft:dark_forest", chance = 0.2 }, { biome = "minecraft:windswept_forest", chance = 0.25 }]`.
+
+### `trees.autumn.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`.
+
+Type `String`, default `""`.
+
+### `trees.autumn.biomes[].chance`
+
+Share of the patch cells that hold a patch where this biome is, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.autumn.species`
+
+The species whose leaves turn.
+
+Type `Vec<String>`, default `["oak", "birch", "dark_oak"]`.
+
+### `trees.autumn.share`
+
+Share of those trees in a patch that turn, `0..=1`.
+
+Type `f64`, default `0.85`, range `0.0..=1.0`.
+
+### `trees.autumn.litter`
+
+Share of the ground in a patch covered with leaf litter, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `trees.autumn.pumpkins`
+
+Share of the ground in a patch with a pumpkin, `0..=1`.
+
+Type `f64`, default `0.004`, range `0.0..=0.1`.
+
+### `trees.thickets`
+
+Bamboo thickets in jungles.
+
+Table (`ThicketsOptions`).
+
+### `trees.thickets.enabled`
+
+Whether SoulGen grows the bamboo of jungles in thickets.
+
+Type `bool`, default `true`.
+
+### `trees.thickets.biomes`
+
+The biomes with thickets, with the share of their ground the thickets cover.
+
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:bamboo_jungle", chance = 0.55 }, { biome = "minecraft:jungle", chance = 0.07 }]`.
+
+### `trees.thickets.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`.
+
+Type `String`, default `""`.
+
+### `trees.thickets.biomes[].chance`
+
+Share of the patch cells that hold a patch where this biome is, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.thickets.density`
+
+Share of the ground in a thicket with a bamboo stalk, `0..=1`.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `trees.thickets.podzol`
+
+Share of the stalks with podzol at their foot, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
 
 ### `trees.oak`
 
@@ -2234,7 +2720,7 @@ Type `bool`, default `true`.
 
 The biomes it grows in, with their densities.
 
-Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:forest", trees_per_chunk = 2.5 }, { biome = "minecraft:flower_forest", trees_per_chunk = 2.0 }, { biome = "minecraft:birch_forest", trees_per_chunk = 7.0 }, { biome = "minecraft:old_growth_birch_forest", trees_per_chunk = 7.0 }, { biome = "minecraft:meadow", trees_per_chunk = 0.12 }, { biome = "minecraft:dark_forest", trees_per_chunk = 1.0 }]`.
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:forest", trees_per_chunk = 2.5 }, { biome = "minecraft:flower_forest", trees_per_chunk = 2.0 }, { biome = "minecraft:birch_forest", trees_per_chunk = 7.0 }, { biome = "minecraft:old_growth_birch_forest", trees_per_chunk = 9.0 }, { biome = "minecraft:meadow", trees_per_chunk = 0.12 }, { biome = "minecraft:dark_forest", trees_per_chunk = 1.0 }]`.
 
 ### `trees.birch.biomes[].biome`
 
@@ -2291,7 +2777,7 @@ Type `bool`, default `true`.
 
 The biomes it grows in, with their densities.
 
-Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:snowy_taiga", trees_per_chunk = 6.0 }, { biome = "minecraft:old_growth_pine_taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:old_growth_spruce_taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:grove", trees_per_chunk = 5.0 }, { biome = "minecraft:snowy_plains", trees_per_chunk = 0.12 }, { biome = "minecraft:ice_spikes", trees_per_chunk = 0.08 }, { biome = "minecraft:windswept_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_gravelly_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_forest", trees_per_chunk = 4.0 }, { biome = "minecraft:dappled_forest", trees_per_chunk = 0.8 }]`.
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:snowy_taiga", trees_per_chunk = 6.0 }, { biome = "minecraft:old_growth_pine_taiga", trees_per_chunk = 9.0 }, { biome = "minecraft:old_growth_spruce_taiga", trees_per_chunk = 9.0 }, { biome = "minecraft:grove", trees_per_chunk = 5.0 }, { biome = "minecraft:snowy_plains", trees_per_chunk = 0.12 }, { biome = "minecraft:ice_spikes", trees_per_chunk = 0.08 }, { biome = "minecraft:windswept_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_gravelly_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_forest", trees_per_chunk = 4.0 }, { biome = "minecraft:dappled_forest", trees_per_chunk = 0.8 }]`.
 
 ### `trees.spruce.biomes[].biome`
 
@@ -2463,7 +2949,7 @@ Type `bool`, default `true`.
 
 The biomes it grows in, with their densities.
 
-Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:dark_forest", trees_per_chunk = 8.0 }]`.
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:dark_forest", trees_per_chunk = 10.0 }]`.
 
 ### `trees.dark_oak.biomes[].biome`
 

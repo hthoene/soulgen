@@ -8,6 +8,7 @@
 //!   cap rock in badlands.
 //! - **Arches**: natural rock arches in mesas, canyons, plateaus and karst.
 //! - **Scree**: fans of gravel and broken rock below cliffs.
+//! - **Mounds**: termite mounds of coarse dirt and terracotta in savannas.
 //! - **Forest floor**: stumps of the forest's own wood and mossy patches in forests.
 //!
 //! Rock features stand on a grid of 48-block cells, at most one per cell and inside it, so two
@@ -77,7 +78,8 @@ const fn feature(frequency: f64, min_size: i32, max_size: i32) -> FeatureOptions
 }
 
 soulgen_config::options! {
-    /// Nature: boulders, erratics, tors, spires, arches, scree and the forest floor.
+    /// Nature: boulders, erratics, tors, spires, arches, scree, termite mounds and the forest
+    /// floor.
     pub struct NatureConfig {
         /// Whether SoulGen places natural features at all.
         pub enabled: bool = true;
@@ -93,6 +95,8 @@ soulgen_config::options! {
         pub arches: FeatureOptions = feature(0.35, 10, 18);
         /// Scree: gravel and broken rock below cliffs; size: length of the fan.
         pub scree: FeatureOptions = feature(3.0, 6, 11);
+        /// Mounds: groups of termite mounds in savannas; size: height of the largest.
+        pub mounds: FeatureOptions = feature(0.8, 3, 7);
         /// The forest floor: stumps and mossy patches.
         pub forest_floor: ForestFloorOptions = ForestFloorOptions::default();
     }
@@ -100,7 +104,7 @@ soulgen_config::options! {
 
 impl NatureConfig {
     /// Every rock feature's options with its kind.
-    pub fn features(&self) -> [(Kind, &FeatureOptions); 6] {
+    pub fn features(&self) -> [(Kind, &FeatureOptions); 7] {
         [
             (Kind::Boulders, &self.boulders),
             (Kind::Erratic, &self.erratics),
@@ -108,6 +112,7 @@ impl NatureConfig {
             (Kind::Spire, &self.spires),
             (Kind::Arch, &self.arches),
             (Kind::Scree, &self.scree),
+            (Kind::Mounds, &self.mounds),
         ]
     }
 
@@ -120,6 +125,7 @@ impl NatureConfig {
             (Kind::Spire, &mut self.spires),
             (Kind::Arch, &mut self.arches),
             (Kind::Scree, &mut self.scree),
+            (Kind::Mounds, &mut self.mounds),
         ] {
             options.enabled &= k == kind;
         }

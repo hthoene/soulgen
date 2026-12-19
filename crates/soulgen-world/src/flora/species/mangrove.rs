@@ -26,7 +26,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
     let mangrove = Mangrove {
-        wood: Wood::new(r, "mangrove", "mangrove")?,
+        wood: at.wood("mangrove", "mangrove")?,
         decor: at.decor.clone(),
         roots: [
             blocks::block(r, "mangrove_roots", "waterlogged=false")?,

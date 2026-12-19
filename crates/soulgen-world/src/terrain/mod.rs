@@ -21,7 +21,7 @@ use crate::model::Model;
 
 mod water;
 
-pub(crate) use water::WaterHook;
+pub(crate) use water::{WaterHook, WaterSeal};
 
 /// The column fields the density functions and the water hook read, in cache order (at most
 /// [`LATTICE_FIELDS`]).

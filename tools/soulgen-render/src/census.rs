@@ -56,6 +56,9 @@ struct Stats {
     distance: (f32, f32),
     /// Columns in parts of its patches narrower than [`THIN_BLOCKS`].
     thin: u64,
+    /// The column farthest inside the biome (grid index) and its distance to the nearest other
+    /// biome in grid steps: where a test world holds the most of it.
+    deepest: (usize, f32),
 }
 
 /// Counts the biomes of `request` in `model` and returns the report (Markdown).
@@ -114,13 +117,16 @@ fn classify(fields: &FieldMaps, layer: &Layer<'_>) -> Vec<u16> {
     biomes
 }
 
+/// A biome's thin columns and its deepest column with that column's depth (see [`thin`]).
+type Inside = (u64, (usize, f32));
+
 /// Shares, patches and distances of every biome in `biomes`.
 fn measure(biomes: &[u16], grid: Grid, count: usize, threads: usize) -> Vec<Stats> {
     let mut stats = vec![Stats::default(); count];
     patches(biomes, grid, &mut stats);
     let present: Vec<usize> = (0..count).filter(|b| stats[*b].columns > 0).collect();
     let next = AtomicUsize::new(0);
-    let distances: Vec<(usize, (f32, f32), u64)> = std::thread::scope(|scope| {
+    let distances: Vec<(usize, (f32, f32), Inside)> = std::thread::scope(|scope| {
         let work = || {
             let mut field = Vec::new();
             let mut done = Vec::new();
@@ -139,9 +145,10 @@ fn measure(biomes: &[u16], grid: Grid, count: usize, threads: usize) -> Vec<Stat
         }
         all
     });
-    for (b, d, t) in distances {
+    for (b, d, (t, deepest)) in distances {
         stats[b].distance = d;
         stats[b].thin = t;
+        stats[b].deepest = deepest;
     }
     stats
 }
@@ -213,9 +220,9 @@ fn distance(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> (
 }
 
 /// Columns of `biome` in parts of its patches narrower than [`THIN_BLOCKS`]: those not covered
-/// by any disc of that diameter lying wholly inside the biome (a morphological opening).
-/// `field` is scratch space.
-fn thin(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> u64 {
+/// by any disc of that diameter lying wholly inside the biome (a morphological opening), and
+/// the biome's deepest column with its distance to another biome. `field` is scratch space.
+fn thin(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> Inside {
     let (w, h) = (grid.width, grid.depth);
     #[expect(clippy::cast_precision_loss, reason = "grid steps are small")]
     let radius = THIN_BLOCKS / 2.0 / grid.step as f32;
@@ -229,17 +236,23 @@ fn thin(biomes: &[u16], grid: Grid, biome: usize, field: &mut Vec<f32>) -> u64 {
         }
     }));
     chamfer(field, w, h);
+    let deepest = field
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .map_or((0, 0.0), |(k, d)| (k, *d));
     // Centres of the discs, then everything within a radius of one.
     for d in field.iter_mut() {
         *d = if *d >= radius { 0.0 } else { f32::MAX };
     }
     chamfer(field, w, h);
-    biomes
+    let thin = biomes
         .iter()
         .zip(field.iter())
         .filter(|(b, d)| usize::from(**b) == biome && **d > radius)
         .map(|_| 1)
-        .sum()
+        .sum();
+    (thin, deepest)
 }
 
 /// Two-pass chamfer distance (Borgefors 1986) in place: each entry becomes its distance in grid
@@ -345,8 +358,8 @@ fn section(
     let _ = writeln!(
         out,
         "## {name} (depth {depth})\n\n\
-         | biome | share | patches | typical patch, blocks across | largest patch, blocks across | nearest one, median blocks | nearest one, 90% within blocks | thin |\n\
-         |---|--:|--:|--:|--:|--:|--:|--:|"
+         | biome | share | patches | typical patch, blocks across | largest patch, blocks across | nearest one, median blocks | nearest one, 90% within blocks | thin | deepest point (x, z) | blocks inside |\n\
+         |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|"
     );
     let mut order: Vec<usize> = (0..stats.len()).filter(|b| stats[*b].columns > 0).collect();
     order.sort_by(|a, b| stats[*b].columns.cmp(&stats[*a].columns).then(a.cmp(b)));
@@ -354,15 +367,19 @@ fn section(
         let s = stats[b];
         let typical = (s.squared / as_f64(s.columns)).sqrt() * step;
         let largest = as_f64(s.largest).sqrt() * step;
+        let (k, inside) = s.deepest;
+        let (x, z) = (grid.x(k % grid.width), grid.z(k / grid.width));
         let _ = writeln!(
             out,
-            "| {} | {:.2}% | {} | {typical:.0} | {largest:.0} | {:.0} | {:.0} | {:.0}% |",
+            "| {} | {:.2}% | {} | {typical:.0} | {largest:.0} | {:.0} | {:.0} | {:.0}% | {x}, {z} | \
+             {:.0} |",
             short(&names[b]),
             100.0 * as_f64(s.columns) / as_f64(total),
             s.patches,
             f64::from(s.distance.0) * step,
             f64::from(s.distance.1) * step,
             100.0 * as_f64(s.thin) / as_f64(s.columns),
+            f64::from(inside) * step,
         );
     }
     out.push('\n');

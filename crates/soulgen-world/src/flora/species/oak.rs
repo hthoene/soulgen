@@ -1,6 +1,6 @@
 //! Oaks: young trees with a round crown, mature ones with a broad crown on three to five
 //! spreading limbs, and old giants on a 2×2 trunk with root flares and heavy, forking limbs.
-//! Swamp and jungle oaks hang with vines; forest oaks drop leaf litter; some carry a bee nest;
+//! Swamp and jungle oaks hang with vines, a few wooded badlands oaks carry some too; forest oaks drop leaf litter; some carry a bee nest;
 //! a few lie fallen, with mushrooms on the trunk.
 
 use soulgen_core::block::BlockId;
@@ -13,6 +13,9 @@ use super::super::shape::{
 };
 use super::super::{Build, Needs, SpeciesOptions, biomes};
 use super::{among, biome, centre, reach, spread};
+
+/// The share of oaks in [`Oak::sparse_vines`] biomes that carry a few vines.
+const SPARSE_VINES: f64 = 0.2;
 
 pub(crate) fn options() -> SpeciesOptions {
     SpeciesOptions {
@@ -59,7 +62,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
     let oak = Oak {
-        wood: Wood::new(r, "oak", "oak")?,
+        wood: at.wood("oak", "oak")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         heights: (options.min_height, options.max_height),
@@ -69,6 +72,7 @@ pub(crate) fn build(
             biome(r, "sparse_jungle"),
             biome(r, "bamboo_jungle"),
         ],
+        sparse_vines: [biome(r, "wooded_badlands")],
         litter: [
             biome(r, "forest"),
             biome(r, "dark_forest"),
@@ -86,6 +90,8 @@ struct Oak {
     heights: (i32, i32),
     /// Biomes where oaks hang with vines.
     vines: [Option<soulgen_core::block::BiomeId>; 4],
+    /// Biomes where a few oaks carry a few vines ([`SPARSE_VINES`]), as Vanilla's there do.
+    sparse_vines: [Option<soulgen_core::block::BiomeId>; 1],
     /// Biomes where oaks drop leaf litter.
     litter: [Option<soulgen_core::block::BiomeId>; 3],
 }
@@ -136,6 +142,8 @@ impl TreeSpecies for Oak {
                 &mut rng,
                 0.2,
             );
+        } else if among(&self.sparse_vines, tree.biome) && rng.chance(SPARSE_VINES) {
+            vines_from(c, &self.decor, &crown, &mut rng, (8, 3));
         }
         if among(&self.litter, tree.biome) {
             litter(c, &self.decor, at, radius + 1.0, 18, &mut rng);

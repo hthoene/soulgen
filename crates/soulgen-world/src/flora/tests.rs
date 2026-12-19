@@ -57,7 +57,13 @@ fn only(name: &str) -> TreesConfig {
 }
 
 /// Each species on a plot of a biome it grows in, with the blocks of its Vanilla counterpart.
-const CASES: [(&str, &str, Ground, &[&str]); 13] = [
+const CASES: [(&str, &str, Ground, &[&str]); 14] = [
+    (
+        "oak",
+        "wooded_badlands",
+        Ground::Grass,
+        &["oak_log", "oak_leaves", "leaf_litter", "vine"],
+    ),
     (
         "oak",
         "forest",
@@ -364,4 +370,64 @@ fn no_tree_part_floats() {
         }
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+/// Clearings, groves, autumn patches and thickets packed close: trees stay whole, each patch
+/// shows its blocks, and the order chunks are populated in does not matter.
+#[test]
+fn forest_patches_keep_trees_whole_in_any_order() {
+    let forest = |chance| {
+        vec![PatchBiome {
+            biome: "minecraft:forest".into(),
+            chance,
+        }]
+    };
+    let mut config = TreesConfig::default();
+    config.clearings.spacing = 48;
+    config.clearings.min_radius = 4;
+    config.clearings.max_radius = 8;
+    config.clearings.biomes = forest(0.5);
+    config.clearings.flowers = 0.5;
+    config.groves.spacing = 48;
+    config.groves.min_radius = 6;
+    config.groves.max_radius = 12;
+    config.groves.kinds = vec![GroveKind {
+        species: "spruce".into(),
+        biomes: vec!["minecraft:forest".into()],
+        chance: 0.6,
+        trees_per_chunk: 8.0,
+    }];
+    config.autumn.spacing = 64;
+    config.autumn.min_radius = 10;
+    config.autumn.max_radius = 18;
+    config.autumn.biomes = forest(1.0);
+    config.autumn.pumpkins = 0.02;
+    config.thickets.biomes = forest(0.2);
+    let mut problems = Problems::new();
+    config.rules(&mut problems);
+    assert!(problems.is_empty(), "{:?}", problems.into_result());
+    let forward = plot(&config, "forest", Ground::Grass);
+    let blocks = forward.blocks();
+    for block in [
+        "spruce_log",
+        "yellow_poplar_leaves",
+        "orange_poplar_leaves",
+        "red_poplar_leaves",
+        "bamboo",
+        "pumpkin",
+        "leaf_litter",
+    ] {
+        assert!(blocks.contains(block), "no {block} in {blocks:?}");
+    }
+    let floating = forward.floating();
+    assert!(
+        floating.is_empty(),
+        "{} floating, e.g. {:?}",
+        floating.len(),
+        &floating[..floating.len().min(4)]
+    );
+    let mut backward = Plot::bare(PLOT, "forest", Ground::Grass);
+    let pipeline = backward.pipeline(&config, SEED).unwrap();
+    backward.populate(&pipeline, backward.inner().into_iter().rev());
+    assert_eq!(forward.hash(), backward.hash());
 }

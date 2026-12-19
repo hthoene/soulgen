@@ -1,7 +1,8 @@
 //! Surface: what SoulGen paints over the built-in surface rules, right after them in the same
 //! step (`docs/ARCHITECTURE.md`, "Who does what"): beaches where the land meets the sea low
 //! and gently, bare layered rock on steep slopes and cliffs, beds of gravel, sand, clay or mud
-//! under rivers and lakes, and patches of them on river banks.
+//! under rivers and lakes, and patches of them on river banks. Inside every biome, the ground of
+//! its patches ([`patches`]): heath, moss, salt flats, snow drifts and frozen ponds.
 //!
 //! The hook reads the chunk's blocks as the built-in steps left them (the ground's top, water
 //! above it, slopes between columns) and the world model's fields on the terrain's 4-block
@@ -10,8 +11,12 @@
 //! (mycelium, mud, terracotta, snow, ...) and every block it had.
 
 mod palette;
+mod patches;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use self::patches::{Kind, Patch, Patches};
+pub use self::patches::{PatchOptions, PatchesConfig};
 
 use std::sync::Arc;
 
@@ -24,6 +29,7 @@ use soulgen_core::pos::ChunkPos;
 use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::gradient::gradient2;
+use soulgen_noise::hash;
 
 use self::palette::{Blocks, Rock};
 use crate::continents::coast_blocks;
@@ -53,6 +59,8 @@ soulgen_config::options! {
         pub beds: bool = true;
         /// Whether river banks get patches of sand, gravel or mud by the water.
         pub banks: bool = true;
+        /// Patches of variety inside every biome.
+        pub patches: PatchesConfig = PatchesConfig::default();
     }
 }
 
@@ -135,6 +143,21 @@ const BANK_HEIGHT_BLOCKS: f32 = 2.0;
 /// Size of the patches on banks, blocks (large, small).
 const BANK_PATCH_BLOCKS: (f64, f64) = (9.0, 3.0);
 
+/// Share of a patch's edge columns that get its ground; towards the core all do.
+const PATCH_EDGE: f64 = 0.35;
+/// Size of the clumps of podzol, coarse and rooted dirt in heath, blocks.
+const HEATH_CLUMP_BLOCKS: f64 = 7.0;
+/// The steepest ground salt flats lie on, in blocks of rise per block.
+const SALT_SLOPE: f32 = 0.2;
+/// Size of the polygons the cracks of salt flats draw, blocks, and the cracks' width in noise.
+const SALT_CRACKS: (f64, f64) = (6.0, 0.07);
+/// Size of the sheets of water on salt flats and of the frozen ponds in snow, blocks.
+const POND_BLOCKS: f64 = 9.0;
+/// Noise above which salt flats get a sheet of water and snow a frozen pond, in their cores.
+const POND_NOISE: f64 = 0.4;
+/// Salt of the draws of [`SurfaceHook::marsh`].
+const MARSH: u64 = 0x6d61;
+
 /// Paints beaches, rock, beds and banks after the built-in surface rules.
 #[derive(Debug)]
 pub(crate) struct SurfaceHook {
@@ -144,6 +167,7 @@ pub(crate) struct SurfaceHook {
     sea_level: i32,
     blocks: Blocks,
     seeds: Seeds,
+    patches: Option<Arc<Patches>>,
 }
 
 /// The seeds of the hook's noises.
@@ -155,6 +179,7 @@ struct Seeds {
     beach: [u64; 2],
     patches: u64,
     bank: [u64; 2],
+    variety: [u64; 3],
 }
 
 /// What the hook knows about one column.
@@ -180,13 +205,14 @@ struct Column {
 
 impl SurfaceHook {
     /// The hook of `model` with `config`, sharing the per-thread lattice of `owner` with the
-    /// terrain's density functions.
+    /// terrain's density functions, painting the ground of `patches`.
     pub(crate) fn new(
         model: &Arc<Model>,
         owner: ColumnOwner,
         config: SurfaceConfig,
         seed: WorldSeed,
         resolver: &dyn Resolver,
+        patches: Option<Arc<Patches>>,
     ) -> soulgen_core::Result<Self> {
         let part = |name: &str| seed.derive(&format!("surface.{name}"));
         Ok(Self {
@@ -202,7 +228,13 @@ impl SurfaceHook {
                 beach: [part("beach"), part("beach.fray")],
                 patches: part("patches"),
                 bank: [part("bank"), part("bank.detail")],
+                variety: [
+                    part("variety"),
+                    part("variety.ponds"),
+                    part("variety.cracks"),
+                ],
             },
+            patches,
         })
     }
 
@@ -418,15 +450,15 @@ impl SurfaceHook {
     }
 
     /// Patches of sand, gravel or mud on a river bank just above the water; soil stays between
-    /// them, where sugar cane and firefly bushes grow.
-    fn bank(&self, chunk: &mut ChunkData<'_>, c: &Column) {
+    /// them, where sugar cane and firefly bushes grow. Whether the column got one.
+    fn bank(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
         let (level, river) = (c.fields[WATER_LEVEL], c.fields[RIVER]);
         let above = crate::as_f32(c.top + 1) - level;
         if !self.config.banks
             || river < BANK_RIVER.0
             || !(-0.5..=BANK_HEIGHT_BLOCKS).contains(&above)
         {
-            return;
+            return false;
         }
         let (x, z) = (f64::from(c.x), f64::from(c.z));
         let noise =
@@ -442,7 +474,7 @@ impl SurfaceHook {
                 );
         let near = ((river - BANK_RIVER.0) / (BANK_RIVER.1 - BANK_RIVER.0)).clamp(0.0, 1.0);
         if crate::to_f32(noise) < 0.7 - 0.6 * near {
-            return;
+            return false;
         }
         let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
         let bank = if t < COLD {
@@ -455,6 +487,101 @@ impl SurfaceHook {
             self.blocks.sand
         };
         self.cover(chunk, c, 2, |_| bank, |b| self.blocks.is_soil(b));
+        true
+    }
+
+    /// Lowers the ground of a shore in a reed bed that lies one block above the water of a
+    /// neighbour to the water's height, so sugar cane grows on it.
+    fn marsh(&self, chunk: &mut ChunkData<'_>, c: &mut Column) {
+        let Some(patches) = &self.patches else {
+            return;
+        };
+        if c.shore != c.top - 1 {
+            return;
+        }
+        let Some(strength) =
+            biome(chunk, c.lx, c.top, c.lz).and_then(|biome| patches.reeds(c.x, c.z, biome))
+        else {
+            return;
+        };
+        let [seed, ..] = self.seeds.variety;
+        let top = chunk.get(c.lx, c.top, c.lz);
+        if hash::unit(hash::at2(seed ^ MARSH, c.x, c.z)) > 0.4 + 0.6 * strength
+            || !top.is_some_and(|b| self.blocks.is_soil(b) || b == self.blocks.sand)
+            || chunk
+                .get(c.lx, c.top - 1, c.lz)
+                .is_none_or(|b| b == self.blocks.air)
+        {
+            return;
+        }
+        if let Some(top) = top {
+            chunk.set(c.lx, c.top, c.lz, self.blocks.air);
+            chunk.set(c.lx, c.top - 1, c.lz, top);
+            c.top -= 1;
+        }
+    }
+
+    /// The ground of the patch a column lies in: heath, moss, a salt flat or snow (the plants
+    /// and snow drifts of every patch grow in the flora's populate hook).
+    fn variety(&self, chunk: &mut ChunkData<'_>, c: &Column) {
+        let Some(patches) = &self.patches else {
+            return;
+        };
+        let Some(patch) =
+            biome(chunk, c.lx, c.top, c.lz).and_then(|biome| patches.at(c.x, c.z, biome, c.top))
+        else {
+            return;
+        };
+        let [seed, ponds, cracks] = self.seeds.variety;
+        if hash::unit(hash::at2(seed, c.x, c.z)) > PATCH_EDGE + patch.strength {
+            return;
+        }
+        let Some(top) = chunk.get(c.lx, c.top, c.lz) else {
+            return;
+        };
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let b = &self.blocks;
+        let pond = || {
+            patch.strength > 0.5
+                && gradient2(ponds, x / POND_BLOCKS, z / POND_BLOCKS) > POND_NOISE
+                && enclosed(chunk, c, b.air)
+        };
+        match patch.kind {
+            Kind::Heath if b.is_soil(top) => {
+                // Clumps that close up towards the patch's core, grass between them.
+                let v = gradient2(seed, x / HEATH_CLUMP_BLOCKS, z / HEATH_CLUMP_BLOCKS);
+                let open = 0.3 * (1.0 - patch.strength);
+                let soil = match v {
+                    v if v > 0.05 + open => b.podzol,
+                    v if v < -0.2 - open => b.coarse_dirt,
+                    v if (v + 0.08).abs() < 0.05 => b.rooted_dirt,
+                    _ => return,
+                };
+                chunk.set(c.lx, c.top, c.lz, soil);
+            }
+            Kind::Moss if b.is_soil(top) => {
+                let moss = if patch.pale { b.pale_moss } else { b.moss };
+                chunk.set(c.lx, c.top, c.lz, moss);
+            }
+            Kind::Salt if (top == b.sand || top == b.red_sand) && c.slope < SALT_SLOPE => {
+                if pond() {
+                    chunk.set(c.lx, c.top, c.lz, b.water);
+                } else if gradient2(cracks, x / SALT_CRACKS.0, z / SALT_CRACKS.0).abs()
+                    > SALT_CRACKS.1
+                {
+                    chunk.set(c.lx, c.top, c.lz, b.calcite);
+                }
+            }
+            Kind::Snow if b.is_soil(top) || top == b.snow_block => {
+                if pond() {
+                    chunk.set(c.lx, c.top, c.lz, b.ice);
+                    chunk.set(c.lx, c.top - 1, c.lz, b.water);
+                    return;
+                }
+                chunk.set(c.lx, c.top, c.lz, b.snow_block);
+            }
+            _ => {}
+        }
     }
 
     /// The noise that chooses between materials in patches, `-1..=1`.
@@ -510,7 +637,7 @@ impl Hook for SurfaceHook {
             }
             let (lx, lz) = (k % 16, k / 16);
             let (slope, drop) = slope(&tops, lx, lz);
-            let c = Column {
+            let mut c = Column {
                 x: chunk.pos.x * 16 + to_i32(lx),
                 z: chunk.pos.z * 16 + to_i32(lz),
                 lx,
@@ -523,8 +650,11 @@ impl Hook for SurfaceHook {
             };
             if water != NONE {
                 self.bed(chunk, &c);
-            } else if !self.rock(chunk, &c) && !self.beach(chunk, &c) {
-                self.bank(chunk, &c);
+                continue;
+            }
+            self.marsh(chunk, &mut c);
+            if !self.rock(chunk, &c) && !self.beach(chunk, &c) && !self.bank(chunk, &c) {
+                self.variety(chunk, &c);
             }
         }
     }
@@ -556,6 +686,21 @@ fn slope(tops: &[i32; COLUMNS], lx: usize, lz: usize) -> (f32, i32) {
         }
     }
     ((gx * gx + gz * gz).sqrt(), drop)
+}
+
+/// The biome of the cell holding block `(lx, y, lz)` of a single chunk.
+fn biome(chunk: &ChunkData<'_>, lx: usize, y: i32, lz: usize) -> Option<u32> {
+    let qy = usize::try_from((y - chunk.min_y) / 4).ok()?;
+    chunk.biomes.get((qy * 4 + lz / 4) * 4 + lx / 4).copied()
+}
+
+/// Whether column `c` lies inside the chunk with no lower neighbour and solid ground below
+/// its top: water put into its top block stays.
+fn enclosed(chunk: &ChunkData<'_>, c: &Column, air: BlockId) -> bool {
+    (1..15).contains(&c.lx)
+        && (1..15).contains(&c.lz)
+        && c.drop == 0
+        && chunk.get(c.lx, c.top - 2, c.lz).is_some_and(|b| b != air)
 }
 
 /// The highest water surface over the columns around `(lx, lz)` in the chunk (`NONE` without).

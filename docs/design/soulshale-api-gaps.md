@@ -129,10 +129,12 @@ Vanilla's post-processing (fluid ticks and shape updates when the chunk becomes 
 built-in aquifer and spring features use. A SoulGen waterfall source next to air stays still
 until a player updates it; fences, vines, walls placed by SoulGen keep wrong shapes.
 
-Proposed change: `GenChunk` 1.7 appends `marks: *const ListSink<BlockPos>` (null in older
-hosts): positions written there in the terrain and populate steps are marked for
-post-processing exactly like `ProtoChunk::mark_post_processing`; the host checks they lie in the
-call's write area. Additive field of a size-prefixed record.
+Change (Soulshale PR #31): `soulshale.slots` 1.7 appends the host function
+`mark_post_processing(chunk, positions)`; SDK `GenChunkView::mark_post_processing(&[BlockPos])`
+in the terrain steps and population (not the biome step). Positions of the call's record area
+are marked exactly like `ProtoChunk::mark_post_processing`; others are dropped. Not a `GenChunk`
+field: plugins step through `Items<GenChunk>` by their own record size, so the record must not
+grow.
 
 ### 4. Disable or replace single Vanilla features; ore frequencies — partial
 
@@ -225,7 +227,7 @@ resolves every state once at `create` (`BlockState::parse`).
 |---|--------|------|----------|
 | 1 | Plugin density functions + `GeneratorSpec.noise_settings` | `soulshale.slots` 1.7, worldgen | caves, aquifers, ore veins, structure heights, beards, surface, spawn |
 | 2 | SDK: `biomes_at`, `populate`, `populate_with_data` | SDK only | structures in SoulGen biomes, entities |
-| 3 | `GenChunk.marks` post-processing sink | 1.7 field | waterfalls, connected blocks |
+| 3 | `slots.mark_post_processing` (PR #31) | 1.7 function | waterfalls, connected blocks |
 | 4 | `GeneratorSpec.features` filter | 1.7 field | Vanilla trees off, rarer diamonds, per world and configurable |
 | 9 | `GeneratorSpec.spawn` | 1.7 field | good spawn on the default world |
 | 10 | `GenWorld.dir`, `sea_level` | 1.7 fields | per-world caches |

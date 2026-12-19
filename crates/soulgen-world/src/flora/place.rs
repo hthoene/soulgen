@@ -23,6 +23,7 @@ use soulgen_core::tree::{Canvas, Clearings, Disc, Form, Kinds, Spot, Tree, TreeS
 use soulgen_noise::hash::{self, mix64};
 
 use super::Member;
+use super::paths::{Lanes, Paths};
 use super::variety::{Look, Variety};
 
 /// Blocks per cell side, and cells per chunk side.
@@ -57,6 +58,8 @@ pub(super) struct Trees {
     model: Option<Arc<dyn WorldModel>>,
     /// Clearings, groves, autumn patches, thickets and the density wave.
     variety: Variety,
+    /// Paths through jungles, if any.
+    paths: Option<Paths>,
 }
 
 /// What trees keep off: the clearings of rock features and, for fallen trunks, the structure
@@ -80,7 +83,7 @@ impl Trees {
         seed: u64,
         (giants, max_slope): (f64, i32),
         (clearings, model): KeepOff,
-        variety: Variety,
+        (variety, paths): (Variety, Option<Paths>),
     ) -> Self {
         let biomes = members
             .iter()
@@ -105,6 +108,7 @@ impl Trees {
             clearings,
             model,
             variety,
+            paths,
         }
     }
 
@@ -140,7 +144,13 @@ impl Trees {
     }
 
     /// The tree of cell `(gx, gz)`, with its species, if one grows there.
-    fn tree(&self, canvas: &Canvas<'_, '_>, gx: i32, gz: i32) -> Option<(Tree, &dyn TreeSpecies)> {
+    fn tree(
+        &self,
+        canvas: &Canvas<'_, '_>,
+        lanes: Option<&Lanes>,
+        gx: i32,
+        gz: i32,
+    ) -> Option<(Tree, &dyn TreeSpecies)> {
         let giant = self.giant_site(gx, gz);
         if !giant && self.near_giant(gx, gz) {
             return None;
@@ -176,6 +186,12 @@ impl Trees {
             Form::Standing
         };
         let size = if giant { 1.0 } else { draw(0x5e) };
+        if let (Some(paths), Some(lanes)) = (&self.paths, lanes)
+            && paths.holds(biome)
+            && lanes.near(x, z, paths.margin(giant || size > 0.75))
+        {
+            return None;
+        }
         let tree = Tree {
             x,
             y,
@@ -286,16 +302,27 @@ impl Hook for Trees {
             let (x0, z0) = (cx * 16 - 16, cz * 16 - 16);
             c.discs([x0, z0, x0 + 47, z0 + 47], &mut discs)
         });
+        let lanes = self
+            .paths
+            .as_ref()
+            .and_then(|p| p.lanes(&Canvas::new(chunk, &self.kinds), self.model.as_deref()));
         let mut canvas =
             Canvas::new(chunk, &self.kinds).with_clearings(discs.get(..n).unwrap_or(&[]));
+        if let Some(lanes) = &lanes {
+            canvas = canvas.with_lanes(lanes);
+        }
         for j in 0..CELLS {
             for i in 0..CELLS {
-                if let Some((tree, species)) = self.tree(&canvas, cx * CELLS + i, cz * CELLS + j) {
+                let cell = (cx * CELLS + i, cz * CELLS + j);
+                if let Some((tree, species)) = self.tree(&canvas, lanes.as_ref(), cell.0, cell.1) {
                     species.grow(&tree, &mut canvas);
                 }
             }
         }
         self.variety.grow(&mut canvas, cx, cz);
+        if let (Some(paths), Some(lanes)) = (&self.paths, &lanes) {
+            paths.grow(&mut canvas, lanes, cx, cz);
+        }
     }
 }
 

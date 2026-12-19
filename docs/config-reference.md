@@ -1531,14 +1531,14 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.volcanoes.frequency`
 
 How often it stands where it fits, relative to the other kinds of its tier: 2 twice
 as often as 1.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `wonders.volcanoes.min_size`
 
@@ -1552,6 +1552,13 @@ Largest size, in blocks.
 
 Type `i32`, default `400`, range `1..=4096`.
 
+### `wonders.volcano_lava`
+
+Share of volcanoes whose crater holds a lava lake; the others hold a lake of water.
+Lava never flows and keeps 8 blocks from anything that burns.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
 ### `wonders.cenotes`
 
 Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
@@ -1563,7 +1570,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.cenotes.frequency`
 
@@ -1595,7 +1602,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.sea_karst.frequency`
 
@@ -1780,8 +1787,8 @@ Type `i32`, default `80`, range `1..=4096`.
 
 ### `wonders.hot_springs`
 
-Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
-cold mountains and plateaus; size: the spread of the basin.
+Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
+and geyser cones in cold mountains and plateaus; size: the spread of the basin.
 
 Table (`KindOptions`).
 
@@ -1789,7 +1796,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.hot_springs.frequency`
 
@@ -1937,6 +1944,46 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.sinter_terraces`
+
+Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
+a steaming spring in hills, mountains, savannas and badlands; size: the length of
+the cascade.
+
+Table (`KindOptions`).
+
+### `wonders.sinter_terraces.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.sinter_terraces.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.sinter_terraces.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.sinter_terraces.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.volcano_vents`
+
+Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
+none.
+
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `wonders.dripstone_grottos`
 
@@ -2194,6 +2241,32 @@ About the width of one patch, blocks.
 
 Type `u32`, default `28`, range `8..=512`.
 
+### `surface.patches.pools`
+
+Pools: small shallow ponds on flat ground, on beds of clay or of sand over sandstone,
+with reeds and firefly bushes at their rims, in grasslands, savannas, meadows,
+forests, bamboo jungles and windswept hills, which have little other water.
+
+Table (`PatchOptions`).
+
+### `surface.patches.pools.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.pools.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.08`, range `0.0..=0.9`.
+
+### `surface.patches.pools.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
 ### `surface.patches.alpine`
 
 Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
@@ -2252,8 +2325,9 @@ Type `u32`, default `128`, range `8..=512`.
 
 ### `surface.patches.snow`
 
-Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes; on high ground of taigas and windswept biomes too.
+Snow: snow blocks under drifts of snow layers, and small frozen ponds, some on
+clay, in snowy biomes and frozen peaks; on high ground of taigas and windswept
+biomes too.
 
 Table (`PatchOptions`).
 
@@ -3069,6 +3143,93 @@ Type `String`, default `"mangrove"`.
 Trees per chunk in the grove, at least.
 
 Type `f64`, default `4.0`, range `0.0..=16.0`.
+
+### `trees.paths`
+
+Paths through jungles and the undergrowth they wind through.
+
+Table (`PathsOptions`).
+
+### `trees.paths.enabled`
+
+Whether jungles get paths and undergrowth.
+
+Type `bool`, default `true`.
+
+### `trees.paths.biomes`
+
+The biomes with paths and undergrowth.
+
+Type `Vec<String>`, default `["minecraft:jungle", "minecraft:bamboo_jungle", "minecraft:sparse_jungle"]`.
+
+### `trees.paths.spacing`
+
+Mean distance between the junctions of the network, in blocks.
+
+Type `i32`, default `44`, range `32..=512`.
+
+### `trees.paths.links`
+
+Share of neighbouring junctions joined by a path, `0..=1`; it varies in slow waves.
+Below about 0.5 the network falls apart into separate trails.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.paths.width`
+
+Mean width of the tread, in blocks.
+
+Type `f64`, default `2.4`, range `1.0..=6.0`.
+
+### `trees.paths.meander`
+
+How far paths swing out from a straight line, as a share of their length.
+
+Type `f64`, default `0.22`, range `0.0..=0.4`.
+
+### `trees.paths.clearance`
+
+How far trunks keep from the edge of a path, in blocks; giants on buttress roots
+keep 4 more.
+
+Type `i32`, default `1`, range `0..=8`.
+
+### `trees.paths.clearings`
+
+Whether junctions lie in the jungle's clearings where a cell holds one, so that paths
+lead through the glades.
+
+Type `bool`, default `true`.
+
+### `trees.paths.tread`
+
+The blocks of the tread, mixed in patches.
+
+Type `Vec<TreadBlock>`, default `[{ block = "minecraft:coarse_dirt", share = 0.35 }, { block = "minecraft:podzol[snowy=false]", share = 0.25 }, { block = "minecraft:rooted_dirt", share = 0.15 }, { block = "minecraft:moss_block", share = 0.15 }, { block = "minecraft:gravel", share = 0.1 }]`.
+
+### `trees.paths.tread[].block`
+
+The block state, e.g. `minecraft:coarse_dirt`.
+
+Type `String`, default `""`.
+
+### `trees.paths.tread[].share`
+
+Its share of the tread, relative to the other blocks'.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `trees.paths.border`
+
+Share of the border of a path with a fern or bush, `0..=1`.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `trees.paths.undergrowth`
+
+Share of the open forest floor of the biomes with a fern or bush, `0..=1`.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
 
 ### `trees.oak`
 

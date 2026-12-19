@@ -115,7 +115,7 @@ impl TreeSpecies for Jungle {
         vines(c, &self.decor, &crown, &mut rng, hanging);
         for _ in 0..rng.int(1, 3) {
             let (dx, dz) = (rng.int(-5, 5), rng.int(-5, 5));
-            if dx.abs() + dz.abs() < 3 {
+            if dx.abs() + dz.abs() < 3 || c.on_lane(tree.x + dx, tree.z + dz, 3.0) {
                 continue;
             }
             if let Some((g, Spot::Soil)) = surface(c, tree.x + dx, tree.z + dz, tree.y - 1) {

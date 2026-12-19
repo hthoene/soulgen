@@ -13,6 +13,9 @@
 //! Adding a species: a file in [`species`] implementing [`TreeSpecies`] with a `build`
 //! function, one field in [`TreesConfig`] and one line in [`REGISTRY`].
 //!
+//! Jungles get a network of paths the trees keep off, with their tread and undergrowth
+//! ([`paths`]).
+//!
 //! Not here: Vanilla's own trees are switched off by the feature rules of [`VANILLA_TREES`];
 //! flowers, grass, bamboo and other vegetation stay Vanilla's. The plants of the surface's
 //! patches (meadows, heath, moss, reeds) grow in their own populate hook ([`PatchPlants`]).
@@ -20,6 +23,7 @@
 pub(crate) mod blocks;
 pub(crate) mod giants;
 mod patches;
+mod paths;
 mod place;
 pub mod plot;
 pub(crate) mod shape;
@@ -37,6 +41,7 @@ use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
 use blocks::{Decor, Wood};
 pub(crate) use patches::PatchPlants;
+pub use paths::{PathsOptions, TreadBlock};
 
 pub use variety::{
     AutumnOptions, ClearingsOptions, FirefliesOptions, GroveKind, GrovesOptions, PatchBiome,
@@ -103,6 +108,8 @@ soulgen_config::options! {
         pub thickets: ThicketsOptions = ThicketsOptions::default();
         /// Firefly groves in swamps.
         pub fireflies: FirefliesOptions = FirefliesOptions::default();
+        /// Paths through jungles and the undergrowth they wind through.
+        pub paths: PathsOptions = PathsOptions::default();
         /// Oaks: round crowns on spreading branches, broad old giants; fallen trunks.
         pub oak: SpeciesOptions = species::oak::options();
         /// Birches: slender white trunks with narrow, airy crowns.
@@ -202,6 +209,7 @@ impl Section for TreesConfig {
             }
         }
         variety::rules(self, problems);
+        paths::rules(&self.paths, &format!("{}.paths", Self::NAME), problems);
     }
 }
 
@@ -305,15 +313,24 @@ pub fn build(
         names.push(name);
     }
     let variety = variety::Variety::new(config, seed.derive("tree_patches"), resolver, &names)?;
+    let mut paths = paths::Paths::new(
+        &config.paths,
+        seed.derive("jungle_paths"),
+        resolver,
+        variety.clearings(),
+    )?;
     let mut kinds = blocks::kinds(resolver)?;
     variety.add_kinds(&mut kinds);
+    if let Some(paths) = &mut paths {
+        paths.add_kinds(&mut kinds);
+    }
     let place = place::Trees::new(
         kinds,
         members,
         seed.derive("trees"),
         (config.giants, config.max_slope),
         (clearings, model),
-        variety,
+        (variety, paths),
     );
     Ok(Some(Box::new(place)))
 }

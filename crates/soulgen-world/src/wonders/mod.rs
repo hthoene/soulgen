@@ -20,8 +20,10 @@
 //! Every later step asks [`Wonders::around`] for the wonders reaching into its area; trees and
 //! natural features keep off their footprints ([`Clearings`]).
 
+mod blocks;
 mod kinds;
 mod sculpts;
+mod shaped;
 
 use std::sync::Arc;
 
@@ -35,9 +37,14 @@ use soulgen_core::wonder_grid::{Candidate, Tier, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
 use crate::fantasy::FantasyConfig;
+use kinds::{Member, members};
 
+pub(crate) use blocks::ShapedBlocks;
 pub use sculpts::OverhangOptions;
 pub(crate) use sculpts::{FallCaves, IslandFalls, sculpts};
+pub use shaped::{
+    Cenote, Form, NEARBY, Nearby, SeaKarst, Shape, ShapedWonders, Volcano, VolcanoColumn,
+};
 
 /// Kinds a candidate tries per spot: its first choice may find no room there or stand next to
 /// one of its kind.
@@ -207,13 +214,19 @@ soulgen_config::options! {
         pub sea_stacks: KindOptions = built(40, 120);
         /// Volcanoes (fantasy, highlight): cones with a lava crater in the mountains, never in
         /// village biomes; size: the width of the base.
-        pub volcanoes: KindOptions = kind(160, 400);
+        pub volcanoes: KindOptions = KindOptions {
+            frequency: 1.5,
+            ..built(160, 400)
+        };
+        /// Share of volcanoes whose crater holds a lava lake; the others hold a lake of water.
+        /// Lava never flows and keeps 8 blocks from anything that burns.
+        pub volcano_lava: f64 = 0.6, 0.0..=1.0;
         /// Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
         /// and jungle; size: the width of the opening.
-        pub cenotes: KindOptions = kind(20, 60);
+        pub cenotes: KindOptions = built(20, 60);
         /// Sea karst (fantasy, highlight): bays full of rock pillars off warm coasts; size: the
         /// spread of the bay.
-        pub sea_karst: KindOptions = kind(80, 200);
+        pub sea_karst: KindOptions = built(80, 200);
         /// Giant trees (natural, highlight): trees 30–60 blocks high with root caves in
         /// forests; size: the height.
         pub giant_trees: KindOptions = built(30, 60);
@@ -231,9 +244,9 @@ soulgen_config::options! {
         /// pickles and glow lichen on their bed and shroomlight in their banks; size: the width
         /// of the glowing part.
         pub glowing_lakes: KindOptions = built(30, 80);
-        /// Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
-        /// cold mountains and plateaus; size: the spread of the basin.
-        pub hot_springs: KindOptions = kind(20, 60);
+        /// Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
+        /// and geyser cones in cold mountains and plateaus; size: the spread of the basin.
+        pub hot_springs: KindOptions = built(20, 60);
         /// The world tree (fantasy, legendary): one tree of 80 blocks and more; size: the
         /// height.
         pub world_tree: KindOptions = built(80, 120);
@@ -246,6 +259,13 @@ soulgen_config::options! {
         /// A great canyon (natural, legendary): a gorge across hot, dry land with bridges;
         /// size: the length.
         pub great_canyon: KindOptions = kind(600, 1200);
+        /// Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
+        /// a steaming spring in hills, mountains, savannas and badlands; size: the length of
+        /// the cascade.
+        pub sinter_terraces: KindOptions = built(30, 80);
+        /// Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
+        /// none.
+        pub volcano_vents: f64 = 2.0, 0.0..=10.0;
         /// Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
         /// mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
         /// far it runs into the slope.
@@ -344,21 +364,10 @@ impl Wonder {
     }
 }
 
-/// One kind of a world, enabled.
-#[derive(Debug)]
-struct Member {
-    /// Its index in the registry: [`Wonder::kind`].
-    index: u16,
-    kind: &'static dyn WonderKind,
-    /// Its frequency, times the fantasy factor for fantasy kinds.
-    factor: f64,
-    /// Smallest and largest size.
-    sizes: (i32, i32),
-}
-
 /// The wonders of one tier: the grid and the kinds standing in its cells.
 #[derive(Debug)]
 struct TierSet {
+    tier: WonderTier,
     grid: WonderGrid,
     /// Indices of its kinds in [`Wonders::members`].
     members: Vec<usize>,
@@ -383,30 +392,14 @@ pub struct Siting {
     tiers: Vec<TierSet>,
     spawn_clearance: i32,
     structure_clearance: i32,
+    /// The wonders the model shapes into its ground: they take their candidates first.
+    shaped: Option<Arc<ShapedWonders>>,
 }
 
 impl Siting {
     /// The wonders of `config` with the fantasy dial `fantasy`, drawn from `seed`.
     pub fn new(config: &WondersConfig, fantasy: &FantasyConfig, seed: WorldSeed) -> Self {
-        let members: Vec<Member> = kinds::REGISTRY
-            .iter()
-            .zip(0..)
-            .filter_map(|(entry, index)| {
-                let options = (entry.options)(config);
-                let factor = options.frequency
-                    * if entry.kind.fantasy() {
-                        fantasy.factor()
-                    } else {
-                        1.0
-                    };
-                (config.enabled && options.enabled && factor > 0.0).then_some(Member {
-                    index,
-                    kind: entry.kind,
-                    factor,
-                    sizes: (options.min_size, options.max_size),
-                })
-            })
-            .collect();
+        let members = members(config, fantasy);
         let tiers = [
             (
                 WonderTier::Highlight,
@@ -440,6 +433,7 @@ impl Siting {
             let spill = if t.cluster > 0.0 { t.cluster_reach } else { 0 };
             let shift = t.cell / 4;
             Some(TierSet {
+                tier,
                 grid,
                 members: mine,
                 spots: match tier {
@@ -460,7 +454,17 @@ impl Siting {
             tiers,
             spawn_clearance: config.spawn_clearance_blocks,
             structure_clearance: config.structure_clearance_blocks,
+            shaped: None,
         }
+    }
+
+    /// The siting with the model's shaped wonders ([`crate::model::Model::shaped`]), which
+    /// take their candidates of the highlight grid first; without them, their kinds never
+    /// stand.
+    #[must_use]
+    pub fn with_shaped(mut self, shaped: Option<Arc<ShapedWonders>>) -> Self {
+        self.shaped = shaped;
+        self
     }
 
     /// Whether any wonder can stand.
@@ -578,11 +582,21 @@ impl Siting {
             own: Vec::new(),
             neighbours: None,
         };
+        let shaped = match (&self.shaped, tier.tier) {
+            (Some(shaped), WonderTier::Highlight) => Some(shaped.cell(model, cx, cz)),
+            _ => None,
+        };
         for c in &candidates {
             let Some(slot) = out.get_mut(usize::from(c.member)) else {
                 continue;
             };
-            *slot = self.site(model, tier, c, &mut taken);
+            let shape = shaped
+                .as_ref()
+                .and_then(|s| s.get(usize::from(c.member)).copied().flatten());
+            *slot = match shape {
+                Some(shape) => Some(shape.wonder()),
+                None => self.site(model, tier, c, &mut taken),
+            };
             if let Some(w) = slot {
                 taken.own.push(w.kind);
             }
@@ -672,6 +686,12 @@ impl Siting {
                 let total: f64 = chances.iter().sum();
                 if hash::unit(mix64(c.seed ^ ACCEPT)) >= total.min(1.0) {
                     return None;
+                }
+            }
+            // The shaped kinds are [`ShapedWonders`]' to site.
+            for (chance, &m) in chances.iter_mut().zip(&tier.members) {
+                if self.members[m].shape.is_some() {
+                    *chance = 0.0;
                 }
             }
             for attempt in 0..TRIES {

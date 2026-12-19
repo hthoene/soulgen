@@ -48,11 +48,11 @@ and beards (gap analysis, alternative B). It doubles the terrain model and loses
 |---|---|---|---|
 | `BIOMES` | on | none | Vanilla's biome table on SoulGen's climate: every biome exists, structures and `/locate` agree |
 | `NOISE` | on, with SoulGen's density functions | hook: water of rivers and lakes above sea level, waterfalls | caves, aquifers, ore veins and beards stay Vanilla's |
-| `SURFACE` (+ carvers) | on | hook: riverbeds, banks, jungle paths, cliff faces | every biome's surface blocks stay; SoulGen refines |
+| `SURFACE` (+ carvers) | on | hook: riverbeds, banks, cliff faces | every biome's surface blocks stay; SoulGen refines |
 | `CAVES` | on | none | carvers run on the shaped terrain |
 | `DECORATIONS` | on, filtered (PR S4) | none | flowers, grass, ores, geodes, springs, ...; Vanilla trees off where SoulGen grows its own; ores scaled per region ([ore provinces](design/ore-provinces.md)), diamonds 0.5× |
 | `STRUCTURES` | on | none | every structure, unchanged |
-| `POPULATE` | – | trees, vegetation on paths, waterfall details | after features, on the 3×3 chunks around each chunk |
+| `POPULATE` | – | trees, jungle paths (tread, undergrowth), waterfall details | after features, on the 3×3 chunks around each chunk |
 | `MOBS` | on | none | spawns follow the biomes |
 | `BEDROCK` | – (built-in surface makes it) | none | |
 
@@ -62,8 +62,8 @@ flowchart LR
         M[World model<br/>continents, climate,<br/>hydrology, landforms]
         D[Density functions]
         HN[Noise hook<br/>river and lake water]
-        HS[Surface hook<br/>riverbeds, paths]
-        HP[Populate hook<br/>trees]
+        HS[Surface hook<br/>riverbeds, banks]
+        HP[Populate hook<br/>trees, paths]
         FT[Feature tuning]
         M --> D & HN & HS & HP
     end
@@ -115,7 +115,7 @@ flowchart LR
 | `hydrology` | per continent: drainage, river graph, lakes; per tile: river curves, widths, water levels, waterfalls |
 | `landforms` | shapes of land (plains, hills, mountains, plateaus, mesas, canyons, karst, ...), blended by weight |
 | `terrain` | the density functions (continents + landforms + valleys) and the noise hook (water) |
-| `surface` | the surface hook (riverbeds, banks, paths, cliffs) |
+| `surface` | the surface hook (riverbeds, banks, cliffs) |
 | `flora` | trees and vegetation (populate hook), jungle path network |
 | `sites` | level building ground, blended into the land, where Vanilla's surface structures may start (villages, outposts, mansions, temples, igloos, swamp huts, camps): the same `random_spread` candidates as the host's placement; rugged or flooded sites stay untouched |
 | `tuning` | the feature rules for the built-in features (trees off, ores scaled) |

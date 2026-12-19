@@ -104,6 +104,13 @@ pub enum Layer {
     /// sand and rock, never what trees or features placed above the ground. Rock features keep
     /// off the ground of what carves, so the two never meet.
     Carve,
+    /// The tread of a path: replaces soil, mud and sand, whoever placed them.
+    Tread,
+    /// Air cut over a path ([`Lanes`]): replaces plants, decorations and leaves, never logs.
+    Cut,
+    /// Water filling a basin dug or walled for it (a hot spring's pool): replaces air, plants,
+    /// decorations and the natural ground, never trees, water or unknown blocks.
+    Fill,
     /// Decorations under water (sea pickles, glow lichen on a lake bed): replace water only.
     Submerged,
 }
@@ -222,6 +229,14 @@ pub trait Clearings: Send + Sync + fmt::Debug {
     fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize;
 }
 
+/// Paths through an area that trees keep their trunks and bushes off, a pure function of the
+/// position like [`Clearings`].
+pub trait Lanes: fmt::Debug {
+    /// How far `(x, z)` lies beyond the edge of the nearest lane, in blocks: 0 or less on a
+    /// lane, [`f32::MAX`] where none is near.
+    fn edge(&self, x: i32, z: i32) -> f32;
+}
+
 /// The blocks of a populate area as trees see and change them: absolute block coordinates,
 /// writes outside the area ignored, replacement by [`Layer`].
 #[derive(Debug)]
@@ -237,6 +252,8 @@ pub struct Canvas<'c, 'd> {
     clip: [i32; 4],
     /// Ground trees keep clear of ([`Clearings`]).
     clearings: &'c [Disc],
+    /// Paths trees keep off, if any.
+    lanes: Option<&'c dyn Lanes>,
 }
 
 impl<'c, 'd> Canvas<'c, 'd> {
@@ -256,6 +273,7 @@ impl<'c, 'd> Canvas<'c, 'd> {
             max_y,
             clip: [x0, z0, x0 + width - 1, z0 + width - 1],
             clearings: &[],
+            lanes: None,
         }
     }
 
@@ -284,6 +302,18 @@ impl<'c, 'd> Canvas<'c, 'd> {
     /// Whether `(x, z)` lies within `margin` blocks of a clearing.
     pub fn cleared(&self, x: i32, z: i32, margin: i32) -> bool {
         self.clearings.iter().any(|d| d.near(x, z, margin))
+    }
+
+    /// The canvas with the paths trees keep off.
+    #[must_use]
+    pub fn with_lanes(mut self, lanes: &'c dyn Lanes) -> Self {
+        self.lanes = Some(lanes);
+        self
+    }
+
+    /// Whether `(x, z)` lies on a path or within `margin` blocks of one.
+    pub fn on_lane(&self, x: i32, z: i32, margin: f32) -> bool {
+        self.lanes.is_some_and(|l| l.edge(x, z) <= margin)
     }
 
     /// The lowest and highest block Y.
@@ -364,8 +394,13 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 | Spot::Rock,
             )
             | (Layer::Clear, Spot::Plant | Spot::Decor)
+            | (Layer::Cut, Spot::Plant | Spot::Decor | Spot::Leaves)
             | (Layer::Submerged, Spot::Water) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
+            (Layer::Tread, s) => s.is_ground(),
+            (Layer::Fill, s) => {
+                s.is_ground() || matches!(s, Spot::Air | Spot::Plant | Spot::Decor | Spot::Rock)
+            }
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,
             (Layer::Leaves(distance), Spot::Leaves) => {

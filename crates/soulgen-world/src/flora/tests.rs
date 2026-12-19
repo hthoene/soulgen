@@ -431,3 +431,34 @@ fn forest_patches_keep_trees_whole_in_any_order() {
     backward.populate(&pipeline, backward.inner().into_iter().rev());
     assert_eq!(forward.hash(), backward.hash());
 }
+
+/// Jungle paths get their tread, cut free to head height in any order of chunks.
+#[test]
+fn jungle_paths_stay_free_to_head_height() {
+    let config = TreesConfig::default();
+    let jungle = plot(&config, "jungle", Ground::Grass);
+    let tread: Vec<u32> = ["coarse_dirt", "rooted_dirt", "moss_block", "gravel"]
+        .iter()
+        .map(|b| jungle.names.block_id(&format!("minecraft:{b}")).0)
+        .collect();
+    let air = jungle.names.block_id("minecraft:air").0;
+    let surface = usize::try_from(plot::SURFACE).unwrap();
+    let mut paths = 0;
+    for pos in jungle.inner() {
+        let blocks = &jungle.chunks[&pos].blocks;
+        for column in 0..256 {
+            if !tread.contains(&blocks[surface * 256 + column]) {
+                continue;
+            }
+            paths += 1;
+            for y in surface + 1..=surface + 3 {
+                assert_eq!(
+                    blocks[y * 256 + column],
+                    air,
+                    "{pos:?} column {column} y {y}"
+                );
+            }
+        }
+    }
+    assert!(paths > 200, "only {paths} path columns");
+}

@@ -11,12 +11,12 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use soulgen_core::block::BlockId;
 use soulgen_core::field::{ClimateSample, ColumnSample, WorldModel};
-use soulgen_core::object::{Ground, Object};
+use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
 
 use super::super::blocks::Wood;
 use super::super::shape::{Crown, DIRS, Rng, X, Y, Z, f, litter, opposite, round, vines};
-use super::{ANCHOR_FIELDS, Blocks, Params, Role, centre, chance, extent, top};
+use super::{ANCHOR_FIELDS, Blocks, Params, Role, centre, chance, extent};
 use crate::wonders::Wonder;
 
 /// Most leaf clusters a crown records for its decorations.
@@ -170,7 +170,7 @@ pub(super) fn objects(
     } else {
         Species::of(&column.climate)
     };
-    let ground = top(&column);
+    let ground = top_block(model, w.x, w.z);
     found(Object {
         extent: extent((w.x, w.z), w.radius, (ground - 16, ground + w.size + 8)),
         seed: w.seed,

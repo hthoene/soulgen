@@ -252,9 +252,7 @@ pub(crate) fn add_feature_rules(
             }
         }
     }
-    let boosts = boosts
-        .enabled
-        .then(|| Boosts::new(&boosts, seed, model));
+    let boosts = boosts.enabled.then(|| Boosts::new(&boosts, seed, model));
     if boosts.is_some() {
         for (index, boost) in Boost::ALL.into_iter().enumerate() {
             for key in boost.features() {
@@ -307,10 +305,9 @@ impl FeatureFactors for Regions {
             .provinces
             .as_ref()
             .map_or([1.0; 8], |p| p.factors_at(&weights));
-        let boosts = self
-            .boosts
-            .as_ref()
-            .map_or([1.0; 5], |b| b.factors_at(&column[0], &weights, at[0], at[1]));
+        let boosts = self.boosts.as_ref().map_or([1.0; 5], |b| {
+            b.factors_at(&column[0], &weights, at[0], at[1])
+        });
         for (o, f) in out.iter_mut().zip(ores.into_iter().chain(boosts)) {
             *o = f;
         }

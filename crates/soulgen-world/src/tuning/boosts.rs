@@ -10,9 +10,9 @@
 
 use soulgen_core::field::ColumnSample;
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::Cells;
 use soulgen_noise::cell::EXACT_JITTER;
 use soulgen_noise::hash::{mix64, unit};
-use soulgen_noise::Cells;
 
 use super::provinces::{
     FAR_INLAND, HOT, NOT_DRY, Weights, above, balance, sample_world, smoothstep,
@@ -113,7 +113,7 @@ impl Boost {
 #[derive(Debug)]
 pub struct Boosts {
     /// Per group: the factor in the heart of its region.
-    boosts: [f32; 5],
+    peaks: [f32; 5],
     /// 1 over the land's average of the unbalanced geode factor.
     geode_balance: f32,
     valleys: Cells,
@@ -142,7 +142,7 @@ impl Boosts {
         });
         let spacing = config.flower_valley_spacing_blocks;
         Self {
-            boosts,
+            peaks: boosts,
             geode_balance: balance(factors, land),
             valleys: Cells::new(seed.derive("tuning.flower_valleys"), EXACT_JITTER),
             spacing,
@@ -163,8 +163,8 @@ impl Boosts {
             self.valley(x, z),
         ];
         let mut factors: [f32; 5] =
-            std::array::from_fn(|k| 1.0 + (self.boosts[k] - 1.0) * regions[k]);
-        factors[1] = geodes(self.boosts[1], weights) * self.geode_balance;
+            std::array::from_fn(|k| 1.0 + (self.peaks[k] - 1.0) * regions[k]);
+        factors[1] = geodes(self.peaks[1], weights) * self.geode_balance;
         factors
     }
 

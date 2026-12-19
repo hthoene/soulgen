@@ -3,8 +3,9 @@
 //! "Hot paths").
 //!
 //! Memory per generation thread: the column cache holds at most [`COLUMN_SLOTS`] chunks of
-//! [`MAX_FIELDS`] `f32` fields (64 KiB), the value buffer as many `f64` as the largest batch
-//! asked for. Both grow on first use and are kept for the life of the thread.
+//! [`MAX_FIELDS`] `f32` fields (64 KiB), the lattice cache [`LATTICE_SLOTS`] points of
+//! [`LATTICE_FIELDS`] fields (56 KiB), the value buffer as many `f64` as the largest batch asked
+//! for. All grow on first use and are kept for the life of the thread.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,6 +19,13 @@ pub const MAX_FIELDS: usize = 16;
 /// Chunks the column cache holds: the chunk in hand and the neighbours its density batches
 /// reach (cell corners on the chunk's far edge belong to the next chunk).
 pub const COLUMN_SLOTS: usize = 4;
+/// The most 2D fields cached per lattice point.
+pub const LATTICE_FIELDS: usize = 8;
+/// Lattice points the lattice cache holds: a window of 32 × 32 points in which no two share a
+/// slot, so every point a chunk and its neighbours read stays cached while they generate.
+pub const LATTICE_SLOTS: usize = 1 << (2 * LATTICE_WINDOW_BITS);
+/// Lattice points per side of the window of [`LATTICE_SLOTS`], as a power of two.
+const LATTICE_WINDOW_BITS: u32 = 5;
 
 thread_local! {
     static SCRATCH: RefCell<Scratch> = const { RefCell::new(Scratch::new()) };
@@ -41,6 +49,7 @@ pub fn with_scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
 #[derive(Debug)]
 pub struct Scratch {
     columns: ColumnCache,
+    lattice: LatticeCache,
     values: Vec<f64>,
 }
 
@@ -48,6 +57,7 @@ impl Scratch {
     const fn new() -> Self {
         Self {
             columns: ColumnCache::new(),
+            lattice: LatticeCache::new(),
             values: Vec::new(),
         }
     }
@@ -55,6 +65,11 @@ impl Scratch {
     /// The column cache.
     pub fn columns(&mut self) -> &mut ColumnCache {
         &mut self.columns
+    }
+
+    /// The lattice cache.
+    pub fn lattice(&mut self) -> &mut LatticeCache {
+        &mut self.lattice
     }
 
     /// A buffer of `len` values; its contents are left over from earlier use.
@@ -168,6 +183,65 @@ impl ColumnSlot {
     };
 }
 
+/// The 2D fields of single lattice points (a world model sampled every few blocks and
+/// interpolated between): each point computed once and read by every density batch and hook
+/// that reaches it, whichever chunk asked first. Direct-mapped by the point's coordinates.
+#[derive(Debug)]
+pub struct LatticeCache {
+    slots: Vec<LatticeSlot>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LatticeSlot {
+    key: Option<(ColumnOwner, [i32; 2])>,
+    values: [f32; LATTICE_FIELDS],
+}
+
+impl LatticeCache {
+    const fn new() -> Self {
+        Self { slots: Vec::new() }
+    }
+
+    /// The fields of lattice point `point` (in lattice units) for `owner`: cached, or made by
+    /// `fill` in the point's slot. `fill` gets them zeroed.
+    #[inline]
+    pub fn get_or_fill(
+        &mut self,
+        owner: ColumnOwner,
+        point: [i32; 2],
+        fill: impl FnOnce(&mut [f32; LATTICE_FIELDS]),
+    ) -> &[f32; LATTICE_FIELDS] {
+        const MASK: i32 = (1 << LATTICE_WINDOW_BITS) - 1;
+        if self.slots.is_empty() {
+            self.slots.resize(
+                LATTICE_SLOTS,
+                LatticeSlot {
+                    key: None,
+                    values: [0.0; LATTICE_FIELDS],
+                },
+            );
+        }
+        #[expect(clippy::cast_sign_loss, reason = "masked to 0..32")]
+        let index = (((point[1] & MASK) << LATTICE_WINDOW_BITS) | (point[0] & MASK)) as usize;
+        let key = Some((owner, point));
+        // In range: masked to the window, and the slots were made for all of it.
+        let slot = &mut self.slots[index];
+        if slot.key != key {
+            slot.key = key;
+            slot.values = [0.0; LATTICE_FIELDS];
+            fill(&mut slot.values);
+        }
+        &slot.values
+    }
+
+    /// Forgets every cached point (the memory is kept).
+    pub fn clear(&mut self) {
+        for slot in &mut self.slots {
+            slot.key = None;
+        }
+    }
+}
+
 /// A chunk's column fields, read-only. Column index: `z * 16 + x` (block in chunk).
 #[derive(Debug, Clone, Copy)]
 pub struct Columns<'a> {
@@ -267,6 +341,26 @@ mod tests {
         let c = cache.get_or_fill(ColumnOwner::unique(), POS, 99, |_| {});
         assert_eq!(c.field(MAX_FIELDS - 1).len(), COLUMNS);
         assert_eq!(c.field(MAX_FIELDS).len(), 0);
+    }
+
+    #[test]
+    fn lattice_points_fill_once_per_owner_and_point() {
+        let mut cache = LatticeCache::new();
+        let owner = ColumnOwner::unique();
+        let fill = |value: f32| move |v: &mut [f32; LATTICE_FIELDS]| v[1] = value;
+        assert_eq!(cache.get_or_fill(owner, [-3, 7], fill(1.0))[1], 1.0);
+        assert_eq!(
+            cache.get_or_fill(owner, [-3, 7], |_| panic!("cached"))[1],
+            1.0
+        );
+        // The same slot, another point or owner: filled again.
+        assert_eq!(cache.get_or_fill(owner, [29, 7], fill(2.0))[1], 2.0);
+        assert_eq!(
+            cache.get_or_fill(ColumnOwner::unique(), [29, 7], fill(3.0))[1],
+            3.0
+        );
+        cache.clear();
+        assert_eq!(cache.get_or_fill(owner, [29, 7], fill(4.0))[1], 4.0);
     }
 
     #[test]

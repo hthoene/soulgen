@@ -137,17 +137,21 @@ dependencies = [
 
 [[package]]
 name = "soulshale-abi"
-version = "0.1.0-beta.26"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1580c1fecf4355eb72808d113b9ee6a17067bbe06ffc5c63613e6c51c2fa93aa"
+version = "0.1.0-beta.34"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
+
+[[package]]
+name = "soulshale-keys"
+version = "1.0.0"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c82b44090a0516e9749bb05e0f23ca84618e145b075c3fac2f9bd8c0460101e0"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
 dependencies = [
  "soulshale-abi",
+ "soulshale-keys",
 ]
 
 [[package]]

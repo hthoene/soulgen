@@ -1,7 +1,7 @@
 //! SoulGen's built-in generation modules and the pipeline they form for a world.
 //!
 //! Each module owns one concern and is configured by its own section of the configuration
-//! (`docs/ARCHITECTURE.md`, "Modules"). Modules build on each other only in this order:
+//! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landform`] → [`terrain`] → [`surface`] →
 //! [`flora`]; [`tuning`] adjusts the built-in features.
 

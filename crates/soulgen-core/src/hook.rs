@@ -1,5 +1,5 @@
 //! Hooks: SoulGen's own part of a generation step, run on a chunk right after the built-in
-//! part of the same step (`docs/ARCHITECTURE.md`, "Pipeline").
+//! part of the same step (`docs/ARCHITECTURE.md`, "Who does what").
 
 use std::fmt;
 

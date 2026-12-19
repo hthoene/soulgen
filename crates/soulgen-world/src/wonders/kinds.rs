@@ -118,6 +118,7 @@ pub(super) const REGISTRY: [Entry; 18] = [
     Entry {
         options: |c| &c.sinter_terraces,
         kind: &SINTER_TERRACES,
+        shape: None,
     },
 ];
 

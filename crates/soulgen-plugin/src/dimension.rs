@@ -1,0 +1,131 @@
+//! The dimensions SoulGen generates and how its density functions map to each dimension's
+//! noise router. Each dimension has its own configuration folder, schema and world builder,
+//! so the Nether or the End can follow as new entries.
+
+use soulgen_config::Schema;
+use soulgen_core::block::Resolver;
+use soulgen_core::density::Role;
+use soulgen_core::pipeline::Pipeline;
+use soulgen_core::seed::WorldSeed;
+
+/// A dimension SoulGen generates.
+#[derive(Debug)]
+pub(crate) struct Dimension {
+    /// Its key (`minecraft:overworld`).
+    pub(crate) key: &'static str,
+    /// Its folder in the plugin's folder (presets and pinned worlds) and the prefix of its
+    /// density function types (`soulgen:overworld/offset`).
+    pub(crate) folder: &'static str,
+    /// The schema of its configuration.
+    pub(crate) schema: fn() -> Schema,
+    /// Builds a world's pipeline.
+    pub(crate) build:
+        fn(&soulgen_config::Config, WorldSeed, &dyn Resolver) -> soulgen_core::Result<Pipeline>,
+    /// The router inputs SoulGen replaces.
+    pub(crate) inputs: &'static [Input],
+}
+
+/// A density function of the host's noise settings and what SoulGen gives in its place.
+#[derive(Debug)]
+pub(crate) struct Input {
+    /// The type's name after the dimension's folder (`offset`).
+    pub(crate) name: &'static str,
+    /// The noise router field or `worldgen/density_function` key it replaces.
+    pub(crate) target: &'static str,
+    /// The value.
+    pub(crate) source: Source,
+}
+
+/// Where an input's value comes from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Source {
+    /// A density function of the pipeline, as `value * scale + add`.
+    Role { role: Role, scale: f32, add: f32 },
+    /// The same value everywhere.
+    Constant(f32),
+}
+
+impl Source {
+    const fn role(role: Role) -> Self {
+        Source::Role {
+            role,
+            scale: 1.0,
+            add: 0.0,
+        }
+    }
+}
+
+/// The Overworld on Vanilla's `minecraft:overworld` noise settings. Its `depth` is
+/// `(128 - y) / 128 + offset`, zero at the surface: an offset of `(surface - 128) / 128` puts
+/// the surface where SoulGen's model has it, and with it biomes (cave biomes by depth),
+/// aquifers and surface rules. `sloped_cheese` is the terrain density inside the caves and
+/// the slides of `final_density`. `factor` only scales the preliminary surface estimate
+/// (`depth * factor`), whose zero stays at the surface. Vanilla's continents, erosion and
+/// ridges were used only by these, so they are no longer computed.
+const OVERWORLD: Dimension = Dimension {
+    key: "minecraft:overworld",
+    folder: "overworld",
+    schema: soulgen_world::config::schema,
+    build: soulgen_world::build,
+    inputs: &[
+        Input {
+            name: "offset",
+            target: "minecraft:overworld/offset",
+            source: Source::Role {
+                role: Role::Surface,
+                scale: 1.0 / 128.0,
+                add: -1.0,
+            },
+        },
+        Input {
+            name: "factor",
+            target: "minecraft:overworld/factor",
+            source: Source::Constant(4.0),
+        },
+        Input {
+            name: "sloped_cheese",
+            target: "minecraft:overworld/sloped_cheese",
+            source: Source::role(Role::Terrain),
+        },
+        Input {
+            name: "temperature",
+            target: "temperature",
+            source: Source::role(Role::Temperature),
+        },
+        Input {
+            name: "vegetation",
+            target: "vegetation",
+            source: Source::role(Role::Humidity),
+        },
+        Input {
+            name: "continents",
+            target: "continents",
+            source: Source::role(Role::Continentalness),
+        },
+        Input {
+            name: "erosion",
+            target: "erosion",
+            source: Source::role(Role::Erosion),
+        },
+        Input {
+            name: "ridges",
+            target: "ridges",
+            source: Source::role(Role::Ridges),
+        },
+    ],
+};
+
+/// Every dimension SoulGen generates.
+pub(crate) const DIMENSIONS: &[Dimension] = &[OVERWORLD];
+
+/// The dimension with key `key`.
+pub(crate) fn find(key: &str) -> Option<&'static Dimension> {
+    DIMENSIONS.iter().find(|d| d.key == key)
+}
+
+impl Dimension {
+    /// The density function type of `input` without the plugin's namespace.
+    pub(crate) fn type_name(&self, input: &Input) -> String {
+        format!("{}/{}", self.folder, input.name)
+    }
+}

@@ -1,18 +1,25 @@
-//! The generator of one world: SoulGen's pipeline behind Soulshale's `ChunkGenerator`.
+//! The generator of one world: SoulGen's pipeline behind Soulshale's `ChunkGenerator`, and its
+//! density functions behind the density function types the plugin registers.
 
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use soulgen_config::{Config, ConfigError, pin};
 use soulgen_core::chunk::ChunkData;
+use soulgen_core::density::Grid;
 use soulgen_core::hook::Step;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
+use soulshale_plugin::BlockPos;
 use soulshale_plugin::abi::slots::{GenStepMask, gen_step};
 use soulshale_plugin::prelude::*;
-use soulshale_plugin::slots::{ChunkGenerator, GenChunkView, GenWorldView};
+use soulshale_plugin::slots::{
+    ChunkGenerator, Density, DensityFunction, DensityGrid, GenChunkView, GenWorldView,
+};
 
+use crate::dimension::{self, Dimension, Input, Source};
 use crate::resolve::HostResolver;
 
 /// The built-in parts that always run: SoulGen shapes them, it does not replace them
@@ -33,48 +40,181 @@ const STEPS: [(Step, u32); 3] = [
 ];
 
 thread_local! {
-    /// The biome cells of the chunk in hand: the SDK lends blocks and biomes one at a time,
-    /// so biomes are copied here, reused across calls.
-    static BIOMES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    /// The positions a hook marked for post-processing, reused across calls.
+    static MARKS: RefCell<(Vec<[i32; 3]>, Vec<BlockPos>)> =
+        const { RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// The worlds whose generator exists, by (world, dimension): the density functions of a world
+/// are created after its generator and share its pipeline.
+static WORLDS: Mutex<Vec<(String, String, Weak<World>)>> = Mutex::new(Vec::new());
+
+/// What SoulGen generates for one world's dimension.
+#[derive(Debug)]
+struct World {
+    dimension: &'static Dimension,
+    pipeline: Pipeline,
 }
 
 /// SoulGen's generator for one world.
 #[derive(Debug)]
 struct SoulGenGenerator {
-    pipeline: Pipeline,
+    world: Arc<World>,
 }
 
 /// Creates the generator of a world (`plugin:soulgen[:<preset>]`); `dir` is the plugin's folder.
+/// An unsupported dimension or an invalid configuration refuses the world.
 pub(crate) fn create(dir: &Path, world: &GenWorldView<'_>) -> Result<Box<dyn ChunkGenerator>> {
-    let config = world_config(dir, world).map_err(|e| {
+    let refuse = |why: String| {
         Error::msg(format!(
-            "SoulGen cannot generate {}: invalid configuration: {e}",
-            world.name()
+            "SoulGen cannot generate {} ({}): {why}",
+            world.name(),
+            world.dimension()
+        ))
+    };
+    let dimension = dimension::find(world.dimension()).ok_or_else(|| {
+        refuse(format!(
+            "it generates only {} so far",
+            dimension::DIMENSIONS
+                .iter()
+                .map(|d| d.key)
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     })?;
+    let config = world_config(dir, dimension, world)
+        .map_err(|e| refuse(format!("invalid configuration: {e}")))?;
     let resolver = HostResolver {
         biomes: world.biomes(),
     };
-    let pipeline = soulgen_world::build(&config, WorldSeed::new(world.seed()), &resolver)
-        .map_err(|e| Error::msg(format!("SoulGen cannot generate {}: {e}", world.name())))?;
-    Ok(Box::new(SoulGenGenerator { pipeline }))
+    let pipeline = (dimension.build)(&config, WorldSeed::new(world.seed()), &resolver)
+        .map_err(|e| refuse(e.to_string()))?;
+    let shared = Arc::new(World {
+        dimension,
+        pipeline,
+    });
+    let mut worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
+    worlds.retain(|(name, dim, w)| {
+        w.strong_count() > 0 && !(name == world.name() && dim == world.dimension())
+    });
+    worlds.push((
+        world.name().to_owned(),
+        world.dimension().to_owned(),
+        Arc::downgrade(&shared),
+    ));
+    Ok(Box::new(SoulGenGenerator { world: shared }))
 }
 
-/// The world's pinned configuration, or its preset's (`plugin:soulgen:<preset>`), pinned now.
-fn world_config(dir: &Path, world: &GenWorldView<'_>) -> Result<Config, ConfigError> {
+/// The world's pinned configuration, or its preset's (`plugin:soulgen:<preset>`), pinned now,
+/// in the dimension's folder.
+fn world_config(
+    dir: &Path,
+    dimension: &Dimension,
+    world: &GenWorldView<'_>,
+) -> Result<Config, ConfigError> {
     pin::world_config(
-        &soulgen_world::config::schema(),
-        dir,
+        &(dimension.schema)(),
+        &dir.join(dimension.folder),
         world.name(),
         world.generator_id(),
     )
+}
+
+/// Creates the instance of density function type `input` of `dimension` for a world whose
+/// generator is SoulGen's.
+pub(crate) fn create_density(
+    dimension: &'static Dimension,
+    input: &'static Input,
+    world: &GenWorldView<'_>,
+) -> Result<Density> {
+    let shared = WORLDS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(name, dim, _)| name == world.name() && dim == world.dimension())
+        .and_then(|(_, _, w)| w.upgrade())
+        .filter(|w| std::ptr::eq(w.dimension, dimension))
+        .ok_or_else(|| {
+            Error::msg(format!(
+                "density function soulgen:{} needs SoulGen's generator in {} ({})",
+                dimension.type_name(input),
+                world.name(),
+                world.dimension()
+            ))
+        })?;
+    let (function, min, max, columns) = match input.source {
+        Source::Constant(value) => (Sampler::Constant(value), value, value, true),
+        Source::Role { role, scale, add } => {
+            let index = shared
+                .pipeline
+                .densities()
+                .iter()
+                .position(|d| d.role() == role)
+                .ok_or_else(|| Error::msg(format!("SoulGen has no {role:?} density function")))?;
+            let density = &shared.pipeline.densities()[index];
+            let (lo, hi) = density.bounds();
+            let (a, b) = (lo * scale + add, hi * scale + add);
+            let columns = !density.depends_on_y();
+            let sampler = Sampler::Pipeline {
+                world: Arc::clone(&shared),
+                index,
+                scale,
+                add,
+            };
+            (sampler, a.min(b), a.max(b), columns)
+        }
+    };
+    let density = Density::new(function, min, max);
+    Ok(if columns { density.columns() } else { density })
+}
+
+/// A density function instance of one world.
+#[derive(Debug)]
+enum Sampler {
+    Constant(f32),
+    Pipeline {
+        world: Arc<World>,
+        index: usize,
+        scale: f32,
+        add: f32,
+    },
+}
+
+impl DensityFunction for Sampler {
+    fn sample(&self, grid: &DensityGrid, out: &mut [f32]) -> Result<()> {
+        match self {
+            Sampler::Constant(value) => out.fill(*value),
+            Sampler::Pipeline {
+                world,
+                index,
+                scale,
+                add,
+            } => {
+                let grid = Grid {
+                    min: grid.min,
+                    step: grid.step,
+                    count: grid.count,
+                };
+                if let Some(density) = world.pipeline.densities().get(*index) {
+                    density.sample(&grid, out);
+                }
+                #[expect(clippy::float_cmp, reason = "skips the identity exactly")]
+                if *scale != 1.0 || *add != 0.0 {
+                    for v in out.iter_mut() {
+                        *v = *v * *scale + *add;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ChunkGenerator for SoulGenGenerator {
     fn steps(&self) -> GenStepMask {
         let plugin = STEPS
             .iter()
-            .filter(|(step, _)| self.pipeline.has_step(*step))
+            .filter(|(step, _)| self.world.pipeline.has_step(*step))
             .fold(0, |mask, (_, flag)| mask | flag);
         GenStepMask {
             size: soulshale_plugin::record_size::<GenStepMask>(),
@@ -83,26 +223,49 @@ impl ChunkGenerator for SoulGenGenerator {
         }
     }
 
+    fn densities(&self) -> Vec<(String, String)> {
+        let dimension = self.world.dimension;
+        dimension
+            .inputs
+            .iter()
+            .map(|input| {
+                (
+                    input.target.to_owned(),
+                    format!("soulgen:{}", dimension.type_name(input)),
+                )
+            })
+            .collect()
+    }
+
     fn step(&self, step: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {
         let Some(&(step, _)) = STEPS.iter().find(|(_, flag)| *flag == step) else {
             return Ok(());
         };
-        BIOMES.with_borrow_mut(|biomes| {
+        MARKS.with_borrow_mut(|(marks, positions)| {
             for view in chunks.iter_mut() {
-                biomes.clear();
-                biomes.extend_from_slice(view.biomes());
-                let mut chunk = ChunkData {
-                    pos: ChunkPos {
-                        x: view.x(),
-                        z: view.z(),
-                    },
-                    radius: view.radius(),
-                    min_y: view.min_y(),
-                    height: view.height(),
-                    blocks: view.blocks(),
-                    biomes,
+                marks.clear();
+                let pos = ChunkPos {
+                    x: view.x(),
+                    z: view.z(),
                 };
-                self.pipeline.run(step, &mut chunk);
+                let (radius, min_y, height) = (view.radius(), view.min_y(), view.height());
+                let (blocks, biomes) = view.parts();
+                let mut chunk = ChunkData {
+                    pos,
+                    radius,
+                    min_y,
+                    height,
+                    blocks,
+                    biomes,
+                    marks,
+                };
+                self.world.pipeline.run(step, &mut chunk);
+                if !marks.is_empty() {
+                    positions.clear();
+                    positions.extend(marks.iter().map(|&[x, y, z]| BlockPos { x, y, z }));
+                    // Only a host without marks refuses them: the blocks stay as written.
+                    let _ = view.mark_post_processing(positions);
+                }
             }
         });
         Ok(())

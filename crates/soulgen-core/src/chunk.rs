@@ -20,6 +20,9 @@ pub struct ChunkData<'a> {
     pub blocks: &'a mut [u32],
     /// Biome ids of the 4×4×4 cells.
     pub biomes: &'a mut [u32],
+    /// Absolute positions marked for post-processing ([`Self::mark`]); the host is told after
+    /// the hook ran.
+    pub marks: &'a mut Vec<[i32; 3]>,
 }
 
 impl ChunkData<'_> {
@@ -44,6 +47,22 @@ impl ChunkData<'_> {
         }
     }
 
+    /// Marks the block at `(x, y, z)` (as in [`Self::set`]) for post-processing when its chunk
+    /// becomes full: placed water or lava flows, fences, walls and vines connect to their
+    /// neighbours. Positions outside are ignored.
+    pub fn mark(&mut self, x: usize, y: i32, z: usize) {
+        if self.index(x, y, z).is_none() {
+            return;
+        }
+        let (Ok(dx), Ok(dz)) = (i32::try_from(x), i32::try_from(z)) else {
+            return;
+        };
+        let r = i32::try_from(self.radius).unwrap_or(0);
+        let x0 = (self.pos.x - r) * 16;
+        let z0 = (self.pos.z - r) * 16;
+        self.marks.push([x0 + dx, y, z0 + dz]);
+    }
+
     #[inline(always)]
     fn index(&self, x: usize, y: i32, z: usize) -> Option<usize> {
         let w = self.width();
@@ -60,13 +79,15 @@ mod tests {
     fn set_and_get_stay_inside_the_arrays() {
         let mut blocks = vec![0; 16 * 16 * 8];
         let mut biomes = vec![0; 4 * 4 * 2];
+        let mut marks = Vec::new();
         let mut chunk = ChunkData {
-            pos: ChunkPos { x: 0, z: 0 },
+            pos: ChunkPos { x: 1, z: -1 },
             radius: 0,
             min_y: -4,
             height: 8,
             blocks: &mut blocks,
             biomes: &mut biomes,
+            marks: &mut marks,
         };
         chunk.set(15, 3, 15, BlockId(7));
         chunk.set(16, 0, 0, BlockId(9));
@@ -74,5 +95,8 @@ mod tests {
         assert_eq!(chunk.get(15, 3, 15), Some(BlockId(7)));
         assert_eq!(chunk.get(0, -5, 0), None);
         assert!(!chunk.blocks.contains(&9));
+        chunk.mark(2, 3, 4);
+        chunk.mark(16, 3, 4);
+        assert_eq!(chunk.marks, &[[18, 3, -12]]);
     }
 }

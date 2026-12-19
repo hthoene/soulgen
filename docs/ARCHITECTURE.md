@@ -202,9 +202,11 @@ Oceans are what lies between continents, so they are large by construction.
 
 ## 8. Configuration
 
-- **Format**: TOML. Files in the plugin's folder (`plugins/soulgen/`): `presets/<name>.toml`
-  and the pinned `worlds/<world>.toml` (a `config.toml` follows with the first option that is
-  not per world). A world chooses a preset by its generator id:
+- **Format**: TOML. Files in the plugin's folder (`plugins/soulgen/`), one folder per dimension
+  with its own schema (`overworld/`; the Nether and the End may follow):
+  `<dimension>/presets/<name>.toml` and the pinned `<dimension>/worlds/<world>.toml` (a
+  `config.toml` follows with the first option that is not per world). A dimension SoulGen does
+  not generate refuses the world. A world chooses a preset by its generator id:
   `generator = "plugin:soulgen:<preset>"` (no id: `default`).
 - **Layers**: built-in defaults < built-in preset (`default`, `calm`, `epic`, ...) < the
   server's preset file. Every value has a compiled-in default; a file names only what it

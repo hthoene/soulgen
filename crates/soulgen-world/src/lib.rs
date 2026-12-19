@@ -20,20 +20,26 @@ pub mod surface;
 pub mod terrain;
 pub mod tuning;
 
+use std::sync::Arc;
+
 use soulgen_config::Config;
 use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
-/// The pipeline of a world. Without modules yet it is empty: the world is Soulshale's
-/// built-in generation.
+/// The pipeline of a world: the world model's terrain and climate as density functions.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
 ) -> soulgen_core::Result<Pipeline> {
-    let _ = (config, seed, resolver);
-    Ok(Pipeline::default())
+    let _ = resolver;
+    let model = Arc::new(model::Model::new(config, seed)?);
+    let mut pipeline = Pipeline::default();
+    for density in terrain::densities(&model) {
+        pipeline.add_density(density);
+    }
+    Ok(pipeline)
 }
 
 /// A noise value or block count as stored in fields (`f32`): fields need no more precision.

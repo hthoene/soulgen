@@ -19,7 +19,9 @@ pub(crate) struct Args {
     pub(crate) rotate: Option<u8>,
     pub(crate) threads: Option<usize>,
     pub(crate) out: Option<String>,
-    only: Option<String>,
+    pub(crate) seed: Option<i64>,
+    pub(crate) config: Option<String>,
+    pub(crate) only: Option<String>,
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -59,8 +61,14 @@ impl Args {
                 "threads" => args.threads = Some(one(value, flag)?),
                 "out" => args.out = Some(value.clone()),
                 "only" => args.only = Some(value.clone()),
+                "seed" => args.seed = Some(one(value, flag)?),
+                "config" => args.config = Some(value.clone()),
                 _ => return Err(format!("unknown option --{flag}").into()),
             }
+        }
+        // `fields` draws from the generator, not from a world folder.
+        if positional.first().is_some_and(|c| c == "fields") {
+            positional.push(String::new());
         }
         let [command, world] =
             <[String; 2]>::try_from(positional).map_err(|_| "expected <command> <world>")?;
@@ -164,5 +172,7 @@ mod tests {
             .unwrap();
         assert_eq!((a.x0, a.z0, a.width, a.depth), (-22, -12, 64, 64));
         assert!(parse("maps w").area().unwrap().is_none());
+        let f = parse("fields --seed -5 --center 0,0 --size 64");
+        assert_eq!((f.command.as_str(), f.seed), ("fields", Some(-5)));
     }
 }

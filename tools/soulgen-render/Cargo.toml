@@ -1,6 +1,6 @@
 [package]
 name = "soulgen-render"
-description = "Renders maps, cross-sections and isometric views of Anvil worlds to PNG."
+description = "Renders maps, cross-sections and isometric views of Anvil worlds, and field maps of SoulGen's world model, to PNG."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 soulgen-anvil.workspace = true
+soulgen-config.workspace = true
+soulgen-core.workspace = true
+soulgen-world.workspace = true
 png.workspace = true
 rustc-hash.workspace = true
 

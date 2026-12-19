@@ -274,6 +274,9 @@ not of generation order, thread count, cache state, time or platform.
 - **Fields** (fast, pure SoulGen): `soulgen-core` and the world model run without a server.
   Tools render height, water, rivers, climate and landform maps and cross-sections of a
   thousand chunks in seconds. This is how terrain is tuned and shown to the user.
+  `soulgen_core::field::WorldModel` is the interface (per column and per area, batched,
+  multithreaded, only the fields asked for); `soulgen_world::model::Model` composes the modules
+  into it; `soulgen-render fields --seed N` draws its maps as PNG.
 - **Full worlds** (exact): a Soulshale server with the plugin pregenerates an area
   (`/soulshale pregen`) and the renderer (#4) and coverage checker (#5) read its region files.
   Used for the guarantees of section 7 and for screenshots of the real world.

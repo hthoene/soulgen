@@ -4,6 +4,7 @@
 //! soulgen-render maps    <world> [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only surface,biomes,height] [--out DIR]
 //! soulgen-render section <world> --from X,Z --to X,Z [--ymin Y] [--ymax Y] [--zoom N] [--out FILE]
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
+//! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--out DIR]
 //! ```
 #![forbid(unsafe_code)]
 
@@ -11,6 +12,7 @@ mod args;
 mod biome;
 mod canvas;
 mod column;
+mod fields;
 mod font;
 mod iso;
 mod maps;
@@ -39,6 +41,13 @@ USAGE:
                                  [--ymin Y] [--ymax Y] [--out FILE]
       Isometric 3D view (default centre 0,0, size 256, 4 pixels per block edge, seen from
       the south-east; --rotate turns the view by quarter turns; FILE iso.png).
+  soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
+                         [--scale N] [--only MAPS] [--out DIR]
+      Maps of SoulGen's world model, no server or world needed: DIR/<map>.png. MAPS: height,
+      water, landform, climate (= temperature, humidity, continentalness, erosion, ridges) or
+      any field (river, water_level, ...); default height,water,temperature,humidity,landform.
+      Default seed 0, configuration the defaults, area 8192 blocks around 0,0, scale fits into
+      2048 pixels.
 
   --threads N   worker threads (default: all cores)
 ";
@@ -60,12 +69,17 @@ fn main() -> std::process::ExitCode {
 
 fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse(raw)?;
-    let world = World::open(&args.world)?;
     let threads = match args.threads {
         Some(n) => n,
         None => std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
     };
     let started = Instant::now();
+    if args.command == "fields" {
+        let out = render_fields(&args, threads)?;
+        println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
+        return Ok(());
+    }
+    let world = World::open(&args.world)?;
     let written = match args.command.as_str() {
         "maps" => {
             let area = match args.area()? {
@@ -112,4 +126,39 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         started.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+/// The `fields` command: maps of the world model; returns the folder written.
+fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::error::Error>> {
+    let config = match &args.config {
+        Some(path) => soulgen_config::Config::from_toml(&std::fs::read_to_string(path)?)
+            .map_err(|e| format!("{path}: {e}"))?,
+        None => soulgen_config::Config::default(),
+    };
+    let seed = args.seed.unwrap_or(0);
+    let model =
+        soulgen_world::model::Model::new(&config, soulgen_core::seed::WorldSeed::new(seed))?;
+    let area = args
+        .area()?
+        .unwrap_or_else(|| Area::centered((0, 0), (8192, 8192)));
+    let longest = area.width.max(area.depth);
+    let blocks_per_pixel = args.scale.unwrap_or_else(|| longest.div_ceil(2048)).max(1);
+    let maps = fields::parse_maps(args.only.as_deref())?;
+    let request = fields::Request {
+        area,
+        blocks_per_pixel,
+        maps: &maps,
+        threads,
+        caption: format!(
+            "SEED {seed}  X {}..{}  Z {}..{}  1 PX = {blocks_per_pixel} BLOCK{}",
+            area.x0,
+            area.x1(),
+            area.z0,
+            area.z1(),
+            if blocks_per_pixel == 1 { "" } else { "S" }
+        ),
+    };
+    let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
+    fields::render(&model, &request, &dir)?;
+    Ok(dir.display().to_string())
 }

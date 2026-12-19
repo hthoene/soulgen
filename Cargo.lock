@@ -340,6 +340,9 @@ dependencies = [
  "png",
  "rustc-hash",
  "soulgen-anvil",
+ "soulgen-config",
+ "soulgen-core",
+ "soulgen-world",
 ]
 
 [[package]]

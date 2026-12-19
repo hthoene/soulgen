@@ -1,0 +1,295 @@
+# SoulGen architecture
+
+SoulGen is a native Rust plugin (cdylib) for Soulshale that generates the overworld. Its goal
+is landscapes: big continents and oceans, mountains, deep river valleys, waterfalls, dense
+jungle with paths, realistic trees. It adds no structures, and it keeps the world fully
+playable: every Vanilla biome, every block of each biome, every structure, ores rarer than
+Vanilla where configured.
+
+This document fixes the design before features are built. [CODE_GUIDELINES.md](CODE_GUIDELINES.md)
+says how the code is written, [ROADMAP.md](ROADMAP.md) in which order it is built. The analysis
+of Soulshale's generator API this design rests on is
+[design/soulshale-api-gaps.md](design/soulshale-api-gaps.md) (#6).
+
+## 1. The central decision: shape Vanilla's engine, do not replace it
+
+Soulshale generates a chunk in steps (`gen_step`): biomes, noise (terrain shape with noise
+caves, aquifers and ore veins), surface rules with carvers, features with structures, mobs. A
+plugin generator chooses per step whether the built-in part runs, and may add its own part,
+which runs right after the built-in one.
+
+The terrain shape cannot simply be replaced (plugin `NOISE`): the built-in noise step also
+makes noise caves, aquifers and ore veins, and structures (villages, outposts, ruins, ancient
+cities) take their heights and terrain adaptation (the "beard") from the built-in terrain. A
+plugin terrain makes villages float, removes caves and raw ore blocks and leaves the surface
+rules looking at the wrong ground.
+
+**SoulGen therefore supplies its terrain and climate as density functions** that replace the
+inputs of the built-in noise router (offset, factor, jaggedness, the 3D terrain density;
+continents, erosion, ridges, temperature, vegetation). Everything built-in then follows
+SoulGen's terrain and climate by itself: biome choice, noise caves, aquifers, ore veins,
+surface rules, carvers, features, structure placement and beards, `/locate`, the spawn search.
+SoulGen adds only what Vanilla's engine cannot express: water of rivers and lakes above sea
+level, waterfalls, riverbeds and paths, its own trees.
+
+This needs one Soulshale extension (ROADMAP, PR S2): plugin density function types and a
+per-generator map "router input → plugin density function". It is additive to the plugin ABI.
+SoulGen never ships a copy of Vanilla's `noise_settings` (Mojang data): it names the inputs it
+replaces, the host keeps the rest of the dimension's router.
+
+Rejected alternative (kept as fallback if S2 is not accepted): SoulGen generates the terrain
+itself and re-implements caves, aquifers and ore veins, plus host hooks for structure heights
+and beards (gap analysis, alternative B). It doubles the terrain model and loses exactness.
+
+## 2. Who does what
+
+| Step (`gen_step`) | Built-in part | SoulGen's part | Why |
+|---|---|---|---|
+| `BIOMES` | on | none | Vanilla's biome table on SoulGen's climate: every biome exists, structures and `/locate` agree |
+| `NOISE` | on, with SoulGen's density functions | hook: water of rivers and lakes above sea level, waterfalls | caves, aquifers, ore veins and beards stay Vanilla's |
+| `SURFACE` (+ carvers) | on | hook: riverbeds, banks, jungle paths, cliff faces | every biome's surface blocks stay; SoulGen refines |
+| `CAVES` | on | none | carvers run on the shaped terrain |
+| `DECORATIONS` | on, filtered (PR S4) | none | flowers, grass, ores, geodes, springs, ...; Vanilla trees off where SoulGen grows its own, diamonds scaled |
+| `STRUCTURES` | on | none | every structure, unchanged |
+| `POPULATE` | – | trees, vegetation on paths, waterfall details | after features, on the 3×3 chunks around each chunk |
+| `MOBS` | on | none | spawns follow the biomes |
+| `BEDROCK` | – (built-in surface makes it) | none | |
+
+```mermaid
+flowchart LR
+    subgraph SoulGen
+        M[World model<br/>continents, climate,<br/>hydrology, landforms]
+        D[Density functions]
+        HN[Noise hook<br/>river and lake water]
+        HS[Surface hook<br/>riverbeds, paths]
+        HP[Populate hook<br/>trees]
+        FT[Feature tuning]
+        M --> D & HN & HS & HP
+    end
+    subgraph Soulshale per chunk
+        B[Biomes] --> N[Noise: terrain, caves,<br/>aquifers, ore veins, beards]
+        N --> S[Surface rules, carvers]
+        S --> F[Features, structures]
+        F --> P[Populate] --> L[Light, mobs]
+    end
+    D -. sampled by .-> B & N
+    HN -. after .-> N
+    HS -. after .-> S
+    FT -. filters .-> F
+    HP -. in .-> P
+```
+
+## 3. Crates
+
+| Crate | Depends on | Holds |
+|---|---|---|
+| `soulgen-noise` | – | hashing, gradient and cell noise, fractal sums, domain warp; pure functions |
+| `soulgen-core` | noise | ids and `Resolver`, `ChunkData`, `Density`, `Hook`, `Pipeline`, caches, headless runs |
+| `soulgen-config` | serde, toml | the typed configuration, defaults, presets, validation |
+| `soulgen-world` | core, noise, config | the modules (section 4) and `build`, which makes a world's pipeline |
+| `soulgen-plugin` | core, config, world, `soulshale-plugin` | the cdylib: registration, `ChunkGenerator` adapter, density function export, config files |
+| `soulgen-anvil` (#4) | – | read-only region file reader for tools |
+| `tools/*` | the above | renderer (#4), coverage checker (#5), benchmarks |
+
+Only `soulgen-plugin` knows Soulshale. Everything else runs headless, which keeps tools and
+tests fast and the core portable.
+
+## 4. Modules and extension
+
+A module owns one concern of the world. The built-in ones, in dependency order:
+
+```mermaid
+flowchart LR
+    C[continents] --> CL[climate] --> H[hydrology] --> LF[landforms] --> T[terrain] --> SU[surface] --> FL[flora]
+    C --> H
+    C --> T
+    H --> T & SU & FL
+    TU[tuning]
+```
+
+| Module | Output |
+|---|---|
+| `continents` | land/ocean, coast distance, large-scale height, shelves, deep ocean, islands |
+| `climate` | temperature, humidity, continentalness, erosion, ridges: the biome inputs |
+| `hydrology` | per continent: drainage, river graph, lakes; per tile: river curves, widths, water levels, waterfalls |
+| `landforms` | shapes of land (plains, hills, mountains, plateaus, mesas, canyons, karst, ...), blended by weight |
+| `terrain` | the density functions (continents + landforms + valleys) and the noise hook (water) |
+| `surface` | the surface hook (riverbeds, banks, paths, cliffs) |
+| `flora` | trees and vegetation (populate hook), jungle path network |
+| `tuning` | the feature rules for the built-in features (trees off, ores scaled) |
+
+Rules:
+
+- **Roles are traits in `soulgen-core`**, introduced with the first module of each role
+  (`Continents`, `Climate`, `Hydrology`, `Landform`, `SurfacePart`, `TreeSpecies`, ...).
+  Single-choice roles (continents, climate, hydrology) have one implementation per world;
+  list roles (landforms, surface parts, tree species, decorators) have any number.
+- **A registry** in `soulgen-world` maps a name to a factory
+  `fn(&Section, &BuildContext) -> Result<Box<dyn Role>>`. The configuration names modules and
+  their parameters; `build` resolves them once per world.
+- **Adding a module** is a file (or a crate) implementing a role, one registry line, its config
+  section with defaults and validation, its doc comment and a test. No change to core or to
+  other modules.
+- **Dependencies point one way**: a module reads the outputs of earlier modules through their
+  role traits, never their internals, and never a later module.
+- **Compiled in, not loaded**: modules are Rust code linked into the plugin. No dynamic loading
+  or scripting: it would cost speed and safety for little gain; extending means adding a crate.
+- **Each module draws randomness only from its own seed** (`WorldSeed::derive("rivers")`), so a
+  new module never changes what others generate.
+
+## 5. Rivers
+
+Rivers are the special-attention feature: large, carved several blocks deep, flowing downhill,
+always reaching an ocean (or a lake).
+
+Rivers need a global view: where water flows depends on the land far upstream. An unbounded
+world has no "whole map", so SoulGen bounds the problem with **finite continents**: the world
+is a jittered grid of continent cells (default 8192 blocks, configurable); each cell holds one
+continent, an archipelago or open ocean, and its land stays inside the cell with an ocean margin.
+The drainage of a continent is then computed from its cell alone, once, on a coarse lattice.
+
+```mermaid
+flowchart TB
+    A[Continent cell: coarse lattice<br/>64-block spacing, height from continents + landforms] --> B[Priority flood from the coast:<br/>fills depressions into lakes, one downhill receiver per node]
+    B --> C[Flow accumulation with rainfall from climate]
+    C --> D[Light stream-power erosion on the lattice:<br/>dendritic valleys]
+    D --> E[River graph: nodes over a discharge threshold,<br/>Strahler order gives width and depth]
+    E --> F[Water level per node: never rising downstream,<br/>sea level at the mouth; drops over a limit become waterfalls]
+    F --> G[Per 256-block tile: curves through the nodes with meanders,<br/>a pure function of each edge: seamless between tiles]
+    G --> H[Density: valley profile around the curve]
+    G --> I[Noise hook: water from bed to level, waterfalls]
+    G --> J[Surface hook: gravel, sand, clay, mud beds and banks]
+```
+
+- **Depth and width**: from the river's order: small streams 2–4 blocks wide and 2–3 deep,
+  big rivers 20–40 wide and 8–12 deep in a wider valley. Configurable per order.
+- **Water levels**: Minecraft water is flat. A river is a chain of flat reaches; gentle slopes
+  become one-block steps (small rapids), drops above the waterfall threshold become waterfalls
+  with a plunge pool. Below sea level the built-in aquifer fills the channel with the sea.
+- **Lakes**: depressions the flood fills; their level is the outlet's height, their shoreline
+  follows the terrain.
+- **Mouths**: the river widens into an estuary at the coast; deltas are a later option.
+- **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
+  chooses `river` / `frozen_river` there.
+- **Cost**: a continent plan is about 16k lattice nodes (8192-block cell): well under 1 MiB and
+  about 100 ms, computed once by the first thread that needs it.
+
+## 6. Oceans
+
+Oceans are what lies between continents, so they are large by construction.
+
+- Profile from the coast distance (computed on the continent lattice): beach or cliff,
+  continental shelf (sea level −5 to −25), slope, deep ocean floor (−35 to −55), with trenches,
+  seamounts and volcanic islands from noise.
+- Ocean biomes follow from SoulGen's continentalness (deep vs. normal) and temperature (warm,
+  lukewarm, cold, frozen); mushroom islands come from rare spots of very low continentalness.
+- Structures need: deep ocean areas wide enough for monuments, floors for shipwrecks and ruins
+  (the host derives `OCEAN_FLOOR_WG` from the blocks).
+- Coral reefs, kelp, seagrass, icebergs are Vanilla features of those biomes and stay.
+
+## 7. Biomes, blocks, structures, ores: the playability guarantees
+
+| Guarantee | How | Checked by |
+|---|---|---|
+| Every Vanilla biome exists | Vanilla's biome table chooses; SoulGen's climate inputs must cover its whole parameter space, including cave biomes (lush, dripstone, deep dark), peaks and mushroom fields | biome census of a large area per default seed (tool, ROADMAP W6) |
+| Every block of each biome appears in it | surface rules, features, ore veins stay Vanilla's; what SoulGen replaces (trees) uses at least the same blocks (logs, leaves, vines, cocoa, bee nests, mangrove roots, propagules, moss, ...) | coverage checker (#5) on a generated test world against the Vanilla inventory |
+| Every structure, sitting correctly | built-in structures with SoulGen's biomes, heights and beards (section 1) | `/locate` of every structure on a test world |
+| Wealth not easy | Vanilla ore features scaled by the feature rules: diamonds 0.5× by default, every ore configurable; ore veins and loot unchanged | ore counts per volume against a Vanilla world |
+
+## 8. Configuration
+
+- **Format**: TOML. Files in the plugin's folder: `config.toml` (global options) and
+  `presets/<name>.toml`. A world chooses a preset by its generator id:
+  `generator = "plugin:soulgen:<preset>"` (no id: `default`).
+- **Layers**: built-in defaults < built-in preset (`default`, `calm`, `epic`, ...) < the
+  server's preset file. Every value has a compiled-in default; a file names only what it
+  changes.
+- **Schema**: one typed struct per module section (`[continents]`, `[rivers]`, `[oceans]`,
+  `[[landforms]]`, `[trees.*]`, `[ores]`, ...), `serde` with `deny_unknown_fields`, a format
+  `version`.
+- **Validation**: ranges and cross-field rules per section; all problems are reported at once
+  with their paths (`rivers.depth.max: 40 is above 24`). An invalid configuration refuses the
+  world with that message: never a silent fallback to other terrain.
+- **Pinning**: the effective configuration of a world is written next to its preset
+  (`worlds/<world>.toml`) when the world is created and used from then on, so editing a preset
+  never cuts seams into existing worlds. Re-pinning is an explicit action.
+- **Documentation**: every option has a doc comment that is its documentation; a generated
+  reference lists all options with defaults and ranges.
+
+## 9. Memory and speed
+
+Test server: 6 cores, 4 GiB RAM for everything. SoulGen's budget (default configuration,
+release build, measured by the benchmarks of ROADMAP T2; the numbers are targets to verify, not
+results):
+
+| Item | Budget |
+|---|---|
+| Heap per world, steady state | ≤ 32 MiB in total |
+| Continent plan cache | ≤ 8 plans, ≤ 1 MiB each |
+| Region tile cache (river curves, lakes, paths; 256×256 blocks) | ≤ 128 tiles, ≤ 96 KiB each |
+| Scratch per generation thread | ≤ 512 KiB, allocated once |
+| Allocation proportional to world size | none |
+| SoulGen's share of the noise step (density functions) | ≤ 0.5 ms per chunk |
+| Noise, surface hooks | ≤ 0.2 ms per chunk each |
+| Populate hook | ≤ 0.5 ms per chunk |
+| Continent plan / region tile | ≤ 200 ms / ≤ 5 ms, once each |
+| Chunk rate on the test server | ≥ 90 % of a Vanilla-generated world |
+
+How:
+
+- **Levels of caching**, each bounded and safe to evict (recomputing gives the same result):
+  1. noise: pure functions, no cache;
+  2. columns: per thread, the 2D values (height, water level, river distance, climate) of the
+     chunk in hand, reused by every density batch and hook for that chunk;
+  3. region tiles: shared, sharded LRU of `Arc<Tile>`; a per-key `OnceLock` computes each
+     tile once outside the lock while other threads wait for it;
+  4. continent plans: the same pattern, few entries.
+- **Density functions are mostly 2D**: the 3D terrain density is a column value plus a cheap
+  vertical term; 3D noise only where landforms ask for overhangs and arches.
+- **Batches**: the host samples density functions on whole batches (cell corners of a chunk),
+  never per block. Hooks loop over columns, then Y, writing ids resolved at build time.
+- **No allocation on the hot path** in steady state; no locks other than the cache maps; no
+  threads of our own: the server's world generation threads call SoulGen concurrently, the
+  model is immutable and `Send + Sync`.
+- **The host's cost**: it copies chunk arrays in and out of every plugin step (populate: 3×3
+  chunks per area). SoulGen enables a step only when a module needs it; a Y band for populate
+  is proposed to Soulshale only if the benchmarks show the copy matters.
+
+## 10. Determinism
+
+Everything SoulGen generates is a function of (seed, effective configuration, position) only:
+not of generation order, thread count, cache state, time or platform.
+
+- Randomness from `hash::derive(seed, name)` and coordinate hashes; no RNG state shared between
+  chunks.
+- No `std::collections::HashMap`/`HashSet` (random iteration order; clippy forbids them).
+- Floating point: basic operations only, or `libm` for transcendental functions (the same bits
+  on every platform); no `mul_add` (fused rounding differs).
+- Tests: the same tile in different orders and thread counts gives the same hash; golden
+  hashes of fields for fixed seeds. Changing a golden is a deliberate change of all worlds and
+  bumps the configuration version.
+
+## 11. Headless generation and tools
+
+- **Fields** (fast, pure SoulGen): `soulgen-core` and the world model run without a server.
+  Tools render height, water, rivers, climate and landform maps and cross-sections of a
+  thousand chunks in seconds. This is how terrain is tuned and shown to the user.
+- **Full worlds** (exact): a Soulshale server with the plugin pregenerates an area
+  (`/soulshale pregen`) and the renderer (#4) and coverage checker (#5) read its region files.
+  Used for the guarantees of section 7 and for screenshots of the real world.
+- Benchmarks: micro benchmarks per crate (noise, columns, tiles, plans) and the chunk rate of a
+  pregen run against a Vanilla world on the same machine.
+
+## 12. Failure behaviour
+
+A failing generator call stops all generation of its world in Soulshale. Therefore errors exist
+only while building (unknown block, invalid configuration: the world refuses to start with a
+clear message); generation itself cannot fail and never panics. Out-of-range input (positions
+outside the arrays, unexpected biome ids) is skipped, not reported.
+
+## 13. Soulshale changes
+
+All as clean PRs against Soulshale `dev`, one topic each, ABI changes additive (ROADMAP lists
+them): S1 SDK hooks (biome lookup, populate, blocks and biomes borrowed together), S2 plugin
+density functions with per-generator router overrides, S3 post-processing marks (flowing
+waterfalls), S4 per-generator feature rules, S5 fixed spawn, S6 world folder and sea level.

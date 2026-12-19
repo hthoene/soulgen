@@ -1,6 +1,6 @@
 //! SoulGen as a Soulshale plugin: registers the chunk generator `soulgen`, which worlds choose
 //! with `generator = "plugin:soulgen[:<preset>]"`, and adapts SoulGen's pipeline to Soulshale's
-//! generation steps (`docs/ARCHITECTURE.md`, "Pipeline").
+//! generation steps (`docs/ARCHITECTURE.md`, "Who does what").
 
 #![forbid(unsafe_code)]
 

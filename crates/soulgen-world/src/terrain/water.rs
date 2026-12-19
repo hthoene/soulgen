@@ -203,8 +203,10 @@ impl WaterHook {
     }
 
     /// The level of lake water in each lattice cell of the chunk and its ring: the highest of
-    /// its corners where water stands above the ground. The ring's cells are those the next
-    /// chunks see too, so both sides of a chunk border agree where water stands.
+    /// its corners where water stands above the ground outside a channel (whose water
+    /// [`river`] places), also on a river's banks and floodplain, so a lake reaches right up to
+    /// the rivers flowing into and out of it. The ring's cells are those the next chunks see
+    /// too, so both sides of a chunk border agree where water stands.
     fn lake_levels(&self, chunk: &ChunkData<'_>) -> [[f32; 6]; 6] {
         let mut corners = [f32::NEG_INFINITY; SIDE * SIDE];
         let ring = to_i32(BANK_BLOCKS);
@@ -215,7 +217,7 @@ impl WaterHook {
         for (k, c) in corners.iter_mut().enumerate() {
             let at = [i0 + to_i32(k % SIDE), j0 + to_i32(k / SIDE)];
             let v = lattice_point(&self.model, self.owner, at);
-            if v[WATER_LEVEL] > v[HEIGHT] + 0.25 && v[RIVER] <= 0.0 {
+            if v[WATER_LEVEL] > v[HEIGHT] + 0.25 && v[RIVER] < 1.0 {
                 *c = v[WATER_LEVEL];
             }
         }
@@ -839,6 +841,37 @@ mod tests {
                 &spills[..spills.len().min(8)]
             );
         }
+    }
+
+    /// A lake fills right up to the river flowing into it, also across the river's banks and
+    /// floodplain: no strip of land cuts the river off from the lake. The mouth of a river into
+    /// a lake in the test server's world (seed `soulgen`).
+    #[test]
+    fn lakes_fill_up_to_their_rivers() {
+        let model =
+            Arc::new(Model::new(&Config::default(), WorldSeed::new(-2_022_051_715)).unwrap());
+        let hook = WaterHook::new(&model, ColumnOwner::unique(), &Ids).unwrap();
+        let (chunks, [x0, z0]) = watered(&hook, 19_900.0, -1_768.0);
+        let mut dry = Vec::new();
+        for z in z0..z0 + 48 {
+            for x in x0..x0 + 48 {
+                // Columns the lake covers two blocks deep or more, beside the channel.
+                let c = model.column(x, z);
+                let top = water_top(c.water_level);
+                if c.river < 1.0
+                    && to_i32_f(f64::from(c.height).ceil()) < top
+                    && block_at(&chunks, [x0, z0], x, top, z) != Some(WATER)
+                {
+                    dry.push([x, top, z]);
+                }
+            }
+        }
+        assert!(
+            dry.is_empty(),
+            "{} dry lake columns: {:?}",
+            dry.len(),
+            &dry[..dry.len().min(8)]
+        );
     }
 
     /// The 3×3 chunks around `(sx, sz)` with their water, and the first block of the first.

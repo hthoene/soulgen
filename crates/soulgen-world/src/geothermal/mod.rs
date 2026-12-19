@@ -33,7 +33,7 @@ use soulgen_core::tree::{Canvas, Layer, Spot};
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Y, PRIME_Z, lattice, mix64};
 
 use crate::flora::blocks;
-use crate::wonders::Wonders;
+use crate::wonders::{Wonders, WondersConfig};
 
 /// Blocks the support under a pool or cone reaches down at most, over a cave or a drop.
 const SUPPORT: i32 = 48;
@@ -319,6 +319,8 @@ struct Geothermal {
     volcanoes: Option<u16>,
     /// Vents per 100 blocks of a volcano's width.
     vents: f64,
+    /// Blocks beyond the area volcanoes are looked for: their vents lie beyond their footprint.
+    margin: i32,
 }
 
 impl LargeObject for Geothermal {
@@ -335,7 +337,15 @@ impl LargeObject for Geothermal {
                 layout::springs(w, model, found);
             } else if kind == self.sinter_terraces {
                 layout::terraces(w, model, found);
-            } else if kind == self.volcanoes {
+            }
+        }
+        if self.volcanoes.is_some() {
+            near.clear();
+            let [x0, z0, x1, z1] = area;
+            let m = self.margin;
+            self.wonders
+                .around([x0 - m, z0 - m, x1 + m, z1 + m], &mut near);
+            for w in near.iter().filter(|w| Some(w.kind) == self.volcanoes) {
                 layout::vents(w, self.vents, model, found);
             }
         }
@@ -571,11 +581,11 @@ fn apron(b: &Blocks, f: &Feature, at: Column, c: &mut Canvas<'_, '_>) {
     }
 }
 
-/// The populate hook drawing the geothermal wonders of `wonders` on the ground of `model`, with
-/// `vents` vents per 100 blocks of a volcano's width; `None` when none can stand.
+/// The populate hook drawing the geothermal wonders of `wonders` (configured by `config`) on the
+/// ground of `model`; `None` when none can stand.
 pub(crate) fn build(
     wonders: Option<&Arc<Wonders>>,
-    vents: f64,
+    config: &WondersConfig,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
@@ -588,8 +598,9 @@ pub(crate) fn build(
         blocks: Blocks::new(resolver)?,
         hot_springs: standing("hot_springs"),
         sinter_terraces: standing("sinter_terraces"),
-        volcanoes: standing("volcanoes").filter(|_| vents > 0.0),
-        vents,
+        volcanoes: standing("volcanoes").filter(|_| config.volcano_vents > 0.0),
+        vents: config.volcano_vents,
+        margin: layout::vent_margin(config.volcanoes.max_size),
     };
     if geothermal.hot_springs.is_none()
         && geothermal.sinter_terraces.is_none()

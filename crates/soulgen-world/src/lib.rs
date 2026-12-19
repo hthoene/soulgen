@@ -124,12 +124,9 @@ pub fn build(
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
     }
-    if let Some(hook) = geothermal::build(
-        wonders.as_ref(),
-        wonders_config.volcano_vents,
-        resolver,
-        model.clone(),
-    )? {
+    if let Some(hook) =
+        geothermal::build(wonders.as_ref(), &wonders_config, resolver, model.clone())?
+    {
         pipeline.add_hook(hook);
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;

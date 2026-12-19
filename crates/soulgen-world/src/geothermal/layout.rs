@@ -1,7 +1,8 @@
 //! Where the pools and cones of a geothermal wonder lie, how big and at which level: a pure
 //! function of the wonder and the model, levels at the terrain's top block at their centres
-//! ([`top_block`]). Every feature lies within
-//! the wonder's footprint, so every chunk it reaches finds the wonder.
+//! ([`top_block`]). Pools and cones of hot springs and terraces lie within the wonder's
+//! footprint, so every chunk they reach finds the wonder; vents lie on a volcano's flanks
+//! beyond its footprint, so chunks look for volcanoes [`vent_margin`] blocks around.
 
 use std::f64::consts::{PI, TAU};
 
@@ -32,6 +33,17 @@ const MAX_DIG: i32 = 2;
 const MAX_STEP: i32 = 3;
 /// Blocks inward from a volcano vent the ground must rise over: the crater stays beyond.
 const FLANK: i32 = 8;
+/// Where vents lie on a volcano, as shares of its base radius (half its size): on the flanks,
+/// well away from the crater (about a fifth of the base radius) and the foot.
+const VENT_SPREAD: (f64, f64) = (0.35, 0.8);
+/// Blocks a vent reaches at most from its centre.
+const VENT_REACH: i32 = 3 + 1 + super::APRON;
+
+/// Blocks beyond a volcano's footprint its vents may reach, for a volcano of at most
+/// `max_size` blocks: the area searched for volcanoes grows by them.
+pub(super) fn vent_margin(max_size: i32) -> i32 {
+    round(VENT_SPREAD.1 * f64::from(max_size) / 2.0) + VENT_REACH
+}
 
 /// The random draws of one wonder, in a fixed order.
 #[derive(Debug)]
@@ -316,7 +328,8 @@ pub(super) fn vents(
 ) {
     let mut d = Draws(w.seed ^ 0x7e47);
     let count = round(per_100 * f64::from(w.size) / 100.0 * d.range(0.6, 1.4)).max(0);
-    let radius = f64::from(w.radius);
+    // A volcano's footprint is its upper cone; its base reaches half its size out.
+    let base = f64::from(w.size) / 2.0;
     let mut placed = Vec::new();
     for _ in 0..count {
         let form = if d.unit() < 0.7 {
@@ -341,9 +354,9 @@ pub(super) fn vents(
         };
         let reach = f64::from(feature.reach());
         let angle = d.range(0.0, TAU);
-        let r = d.range(0.4, 1.0) * radius - reach;
+        let r = d.range(VENT_SPREAD.0, VENT_SPREAD.1) * base;
         let (x, z) = (w.x + round(r * angle.cos()), w.z + round(r * angle.sin()));
-        if r > 0.0 && placed.iter().all(|p: &Placed| p.apart((x, z), reach)) {
+        if placed.iter().all(|p: &Placed| p.apart((x, z), reach)) {
             placed.push(Placed { x, z, feature });
         }
     }

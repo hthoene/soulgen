@@ -70,8 +70,8 @@ const VOLCANO: Wonder = Wonder {
     kind: 2,
     x: 88,
     z: 88,
-    size: 260,
-    radius: 66,
+    size: 150,
+    radius: 30,
     seed: 7,
 };
 
@@ -87,7 +87,7 @@ impl LargeObject for Fixed {
     fn objects(&self, area: [i32; 4], model: &dyn WorldModel, found: &mut dyn FnMut(Object)) {
         for w in &self.1 {
             let [x0, z0, x1, z1] = area;
-            let r = w.radius;
+            let r = w.size / 2;
             if w.x + r < x0 || w.x - r > x1 || w.z + r < z0 || w.z - r > z1 {
                 continue;
             }

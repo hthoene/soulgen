@@ -102,6 +102,8 @@ pub(super) struct Palettes {
     air: BlockId,
     /// What trees lay on the ground: leaf litter, moss, mushrooms.
     loose: Vec<BlockId>,
+    /// What termite mounds are built of.
+    pub(super) mound: Pick,
 }
 
 const NONE: u8 = u8::MAX;
@@ -197,6 +199,7 @@ impl Palettes {
             by_biome,
             air: block(resolver, "air", "")?,
             loose,
+            mound: Pick::new(resolver, &[("coarse_dirt", 5), ("terracotta", 3)])?,
         })
     }
 

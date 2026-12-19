@@ -13,7 +13,7 @@ use super::{centre, reach, spread};
 
 pub(crate) fn options() -> SpeciesOptions {
     SpeciesOptions {
-        biomes: biomes(&[("dark_forest", 8.0)]),
+        biomes: biomes(&[("dark_forest", 10.0)]),
         min_height: 6,
         max_height: 11,
         giant: 0.6,
@@ -27,7 +27,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let dark_oak = DarkOak {
         dome: Dome {
-            wood: Wood::new(at.resolver, "dark_oak", "dark_oak")?,
+            wood: at.wood("dark_oak", "dark_oak")?,
             dirt: at.dirt,
         },
         decor: at.decor.clone(),

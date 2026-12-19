@@ -29,7 +29,7 @@ pub(crate) fn build(
     at: &Build<'_>,
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let acacia = Acacia {
-        wood: Wood::new(at.resolver, "acacia", "acacia")?,
+        wood: at.wood("acacia", "acacia")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         heights: (options.min_height, options.max_height),

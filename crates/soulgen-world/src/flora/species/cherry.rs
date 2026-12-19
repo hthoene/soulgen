@@ -25,7 +25,7 @@ pub(crate) fn build(
     at: &Build<'_>,
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let cherry = Cherry {
-        wood: Wood::new(at.resolver, "cherry", "cherry")?,
+        wood: at.wood("cherry", "cherry")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         heights: (options.min_height, options.max_height),

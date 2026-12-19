@@ -73,6 +73,11 @@ pub fn build(
                 pipeline.add_feature_rule(feature, 0.0);
             }
         }
+        if trees.thickets.enabled {
+            for feature in flora::VANILLA_BAMBOO {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
     }
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
     Ok(pipeline)

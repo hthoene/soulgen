@@ -237,6 +237,15 @@ impl ChunkGenerator for SoulGenGenerator {
             .collect()
     }
 
+    fn feature_rules(&self) -> Vec<(String, f32)> {
+        self.world
+            .pipeline
+            .feature_rules()
+            .iter()
+            .map(|rule| (rule.feature.clone(), rule.scale))
+            .collect()
+    }
+
     fn spawn(&self) -> Option<BlockPos> {
         self.world
             .pipeline

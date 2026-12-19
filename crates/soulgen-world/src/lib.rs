@@ -30,14 +30,13 @@ use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
-/// The pipeline of a world: the world model's terrain and climate as density functions, and
-/// its spawn finder.
+/// The pipeline of a world: the world model's terrain and climate as density functions, the
+/// trees, which switch Vanilla's off through feature rules, and its spawn finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
 ) -> soulgen_core::Result<Pipeline> {
-    let _ = resolver;
     let spawn = config
         .section::<spawn::SpawnConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -45,6 +44,17 @@ pub fn build(
     let mut pipeline = Pipeline::default();
     for density in terrain::densities(&model) {
         pipeline.add_density(density);
+    }
+    let trees = config
+        .section::<flora::TreesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    if let Some(hook) = flora::build(&trees, seed, resolver)? {
+        pipeline.add_hook(hook);
+        if !trees.vanilla {
+            for feature in flora::VANILLA_TREES {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
     }
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
     Ok(pipeline)

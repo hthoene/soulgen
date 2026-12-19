@@ -29,6 +29,7 @@ impl Plugin for SoulGen {
         let dir = soulshale_plugin::data_dir()?;
         slots::Generator::named("soulgen")
             .densities()
+            .feature_rules()
             .spawn()
             .register(move |world| generator::create(&dir, world))?;
         Ok(SoulGen)

@@ -1,0 +1,447 @@
+//! Trees: the [`TreeSpecies`] role and the [`Canvas`] a species grows a tree on.
+//!
+//! A species is a module that knows the shape of its trees (trunk, branches, crown, roots,
+//! decorations) and the blocks they are made of. Where trees stand, how many and of which size
+//! is the flora module's concern; it hands each species a [`Tree`] and a canvas over the area
+//! of the populate step.
+//!
+//! The canvas decides what a placed block may replace, by layer: logs over leaves over
+//! decorations over air and plants; within a layer the nearer leaf, else the lower block id.
+//! These rules are a total order, so the blocks of trees meeting each other are the same
+//! whichever tree grows first: trees of neighbouring chunks meet the same way in any generation
+//! order. Blocks the canvas does not know (stone, structures) are never replaced.
+
+use std::fmt;
+
+use crate::block::BlockId;
+use crate::chunk::ChunkData;
+
+/// What occupies a block, as trees see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Spot {
+    /// Nothing that matters: anything not listed.
+    Other = 0,
+    /// Air.
+    Air,
+    /// Low plants and snow layers: replaced by anything a tree places.
+    Plant,
+    /// Water, or a block holding water a tree may grow through (waterlogged roots).
+    Water,
+    /// Soil trees root in: grass, dirt, podzol, moss.
+    Soil,
+    /// Mud and clay: the ground of swamps.
+    Mud,
+    /// Sand and gravel.
+    Sand,
+    /// Stone, ice and other hard ground: no tree roots in it.
+    Rock,
+    /// A log, wood, roots or mushroom stem of any tree.
+    Log,
+    /// Leaves of any tree; their distance is kept with them ([`Kinds::tag`]).
+    Leaves,
+    /// What trees hang or lay on and around themselves: vines, cocoa, propagules, nests, moss,
+    /// mushrooms, leaf litter.
+    Decor,
+}
+
+impl Spot {
+    const ALL: [Self; 11] = [
+        Self::Other,
+        Self::Air,
+        Self::Plant,
+        Self::Water,
+        Self::Soil,
+        Self::Mud,
+        Self::Sand,
+        Self::Rock,
+        Self::Log,
+        Self::Leaves,
+        Self::Decor,
+    ];
+
+    /// Whether a tree can pass through it to the ground below (scanning down from the sky).
+    pub const fn is_open(self) -> bool {
+        matches!(
+            self,
+            Self::Air | Self::Plant | Self::Log | Self::Leaves | Self::Decor
+        )
+    }
+
+    /// Whether it is ground a root can grow in.
+    pub const fn is_ground(self) -> bool {
+        matches!(self, Self::Soil | Self::Mud | Self::Sand)
+    }
+}
+
+/// How a placed block ranks against what is there ([`Canvas::place`]). Where two trees place
+/// blocks of the same layer, the lower block id wins (leaves: the nearer leaf first), so the
+/// outcome never depends on which tree grew first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// Ground under and around a tree (dirt under the trunk, podzol, muddy roots): replaces
+    /// soil, mud and sand.
+    Ground,
+    /// Roots reaching down through the ground (rooted dirt): replace soil, mud, sand and rock.
+    Root,
+    /// Logs, wood, roots and stems: replace air, plants, water, decorations and leaves.
+    Log,
+    /// A block set into a trunk (a creaking heart): replaces logs as well, and no log replaces
+    /// it.
+    Core,
+    /// Leaves at their distance from the nearest log (1..=6): replace air, plants and
+    /// decorations.
+    Leaves(u8),
+    /// Decorations: replace air and plants.
+    Decor,
+}
+
+/// The [`Spot`] of every block state a world's trees care about; every other state is
+/// [`Spot::Other`]. Built once per world, shared by every thread.
+#[derive(Debug, Clone, Default)]
+pub struct Kinds {
+    /// Per block state id: the spot in the low nibble, a leaf distance in the high one.
+    table: Vec<u8>,
+}
+
+/// Block state ids above this are [`Spot::Other`]: hosts number states densely from 0, so the
+/// table stays small (one byte per state).
+const MAX_STATES: u32 = 1 << 20;
+
+impl Kinds {
+    /// Records the spot of `block` with a `tag`: for leaves their distance, for ground and logs
+    /// 1 if trees place them ([`Kinds::GROWN`]), else 0.
+    pub fn add(&mut self, block: BlockId, spot: Spot, tag: u8) {
+        if block.0 >= MAX_STATES {
+            return;
+        }
+        let i = block.0 as usize;
+        if self.table.len() <= i {
+            self.table.resize(i + 1, 0);
+        }
+        self.table[i] = spot as u8 | (tag.min(15) << 4);
+    }
+
+    /// The spot of `block`.
+    #[inline(always)]
+    pub fn spot(&self, block: BlockId) -> Spot {
+        let entry = self.table.get(block.0 as usize).copied().unwrap_or(0);
+        Spot::ALL
+            .get(usize::from(entry & 15))
+            .copied()
+            .unwrap_or(Spot::Other)
+    }
+
+    /// The tag of a ground or log block placed by trees: tree-made ground yields to other
+    /// tree-made ground by id only; a tree-made log (a creaking heart) yields to no log.
+    pub const GROWN: u8 = 1;
+
+    /// The tag recorded for `block`: a leaf distance, [`Kinds::GROWN`] or 0.
+    #[inline(always)]
+    pub fn tag(&self, block: BlockId) -> u8 {
+        self.table.get(block.0 as usize).copied().unwrap_or(0) >> 4
+    }
+}
+
+/// The shape a tree grows in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// A standing tree of its size.
+    Standing,
+    /// An exceptional old tree, far beyond the usual size.
+    Giant,
+    /// A tree that fell: a stump and its trunk lying on the ground.
+    Fallen,
+}
+
+/// One tree to grow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tree {
+    /// Block X of the trunk (its north-west column for wider trunks).
+    pub x: i32,
+    /// Y of the first block above the ground (above the water for trees standing in it).
+    pub y: i32,
+    /// Block Z of the trunk.
+    pub z: i32,
+    /// Blocks of water between the ground and [`Tree::y`] (0 on dry land).
+    pub water: u8,
+    /// The seed of this tree: everything random about it comes from here.
+    pub seed: u64,
+    /// Where it lies in the species' size range, `0..=1`: young trees low, old ones high.
+    pub size: f32,
+    /// Its form.
+    pub form: Form,
+    /// The biome it stands in (the host's id).
+    pub biome: u32,
+}
+
+/// A kind of tree: its shapes and blocks. Called from many threads at once, once per tree.
+pub trait TreeSpecies: Send + Sync + fmt::Debug {
+    /// The species' name in the configuration (`oak`).
+    fn name(&self) -> &str;
+    /// Grows `tree` on `canvas`.
+    fn grow(&self, tree: &Tree, canvas: &mut Canvas<'_, '_>);
+}
+
+/// The blocks of a populate area as trees see and change them: absolute block coordinates,
+/// writes outside the area ignored, replacement by [`Layer`].
+#[derive(Debug)]
+pub struct Canvas<'c, 'd> {
+    chunk: &'c mut ChunkData<'d>,
+    kinds: &'c Kinds,
+    /// The lowest block X and Z of the area.
+    x0: i32,
+    z0: i32,
+    width: i32,
+    max_y: i32,
+}
+
+impl<'c, 'd> Canvas<'c, 'd> {
+    /// A canvas over `chunk` (an area or a single chunk) with the spots of `kinds`.
+    pub fn new(chunk: &'c mut ChunkData<'d>, kinds: &'c Kinds) -> Self {
+        let r = i32::try_from(chunk.radius).unwrap_or(0);
+        let x0 = (chunk.pos.x - r) * 16;
+        let z0 = (chunk.pos.z - r) * 16;
+        let width = i32::try_from(chunk.width()).unwrap_or(0);
+        let max_y = chunk.min_y + i32::try_from(chunk.height).unwrap_or(0) - 1;
+        Self {
+            chunk,
+            kinds,
+            x0,
+            z0,
+            width,
+            max_y,
+        }
+    }
+
+    /// The lowest and highest block Y.
+    pub fn y_range(&self) -> (i32, i32) {
+        (self.chunk.min_y, self.max_y)
+    }
+
+    /// The lowest block X and Z of the area and its width.
+    pub fn bounds(&self) -> (i32, i32, i32) {
+        (self.x0, self.z0, self.width)
+    }
+
+    /// The block at `(x, y, z)`, `None` outside the area.
+    #[inline(always)]
+    pub fn get(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
+        let (lx, lz) = self.local(x, y, z)?;
+        self.chunk.get(lx, y, lz)
+    }
+
+    /// What is at `(x, y, z)`; [`Spot::Other`] outside the area.
+    #[inline(always)]
+    pub fn spot(&self, x: i32, y: i32, z: i32) -> Spot {
+        self.get(x, y, z)
+            .map_or(Spot::Other, |b| self.kinds.spot(b))
+    }
+
+    /// The leaf distance of the leaves at `(x, y, z)` (0 if there are none).
+    pub fn leaf_distance(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.get(x, y, z).map_or(0, |b| match self.kinds.spot(b) {
+            Spot::Leaves => self.kinds.tag(b),
+            _ => 0,
+        })
+    }
+
+    /// The biome id at `(x, y, z)`, `None` outside the area.
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Option<u32> {
+        let (lx, lz) = self.local(x, y, z)?;
+        let q = self.chunk.width() / 4;
+        let qy = usize::try_from((y - self.chunk.min_y) / 4).ok()?;
+        self.chunk
+            .biomes
+            .get((qy * q + lz / 4) * q + lx / 4)
+            .copied()
+    }
+
+    /// Places `block` at `(x, y, z)` if `layer` may replace what is there; returns whether it
+    /// did.
+    #[inline(always)]
+    pub fn place(&mut self, x: i32, y: i32, z: i32, block: BlockId, layer: Layer) -> bool {
+        let Some((lx, lz)) = self.local(x, y, z) else {
+            return false;
+        };
+        let Some(old) = self.chunk.get(lx, y, lz) else {
+            return false;
+        };
+        let spot = self.kinds.spot(old);
+        let lower = block.0 < old.0;
+        let grown = self.kinds.tag(old) == Kinds::GROWN;
+        let replace = match (layer, spot) {
+            (Layer::Ground, s) if s.is_ground() => !grown || lower,
+            (Layer::Root, s) if s.is_ground() || s == Spot::Rock => !grown || lower,
+            (
+                Layer::Log | Layer::Core,
+                Spot::Air | Spot::Plant | Spot::Water | Spot::Decor | Spot::Leaves,
+            )
+            | (Layer::Leaves(_) | Layer::Decor, Spot::Air | Spot::Plant)
+            | (Layer::Leaves(_), Spot::Decor) => true,
+            (Layer::Log, Spot::Log) => !grown && lower,
+            (Layer::Core, Spot::Log) => !grown || lower,
+            (Layer::Leaves(distance), Spot::Leaves) => {
+                (distance, block.0) < (self.kinds.tag(old), old.0)
+            }
+            (Layer::Decor, Spot::Decor) => lower,
+            _ => false,
+        };
+        if replace {
+            self.chunk.set(lx, y, lz, block);
+        }
+        replace
+    }
+
+    /// The highest ground block (soil, mud, sand or rock) at column `(x, z)` from `top` down
+    /// to `bottom`, passing open spots; `None` if water or anything else comes first, or none
+    /// is found.
+    pub fn ground(&self, x: i32, z: i32, top: i32, bottom: i32) -> Option<(i32, Spot)> {
+        let mut y = top.min(self.max_y);
+        while y >= bottom.max(self.chunk.min_y) {
+            let spot = self.spot(x, y, z);
+            if spot.is_ground() || spot == Spot::Rock {
+                return Some((y, spot));
+            }
+            if !spot.is_open() {
+                return None;
+            }
+            y -= 1;
+        }
+        None
+    }
+
+    /// Area coordinates of `(x, z)`, if inside the area and `y` inside its height.
+    #[inline(always)]
+    fn local(&self, x: i32, y: i32, z: i32) -> Option<(usize, usize)> {
+        let (dx, dz) = (x - self.x0, z - self.z0);
+        if dx < 0 || dz < 0 || dx >= self.width || dz >= self.width || y > self.max_y {
+            return None;
+        }
+        Some((usize::try_from(dx).ok()?, usize::try_from(dz).ok()?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pos::ChunkPos;
+
+    const AIR: BlockId = BlockId(0);
+    const LOG: BlockId = BlockId(1);
+    const NEAR: BlockId = BlockId(2);
+    const FAR: BlockId = BlockId(3);
+    const STONE: BlockId = BlockId(4);
+    const VINE: BlockId = BlockId(5);
+    const OTHER_LOG: BlockId = BlockId(6);
+    const OTHER_NEAR: BlockId = BlockId(7);
+    const LITTER: BlockId = BlockId(8);
+    const HEART: BlockId = BlockId(9);
+
+    fn kinds() -> Kinds {
+        let mut kinds = Kinds::default();
+        kinds.add(AIR, Spot::Air, 0);
+        kinds.add(LOG, Spot::Log, 0);
+        kinds.add(OTHER_LOG, Spot::Log, 0);
+        kinds.add(NEAR, Spot::Leaves, 1);
+        kinds.add(OTHER_NEAR, Spot::Leaves, 1);
+        kinds.add(FAR, Spot::Leaves, 4);
+        kinds.add(VINE, Spot::Decor, 0);
+        kinds.add(LITTER, Spot::Decor, 0);
+        kinds.add(HEART, Spot::Log, Kinds::GROWN);
+        kinds.add(BlockId(MAX_STATES + 3), Spot::Log, 0);
+        kinds
+    }
+
+    /// Places the blocks in `order` on a fresh chunk at `(17, 2, 3)` and returns what stays.
+    fn place_in(order: &[(BlockId, Layer)]) -> u32 {
+        let kinds = kinds();
+        let mut blocks = vec![0; 16 * 16 * 8];
+        let (mut biomes, mut marks) = (vec![0; 32], Vec::new());
+        let mut chunk = ChunkData {
+            pos: ChunkPos { x: 1, z: 0 },
+            radius: 0,
+            min_y: 0,
+            height: 8,
+            blocks: &mut blocks,
+            biomes: &mut biomes,
+            marks: &mut marks,
+        };
+        let mut canvas = Canvas::new(&mut chunk, &kinds);
+        for &(block, layer) in order {
+            canvas.place(17, 2, 3, block, layer);
+        }
+        canvas.get(17, 2, 3).unwrap().0
+    }
+
+    /// Every order of `items` (Heap's algorithm).
+    fn orders<T: Copy>(items: &mut [T], k: usize, out: &mut Vec<Vec<T>>) {
+        if k <= 1 {
+            out.push(items.to_vec());
+            return;
+        }
+        for i in 0..k {
+            orders(items, k - 1, out);
+            items.swap(if k.is_multiple_of(2) { i } else { 0 }, k - 1);
+        }
+    }
+
+    #[test]
+    fn placement_does_not_depend_on_the_order() {
+        let sets: [&[(BlockId, Layer)]; 4] = [
+            &[
+                (NEAR, Layer::Leaves(1)),
+                (FAR, Layer::Leaves(4)),
+                (OTHER_NEAR, Layer::Leaves(1)),
+                (VINE, Layer::Decor),
+                (LITTER, Layer::Decor),
+            ],
+            &[
+                (LOG, Layer::Log),
+                (OTHER_LOG, Layer::Log),
+                (NEAR, Layer::Leaves(1)),
+            ],
+            &[
+                (HEART, Layer::Core),
+                (LOG, Layer::Log),
+                (OTHER_LOG, Layer::Log),
+            ],
+            &[
+                (VINE, Layer::Decor),
+                (LITTER, Layer::Decor),
+                (FAR, Layer::Leaves(4)),
+            ],
+        ];
+        let winners = [NEAR, LOG, HEART, FAR];
+        for (set, winner) in sets.iter().zip(winners) {
+            let mut all = Vec::new();
+            orders(&mut set.to_vec(), set.len(), &mut all);
+            for order in all {
+                assert_eq!(place_in(&order), winner.0, "{order:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_blocks_and_outside_positions_stay() {
+        let kinds = kinds();
+        let mut blocks = vec![STONE.0; 16 * 16 * 8];
+        let (mut biomes, mut marks) = (vec![7; 32], Vec::new());
+        let mut chunk = ChunkData {
+            pos: ChunkPos { x: 0, z: 0 },
+            radius: 0,
+            min_y: 0,
+            height: 8,
+            blocks: &mut blocks,
+            biomes: &mut biomes,
+            marks: &mut marks,
+        };
+        let mut canvas = Canvas::new(&mut chunk, &kinds);
+        assert!(!canvas.place(3, 3, 3, LOG, Layer::Log));
+        assert!(!canvas.place(-1, 3, 3, LOG, Layer::Log));
+        assert!(!canvas.place(3, 8, 3, LOG, Layer::Log));
+        assert_eq!(canvas.spot(3, 3, 3), Spot::Other);
+        assert_eq!(canvas.biome(15, 7, 15), Some(7));
+        assert_eq!(kinds.spot(BlockId(MAX_STATES + 3)), Spot::Other);
+    }
+}

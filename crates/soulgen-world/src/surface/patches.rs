@@ -46,7 +46,7 @@ soulgen_config::options! {
         /// jungles and swamps; pale moss in the pale garden.
         pub moss: PatchOptions = patch(0.3, 40);
         /// Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
-        /// pads and seagrass in their shallows, in temperate and warm biomes.
+        /// pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
         pub reeds: PatchOptions = patch(0.5, 28);
         /// Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
         /// mountain forests.
@@ -157,6 +157,25 @@ impl Kind {
                 "bamboo_jungle",
                 "savanna",
                 "desert",
+                "old_growth_pine_taiga",
+                "old_growth_spruce_taiga",
+                "snowy_taiga",
+                "snowy_plains",
+                "ice_spikes",
+                "frozen_river",
+                "badlands",
+                "eroded_badlands",
+                "wooded_badlands",
+                "savanna_plateau",
+                "windswept_savanna",
+                "windswept_hills",
+                "windswept_forest",
+                "windswept_gravelly_hills",
+                "beach",
+                "snowy_beach",
+                "stony_shore",
+                "pale_garden",
+                "mushroom_fields",
             ],
             Self::Alpine => &[
                 "meadow",

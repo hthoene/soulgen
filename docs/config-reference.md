@@ -1434,7 +1434,7 @@ Type `u32`, default `40`, range `8..=512`.
 ### `surface.patches.reeds`
 
 Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
-pads and seagrass in their shallows, in temperate and warm biomes.
+pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
 
 Table (`PatchOptions`).
 

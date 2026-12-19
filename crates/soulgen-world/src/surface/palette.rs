@@ -34,6 +34,17 @@ const HOT: &[(&str, u64)] = &[
     ("minecraft:andesite", 10),
 ];
 
+/// The terracotta Vanilla's badlands rules lay on the ground.
+const TERRACOTTA: [&str; 7] = [
+    "minecraft:terracotta",
+    "minecraft:orange_terracotta",
+    "minecraft:yellow_terracotta",
+    "minecraft:brown_terracotta",
+    "minecraft:red_terracotta",
+    "minecraft:white_terracotta",
+    "minecraft:light_gray_terracotta",
+];
+
 /// The climate a column's rock belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Rock {
@@ -56,6 +67,7 @@ pub(super) struct Blocks {
     pub(super) moss: BlockId,
     pub(super) pale_moss: BlockId,
     pub(super) red_sand: BlockId,
+    terracotta: [BlockId; TERRACOTTA.len()],
     pub(super) calcite: BlockId,
     pub(super) snow_block: BlockId,
     pub(super) ice: BlockId,
@@ -80,6 +92,10 @@ impl Blocks {
                 .collect()
         };
         let (coarse_dirt, podzol) = (block("minecraft:coarse_dirt")?, block("minecraft:podzol")?);
+        let mut terracotta = [BlockId(0); TERRACOTTA.len()];
+        for (id, name) in terracotta.iter_mut().zip(TERRACOTTA) {
+            *id = block(name)?;
+        }
         Ok(Self {
             air: block("minecraft:air")?,
             water: block("minecraft:water")?,
@@ -95,6 +111,7 @@ impl Blocks {
             moss: block("minecraft:moss_block")?,
             pale_moss: block("minecraft:pale_moss_block")?,
             red_sand: block("minecraft:red_sand")?,
+            terracotta,
             calcite: block("minecraft:calcite")?,
             snow_block: block("minecraft:snow_block")?,
             ice: block("minecraft:ice")?,
@@ -129,10 +146,16 @@ impl Blocks {
         self.is_soil(block) || block == self.sand || block == self.stone
     }
 
+    /// Whether `block` is terracotta of the badlands.
+    #[inline]
+    pub(super) fn is_terracotta(&self, block: BlockId) -> bool {
+        self.terracotta.contains(&block)
+    }
+
     /// Whether a bed of a river or lake may cover `block`.
     #[inline]
     pub(super) fn bed_covers(&self, block: BlockId) -> bool {
-        self.rock_covers(block) || block == self.gravel
+        self.rock_covers(block) || block == self.gravel || self.is_terracotta(block)
     }
 
     /// The rock of layer `band` (Y in layers) of climate `rock`, drawn from `seed`; plain stone

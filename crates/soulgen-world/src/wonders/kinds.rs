@@ -487,6 +487,6 @@ const DRIPSTONE_GROTTOS: Profile = Profile {
     ],
     other: 0.0,
     sizes: (8, 40),
-    radius: (10, 24),
+    radius: (10, 32),
     clears: true,
 };

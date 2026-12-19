@@ -28,6 +28,8 @@ use crate::wonders::Wonder;
 const ROOF: i32 = 3;
 /// Blocks a ramp climbs per block it runs.
 const RAMP_SLOPE: f64 = 0.7;
+/// Blocks a ramp's banks climb per block across.
+const BANK_SLOPE: f64 = 1.2;
 /// The most blocks a ramp climbs.
 const MAX_RAMP: i32 = 10;
 /// The directions a grotto may run into its slope.
@@ -62,7 +64,8 @@ struct Grotto {
 
 impl Grotto {
     fn object(&self, role: Role) -> Object {
-        let reach = round((self.length + self.half + f(self.ramp) / RAMP_SLOPE).ceil()) + 2;
+        let ramp = f(self.ramp) * (1.0 / RAMP_SLOPE + 1.0 / BANK_SLOPE);
+        let reach = round((self.length + self.half + ramp).ceil()) + 2;
         Object {
             extent: extent(
                 (self.x, self.z),
@@ -121,7 +124,8 @@ impl Grotto {
         self.y0 + round((self.height * 1.1).ceil())
     }
 
-    /// The floor of the ramp at `(x, z)`, if the column lies on it.
+    /// The floor of the ramp at `(x, z)`, if the column lies on it: a path climbing from the
+    /// grotto's floor, its banks sloping up on both sides.
     fn ramp_floor(&self, x: i32, z: i32) -> Option<i32> {
         if self.ramp <= 0 {
             return None;
@@ -130,8 +134,10 @@ impl Grotto {
         let front = -0.1 * self.length;
         let out = front - u;
         let run = f(self.ramp) / RAMP_SLOPE;
-        (v.abs() <= 0.6 * self.half && u <= front + 2.0 && out <= run)
-            .then(|| self.y0 + round(out.max(0.0) * RAMP_SLOPE))
+        let bank = v.abs() - 0.6 * self.half;
+        (bank <= f(self.ramp) / BANK_SLOPE && u <= front + 2.0 && out <= run).then(|| {
+            self.y0 + round(out.max(0.0) * RAMP_SLOPE) + round((bank.max(0.0) * BANK_SLOPE).ceil())
+        })
     }
 
     /// Whether `(x, y, z)` touches the dome.

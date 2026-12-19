@@ -136,7 +136,7 @@ are marked exactly like `ProtoChunk::mark_post_processing`; others are dropped. 
 field: plugins step through `Items<GenChunk>` by their own record size, so the record must not
 grow.
 
-### 4. Disable or replace single Vanilla features; ore frequencies — partial
+### 4. Disable or replace single Vanilla features; ore frequencies — OK (PR #34)
 
 What SoulGen needs: Vanilla trees off (SoulGen's own trees), flowers, grass, ores, lakes,
 springs, geodes, fossils etc. kept; diamonds rarer than Vanilla, configurable.
@@ -150,12 +150,13 @@ takes effect for packs enabled at the start (to be verified with a test world).
 
 Gap: no per-world, configurable feature filter.
 
-Proposed change: `GeneratorSpec` 1.7 appends
-`features: Option<fn(user, world, out: *const ListSink<GenFeatureRule>)>`, asked once per
-instance before the built-in `FeatureSet` is built; `GenFeatureRule { size, feature: Str
-(placed feature key or `#tag`), action: u32 (KEEP, SKIP, SCALE), scale: f32 }`. The host applies
-it in `FeatureSet::load_with`, which already adjusts feature lists for flat worlds. Ore counts
-then come from SoulGen's config; trees are skipped by key.
+Change (Soulshale PR #34): `soulshale.slots` 1.9 appends `GeneratorSpec.features`, asked once
+per instance after `steps`, which pushes `GenFeatureRule { size, feature: Str (placed feature
+key or `#tag`), scale: f32 }` (0 skips, 1 is Vanilla, fractions thin the placements; a later
+rule overrides an earlier one). The host applies the rules at decoration time, so every other
+feature keeps its Vanilla index and random; unknown keys or tags stop the world from starting.
+SDK: `Generator::feature_rules()` and `ChunkGenerator::feature_rules()`. SoulGen fills them from
+`[ores]` and `[features]` (`soulgen-world/src/tuning.rs`).
 
 ### 5. Rivers carved deep and big oceans — OK (with need 1)
 
@@ -228,7 +229,7 @@ resolves every state once at `create` (`BlockState::parse`).
 | 1 | Plugin density functions + `GeneratorSpec.noise_settings` | `soulshale.slots` 1.7, worldgen | caves, aquifers, ore veins, structure heights, beards, surface, spawn |
 | 2 | SDK: `biomes_at`, `populate`, `populate_with_data` | SDK only | structures in SoulGen biomes, entities |
 | 3 | `slots.mark_post_processing` (PR #31) | 1.7 function | waterfalls, connected blocks |
-| 4 | `GeneratorSpec.features` filter | 1.7 field | Vanilla trees off, rarer diamonds, per world and configurable |
+| 4 | `GeneratorSpec.features` rules (PR #34) | 1.9 field | Vanilla trees off, rarer diamonds, per world and configurable |
 | 9 | `GeneratorSpec.spawn` | 1.7 field | good spawn on the default world |
 | 10 | `GenWorld.dir`, `sea_level` | 1.7 fields | per-world caches |
 | 11 | Populate Y band | 1.7 field | RAM/CPU, only after measuring |

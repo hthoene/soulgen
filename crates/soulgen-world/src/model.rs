@@ -15,6 +15,7 @@ use soulgen_core::role::{
 use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
+use crate::depth::CaveDepth;
 use crate::hydrology::{Drainage, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
 use crate::sites::{Near, Sites, SitesConfig};
@@ -51,6 +52,7 @@ pub struct Model {
     sites: Sites,
     hydrology: Box<dyn Hydrology>,
     sculpts: Sculpts,
+    cave_depth: CaveDepth,
 }
 
 impl Model {
@@ -85,6 +87,7 @@ impl Model {
             sites: Sites::new(&sites, seed, sea_level),
             hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
             sculpts: Sculpts::default(),
+            cave_depth: CaveDepth::new(seed, sea_level),
         })
     }
 
@@ -98,6 +101,12 @@ impl Model {
     /// The sculpts: 3D shapes the terrain adds to its density.
     pub fn sculpts(&self) -> &Sculpts {
         &self.sculpts
+    }
+
+    /// The level from which the biome table's depth input counts down to the cave biomes at
+    /// `(x, z)`, whose ground lies at `height` ([`crate::depth`]).
+    pub fn cave_level(&self, x: f64, z: f64, height: f32) -> f32 {
+        self.cave_depth.level(x, z, height)
     }
 
     fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
@@ -133,7 +142,8 @@ impl Model {
         out.height = ground - water.carve;
         out.water_level = water.level;
         out.river = water.river;
-        out.climate.ridges = climate::along_river(out.climate.ridges, water.river);
+        out.climate.ridges =
+            climate::outer_slices(climate::along_river(out.climate.ridges, water.river));
         out
     }
 }

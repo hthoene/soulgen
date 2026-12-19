@@ -200,27 +200,30 @@ fn every_feature_grows_resting_on_the_ground() {
 
 #[test]
 fn rocks_and_trees_meet_the_same_way_in_any_order() {
-    for (landform, biome) in [
-        ("hills", "old_growth_spruce_taiga"),
-        ("mountains", "dark_forest"),
+    // The jungle's terraces have cliffs, all of them hanging gardens.
+    for (landform, biome, terraces) in [
+        ("hills", "old_growth_spruce_taiga", false),
+        ("mountains", "dark_forest", false),
+        ("hills", "jungle", true),
     ] {
         let mut config = NatureConfig::default();
         for options in [&mut config.boulders, &mut config.tors, &mut config.erratics] {
             options.frequency = 11.0;
         }
-        let mut forward = bare(biome, false);
-        let mut backward = bare(biome, false);
+        config.cliffs.hanging_gardens = 1.0;
+        let mut forward = bare(biome, terraces);
+        let mut backward = bare(biome, terraces);
         let pipeline = pipeline(&forward, &config, landform, true);
         let inner = forward.inner();
         forward.populate(&pipeline, inner.iter().copied());
         backward.populate(&pipeline, inner.iter().rev().copied());
         let mut columns = inner.clone();
         columns.sort_by_key(|p| (p.z, std::cmp::Reverse(p.x)));
-        let mut sideways = bare(biome, false);
+        let mut sideways = bare(biome, terraces);
         sideways.populate(&pipeline, columns);
         assert_eq!(hash(&forward), hash(&backward), "{biome}");
         assert_eq!(hash(&forward), hash(&sideways), "{biome}");
-        assert_ne!(hash(&forward), hash(&bare(biome, false)));
+        assert_ne!(hash(&forward), hash(&bare(biome, terraces)));
     }
 }
 
@@ -416,4 +419,35 @@ fn defaults_are_valid_and_bad_sizes_are_reported() {
         "{text}"
     );
     assert!(!text.contains("nature.spires"), "{text}");
+}
+
+#[test]
+fn gardens_crowd_members_that_never_touch() {
+    let mut config = NatureConfig::default();
+    config.gardens.chance = 1.0;
+    let sites = Sites::new(&config, 9, Arc::new(Stub("mesas")));
+    let all: Vec<Site> = sites.around([-3000, -3000, 3000, 3000]).collect();
+    let members: Vec<&Site> = all
+        .iter()
+        .filter(|s| s.kind == Kind::DeadTree || s.slender || s.r <= 7)
+        .collect();
+    assert!(members.len() > 200, "{} members", members.len());
+    for (i, a) in all.iter().enumerate() {
+        for b in all.iter().skip(i + 1) {
+            let (dx, dz) = (a.x - b.x, a.z - b.z);
+            assert!(
+                dx * dx + dz * dz >= (a.r + b.r) * (a.r + b.r),
+                "{a:?} touches {b:?}"
+            );
+        }
+        // Pure: the chunk of a site names it.
+        assert_eq!(
+            sites.of_chunk(a.x.div_euclid(16), a.z.div_euclid(16)),
+            Some(*a)
+        );
+    }
+    let kinds: BTreeSet<&str> = all.iter().map(|s| s.kind.name()).collect();
+    for kind in ["spires", "arches", "dead_trees"] {
+        assert!(kinds.contains(kind), "{kind} missing in {kinds:?}");
+    }
 }

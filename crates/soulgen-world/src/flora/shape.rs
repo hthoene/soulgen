@@ -404,9 +404,11 @@ pub(crate) fn bee_nest(c: &mut Canvas<'_, '_>, decor: &Decor, [x, y, z]: [i32; 3
 }
 
 /// The ground surface near `(x, z)`: the highest ground within 4 blocks of `y`, looking
-/// through air, plants and trees.
+/// through air, plants and trees; `None` if it lies buried (inside a cliff rising above the
+/// window), so that what covers buried blocks never matters.
 pub(crate) fn surface(c: &Canvas<'_, '_>, x: i32, z: i32, y: i32) -> Option<(i32, Spot)> {
     c.ground(x, z, y + 4, y - 5)
+        .filter(|&(g, _)| c.spot(x, g + 1, z).is_open())
 }
 
 /// The seed of decorations chosen by position: two trees putting a decoration at the same

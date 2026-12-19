@@ -4,7 +4,8 @@
 //! Every density function reads the world model's columns ([`Model`]) on a 4-block lattice,
 //! interpolated between, through the per-thread lattice cache: each lattice point is computed
 //! once and shared by all density functions and batches that reach it, whichever chunk they
-//! generate. The terrain is a height field: solid below the model's height, air above.
+//! generate, and by the water hook ([`water`]). The terrain is a height field: solid below the
+//! model's height, air above.
 
 use std::sync::Arc;
 
@@ -14,15 +15,26 @@ use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, with_scratch};
 
 use crate::model::Model;
 
-/// The column fields the density functions read, in cache order (at most [`LATTICE_FIELDS`]).
-const FIELDS: [Field; 6] = [
+mod water;
+
+pub(crate) use water::WaterHook;
+
+/// The column fields the density functions and the water hook read, in cache order (at most
+/// [`LATTICE_FIELDS`]).
+pub(crate) const FIELDS: [Field; 8] = [
     Field::Height,
     Field::Temperature,
     Field::Humidity,
     Field::Continentalness,
     Field::Erosion,
     Field::Ridges,
+    Field::WaterLevel,
+    Field::River,
 ];
+/// Indices of fields in [`FIELDS`].
+pub(crate) const HEIGHT: usize = 0;
+pub(crate) const WATER_LEVEL: usize = 6;
+pub(crate) const RIVER: usize = 7;
 const _: () = assert!(FIELDS.len() <= LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
@@ -35,9 +47,9 @@ const SOLID_SLOPE: f32 = 0.125;
 /// Above the surface the density falls four times slower, as Vanilla's `quarter_negative`.
 const AIR_SLOPE: f32 = SOLID_SLOPE / 4.0;
 
-/// The density functions of a world: its surface, terrain and the biome inputs.
-pub fn densities(model: &Arc<Model>) -> Vec<Box<dyn Density>> {
-    let owner = ColumnOwner::unique();
+/// The density functions of a world: its surface, terrain and the biome inputs. They share
+/// the per-thread lattice points of `owner` with the water hook.
+pub fn densities(model: &Arc<Model>, owner: ColumnOwner) -> Vec<Box<dyn Density>> {
     [
         Role::Surface,
         Role::Terrain,
@@ -150,7 +162,7 @@ impl Density for ModelDensity {
 const LATTICE: i32 = 1 << LATTICE_SHIFT;
 
 /// [`LATTICE`] as a shift.
-const LATTICE_SHIFT: i32 = 2;
+pub(crate) const LATTICE_SHIFT: i32 = 2;
 
 /// The value at `(dx, dz)` (blocks from the lattice point of `v[0]`, `0..LATTICE`) between the
 /// lattice values `v` (`(0, 0)`, `(1, 0)`, `(0, 1)`, `(1, 1)`). Exact on lattice points.
@@ -163,6 +175,21 @@ fn bilinear(v: [f32; 4], dx: i32, dz: i32) -> f32 {
     let top = v[0] * (1.0 - fx) + v[1] * fx;
     let bottom = v[2] * (1.0 - fx) + v[3] * fx;
     top * (1.0 - fz) + bottom * fz
+}
+
+/// The [`FIELDS`] of lattice point `at` (in lattice units, [`LATTICE_SHIFT`]) through the
+/// calling thread's lattice cache of `owner`: hooks that share the densities' owner reuse what
+/// they computed.
+pub(crate) fn lattice_point(
+    model: &Model,
+    owner: ColumnOwner,
+    at: [i32; 2],
+) -> [f32; LATTICE_FIELDS] {
+    with_scratch(|scratch| {
+        *scratch
+            .lattice()
+            .get_or_fill(owner, at, |values| fill(model, at, values))
+    })
 }
 
 /// Computes the [`FIELDS`] of lattice point `at` (in lattice units).
@@ -190,7 +217,7 @@ mod tests {
             .resolve(DEFAULT_PRESET, None)
             .unwrap();
         let model = Arc::new(Model::new(&config, WorldSeed::new(seed)).unwrap());
-        let densities = densities(&model);
+        let densities = densities(&model, ColumnOwner::unique());
         (model, densities)
     }
 

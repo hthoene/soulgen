@@ -495,6 +495,27 @@ waterfall, in blocks.
 
 Type `f64`, default `6.0`, range `1.0..=64.0`.
 
+### `rivers.plunge_pool_depth_blocks`
+
+How deep the plunge pool below a waterfall gets at most, blocks below the river's
+bed: 40 % of the fall's height, at least 2.
+
+Type `f64`, default `8.0`, range `0.0..=24.0`.
+
+### `rivers.meander`
+
+How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
+sideways by up to twice their width (a quarter of a lattice spacing at most).
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `rivers.estuary_widening`
+
+How much wider a river gets where it meets the sea, as a share of its width: its
+estuary.
+
+Type `f64`, default `1.5`, range `0.0..=4.0`.
+
 ### `rivers.min_lake_depth_blocks`
 
 Shallowest lake, in blocks: shallower depressions are cut open and drain.
@@ -1053,6 +1074,227 @@ Whether the spawn prefers a temperate climate (plains, forests, taiga) to cold,
 hot or very wet land, even somewhat farther from 0, 0.
 
 Type `bool`, default `true`.
+
+## `[nature]`
+
+Nature: boulders, erratics, tors, spires, arches, scree and the forest floor.
+
+### `nature.enabled`
+
+Whether SoulGen places natural features at all.
+
+Type `bool`, default `true`.
+
+### `nature.boulders`
+
+Boulders: groups of half-sunk rocks; size: diameter of the largest one.
+
+Table (`FeatureOptions`).
+
+### `nature.boulders.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.boulders.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `2.5`, range `0.0..=11.0`.
+
+### `nature.boulders.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `3`, range `1..=24`.
+
+### `nature.boulders.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `7`, range `1..=24`.
+
+### `nature.erratics`
+
+Erratics: lone big boulders on plains; size: diameter.
+
+Table (`FeatureOptions`).
+
+### `nature.erratics.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.erratics.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.6`, range `0.0..=11.0`.
+
+### `nature.erratics.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `5`, range `1..=24`.
+
+### `nature.erratics.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.tors`
+
+Tors: stacked rock slabs on hills and plateaus; size: height.
+
+Table (`FeatureOptions`).
+
+### `nature.tors.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.tors.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.8`, range `0.0..=11.0`.
+
+### `nature.tors.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `5`, range `1..=24`.
+
+### `nature.tors.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.spires`
+
+Spires: rock needles and hoodoos; size: height.
+
+Table (`FeatureOptions`).
+
+### `nature.spires.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.spires.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.7`, range `0.0..=11.0`.
+
+### `nature.spires.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `9`, range `1..=24`.
+
+### `nature.spires.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `22`, range `1..=24`.
+
+### `nature.arches`
+
+Arches: natural rock arches; size: span between the feet.
+
+Table (`FeatureOptions`).
+
+### `nature.arches.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.arches.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.35`, range `0.0..=11.0`.
+
+### `nature.arches.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.arches.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `18`, range `1..=24`.
+
+### `nature.scree`
+
+Scree: gravel and broken rock below cliffs; size: length of the fan.
+
+Table (`FeatureOptions`).
+
+### `nature.scree.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.scree.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `3.0`, range `0.0..=11.0`.
+
+### `nature.scree.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `6`, range `1..=24`.
+
+### `nature.scree.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `11`, range `1..=24`.
+
+### `nature.forest_floor`
+
+The forest floor: stumps and mossy patches.
+
+Table (`ForestFloorOptions`).
+
+### `nature.forest_floor.enabled`
+
+Whether forests get stumps and moss.
+
+Type `bool`, default `true`.
+
+### `nature.forest_floor.stumps`
+
+Stumps per chunk in forests.
+
+Type `f64`, default `0.25`, range `0.0..=4.0`.
+
+### `nature.forest_floor.moss`
+
+Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
+jungle, pale garden).
+
+Type `f64`, default `0.6`, range `0.0..=4.0`.
 
 ## `[trees]`
 

@@ -95,7 +95,7 @@ impl Cherry {
         for _ in 0..40 {
             let len = rng.int(1, 2);
             let Some((p, centre)) = crown.below(rng) else {
-                return;
+                continue;
             };
             let d = (p[0] - centre[0]).abs() + (p[1] - centre[1]).abs() + (p[2] - centre[2]).abs();
             for i in 0..len {

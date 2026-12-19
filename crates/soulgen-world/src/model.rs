@@ -134,6 +134,10 @@ impl Land for Model {
         (at, shaped + obstacle)
     }
 
+    fn cell(&self, x: f64, z: f64) -> [i32; 2] {
+        self.continents.sample(x, z).cell
+    }
+
     fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds> {
         self.continents.land_bounds(cell)
     }

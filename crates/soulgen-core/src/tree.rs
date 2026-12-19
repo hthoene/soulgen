@@ -94,6 +94,12 @@ pub enum Layer {
     Leaves(u8),
     /// Decorations: replace air and plants.
     Decor,
+    /// Rock of natural features (boulders, spires, arches, scree): replaces everything trees
+    /// place and the natural ground, never water or unknown blocks. No tree block replaces it.
+    Rock,
+    /// Air placed to clear plants and decorations off the ground: replaces plants and
+    /// decorations.
+    Clear,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -183,6 +189,33 @@ pub trait TreeSpecies: Send + Sync + fmt::Debug {
     fn grow(&self, tree: &Tree, canvas: &mut Canvas<'_, '_>);
 }
 
+/// A disc of ground: its centre and radius, in blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Disc {
+    /// Block X of the centre.
+    pub x: i32,
+    /// Block Z of the centre.
+    pub z: i32,
+    /// Radius in blocks.
+    pub r: i32,
+}
+
+impl Disc {
+    /// Whether `(x, z)` lies within `margin` blocks of the disc.
+    pub const fn near(&self, x: i32, z: i32, margin: i32) -> bool {
+        let (dx, dz, r) = (x - self.x, z - self.z, self.r + margin);
+        dx * dx + dz * dz <= r * r
+    }
+}
+
+/// Ground trees keep clear of: the sites of rock features, a pure function of the position so
+/// that trees and rocks meet the same way whichever chunk is populated first.
+pub trait Clearings: Send + Sync + fmt::Debug {
+    /// Writes the discs that may overlap the blocks `x0..=x1` by `z0..=z1` into `out` and returns
+    /// how many it wrote (at most `out.len()`).
+    fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize;
+}
+
 /// The blocks of a populate area as trees see and change them: absolute block coordinates,
 /// writes outside the area ignored, replacement by [`Layer`].
 #[derive(Debug)]
@@ -194,6 +227,8 @@ pub struct Canvas<'c, 'd> {
     z0: i32,
     width: i32,
     max_y: i32,
+    /// Ground trees keep clear of ([`Clearings`]).
+    clearings: &'c [Disc],
 }
 
 impl<'c, 'd> Canvas<'c, 'd> {
@@ -211,7 +246,20 @@ impl<'c, 'd> Canvas<'c, 'd> {
             z0,
             width,
             max_y,
+            clearings: &[],
         }
+    }
+
+    /// The canvas with the clearings trees keep clear of.
+    #[must_use]
+    pub fn with_clearings(mut self, clearings: &'c [Disc]) -> Self {
+        self.clearings = clearings;
+        self
+    }
+
+    /// Whether `(x, z)` lies within `margin` blocks of a clearing.
+    pub fn cleared(&self, x: i32, z: i32, margin: i32) -> bool {
+        self.clearings.iter().any(|d| d.near(x, z, margin))
     }
 
     /// The lowest and highest block Y.
@@ -278,7 +326,20 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 Spot::Air | Spot::Plant | Spot::Water | Spot::Decor | Spot::Leaves,
             )
             | (Layer::Leaves(_) | Layer::Decor, Spot::Air | Spot::Plant)
-            | (Layer::Leaves(_), Spot::Decor) => true,
+            | (Layer::Leaves(_), Spot::Decor)
+            | (
+                Layer::Rock,
+                Spot::Air
+                | Spot::Plant
+                | Spot::Decor
+                | Spot::Leaves
+                | Spot::Log
+                | Spot::Soil
+                | Spot::Mud
+                | Spot::Sand
+                | Spot::Rock,
+            )
+            | (Layer::Clear, Spot::Plant | Spot::Decor) => true,
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,
             (Layer::Leaves(distance), Spot::Leaves) => {
@@ -337,6 +398,7 @@ mod tests {
     const OTHER_NEAR: BlockId = BlockId(7);
     const LITTER: BlockId = BlockId(8);
     const HEART: BlockId = BlockId(9);
+    const ROCK: BlockId = BlockId(10);
 
     fn kinds() -> Kinds {
         let mut kinds = Kinds::default();
@@ -349,6 +411,7 @@ mod tests {
         kinds.add(VINE, Spot::Decor, 0);
         kinds.add(LITTER, Spot::Decor, 0);
         kinds.add(HEART, Spot::Log, Kinds::GROWN);
+        kinds.add(ROCK, Spot::Rock, 0);
         kinds.add(BlockId(MAX_STATES + 3), Spot::Log, 0);
         kinds
     }
@@ -388,7 +451,7 @@ mod tests {
 
     #[test]
     fn placement_does_not_depend_on_the_order() {
-        let sets: [&[(BlockId, Layer)]; 4] = [
+        let sets: [&[(BlockId, Layer)]; 5] = [
             &[
                 (NEAR, Layer::Leaves(1)),
                 (FAR, Layer::Leaves(4)),
@@ -411,8 +474,14 @@ mod tests {
                 (LITTER, Layer::Decor),
                 (FAR, Layer::Leaves(4)),
             ],
+            &[
+                (ROCK, Layer::Rock),
+                (LOG, Layer::Log),
+                (NEAR, Layer::Leaves(1)),
+                (VINE, Layer::Decor),
+            ],
         ];
-        let winners = [NEAR, LOG, HEART, FAR];
+        let winners = [NEAR, LOG, HEART, FAR, ROCK];
         for (set, winner) in sets.iter().zip(winners) {
             let mut all = Vec::new();
             orders(&mut set.to_vec(), set.len(), &mut all);

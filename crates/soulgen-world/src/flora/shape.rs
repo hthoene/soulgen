@@ -95,12 +95,50 @@ fn at3(seed: u64, x: i32, y: i32, z: i32) -> u64 {
 }
 
 /// The leaf clusters of a tree, recorded as they are placed, for decorations that hang from
-/// them or sit beside them.
+/// them or sit beside them. Points are found by the clusters' own shapes, so a decoration
+/// always touches a leaf of its cluster, whatever other trees placed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Crown {
-    clusters: [([i32; 3], f64, f64); 32],
+    clusters: [Cluster; 32],
     len: usize,
 }
+
+/// One recorded leaf cluster: its centre, radii and seed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Cluster {
+    centre: [i32; 3],
+    rh: f64,
+    rv: f64,
+    seed: u64,
+}
+
+impl Cluster {
+    /// Whether the cluster holds a leaf (or its centre log) at `centre + d`.
+    fn holds(&self, [dx, dy, dz]: [i32; 3]) -> bool {
+        let distance = dx.abs() + dy.abs() + dz.abs();
+        if distance == 0 {
+            return true;
+        }
+        let [x, y, z] = self.centre;
+        distance <= 6
+            && holds(
+                (self.rh, self.rv, ROUGH),
+                [dx, dy, dz],
+                at3(self.seed, x + dx, y + dy, z + dz),
+            )
+    }
+}
+
+/// Whether a cluster of radii `rh`, `rv` and roughness `rough` holds a leaf at offset `d`
+/// from its centre, with the position's draw `draw`.
+fn holds((rh, rv, rough): (f64, f64, f64), [dx, dy, dz]: [i32; 3], draw: u64) -> bool {
+    let (nx, ny, nz) = (f(dx) / rh, f(dy) / rv, f(dz) / rh);
+    let jitter = (hash::unit(draw) - 0.5) * 2.0 * rough;
+    nx * nx + ny * ny + nz * nz <= 1.0 + jitter
+}
+
+/// The roughness of crown clusters.
+const ROUGH: f64 = 0.35;
 
 impl Crown {
     /// Places a [`Wood::cluster`] and records it.
@@ -109,55 +147,52 @@ impl Crown {
         wood: &Wood,
         c: &mut Canvas<'_, '_>,
         centre: [i32; 3],
-        radii: (f64, f64),
+        (rh, rv): (f64, f64),
         seed: u64,
     ) {
-        wood.cluster(c, centre, radii, 0.35, seed);
-        self.add(centre, radii);
-    }
-
-    /// Records a cluster placed otherwise.
-    pub(crate) fn add(&mut self, centre: [i32; 3], (rh, rv): (f64, f64)) {
+        wood.cluster(c, centre, (rh, rv), ROUGH, seed);
         if let Some(slot) = self.clusters.get_mut(self.len) {
-            *slot = (centre, rh, rv);
+            *slot = Cluster {
+                centre,
+                rh,
+                rv,
+                seed,
+            };
             self.len += 1;
         }
     }
 
-    fn pick(&self, rng: &mut Rng) -> Option<([i32; 3], f64, f64)> {
+    fn pick(&self, rng: &mut Rng) -> Option<Cluster> {
         let i = rng.below(self.len.max(1));
         self.clusters[..self.len].get(i).copied()
     }
 
-    /// A point just outside the side of a random cluster, in its middle height, with the side
-    /// it lies on (the cluster is on the opposite side).
+    /// A point just outside the side of a random cluster, beside its outermost leaf at a random
+    /// height, with the side it lies on (the cluster is on the opposite side).
     pub(crate) fn beside(&self, rng: &mut Rng) -> Option<([i32; 3], usize)> {
         let side = rng.below(4);
         let up = rng.range(-0.5, 0.5);
-        let (centre, rh, rv) = self.pick(rng)?;
-        let out = round(rh * (1.0 - up * up).sqrt()) + 1;
+        let cluster = self.pick(rng)?;
+        let dy = round(up * cluster.rv);
         let [dx, dz] = DIRS[side];
-        Some((
-            [
-                centre[0] + dx * out,
-                centre[1] + round(up * rv),
-                centre[2] + dz * out,
-            ],
-            side,
-        ))
+        let out = (0..=round(cluster.rh + 0.5))
+            .rev()
+            .find(|&o| cluster.holds([dx * o, dy, dz * o]))?
+            + 1;
+        let [x, y, z] = cluster.centre;
+        Some(([x + dx * out, y + dy, z + dz * out], side))
     }
 
-    /// A point just below the underside of a random cluster, with that cluster's centre.
+    /// A point just below the lowest leaf of a random cluster at a random place of its
+    /// underside, with that cluster's centre.
     pub(crate) fn below(&self, rng: &mut Rng) -> Option<([i32; 3], [i32; 3])> {
         let (ox, oz) = (rng.range(-0.8, 0.8), rng.range(-0.8, 0.8));
-        let (centre, rh, rv) = self.pick(rng)?;
-        let rest = (1.0 - (ox * ox + oz * oz).min(1.0)).sqrt();
-        let p = [
-            centre[0] + round(ox * rh),
-            centre[1] - round(rv * rest) - 1,
-            centre[2] + round(oz * rh),
-        ];
-        Some((p, centre))
+        let cluster = self.pick(rng)?;
+        let (dx, dz) = (round(ox * cluster.rh), round(oz * cluster.rh));
+        let v = round(cluster.rv + 0.5);
+        let dy = (-v..=v).find(|&dy| cluster.holds([dx, dy, dz]))?;
+        let [x, y, z] = cluster.centre;
+        Some(([x + dx, y + dy - 1, z + dz], cluster.centre))
     }
 }
 
@@ -256,11 +291,9 @@ impl Wood {
                     if distance == 0 || distance > 6 {
                         continue;
                     }
-                    let (nx, ny, nz) = (f(dx) / rh, f(dy) / rv, f(dz) / rh);
                     let p = [centre[0] + dx, centre[1] + dy, centre[2] + dz];
                     let draw = at3(seed, p[0], p[1], p[2]);
-                    let jitter = (hash::unit(draw) - 0.5) * 2.0 * rough;
-                    if nx * nx + ny * ny + nz * nz > 1.0 + jitter {
+                    if !holds((rh, rv, rough), [dx, dy, dz], draw) {
                         continue;
                     }
                     let wood = if hash::unit(mix64(draw)) < share {
@@ -442,7 +475,10 @@ pub(crate) fn fallen(
         let mushroom = rng.chance(moulder.mushrooms);
         let shelf = rng.chance(moulder.shelves);
         let face = (side + if rng.chance(0.5) { 1 } else { 3 }) % 4;
-        if !c.spot(px, y, pz).is_open() || !c.spot(px, y - 1, pz).is_ground() {
+        if !c.spot(px, y, pz).is_open()
+            || !c.spot(px, y - 1, pz).is_ground()
+            || c.cleared(px, pz, 2)
+        {
             break;
         }
         wood.log(c, [px, y, pz], axis);

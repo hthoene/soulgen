@@ -1,0 +1,233 @@
+//! Nature: the striking natural features of the landscape, placed in the populate step.
+//!
+//! - **Boulders**: groups of rocks half sunk into the ground, rounded on plains and hills,
+//!   blocky in the mountains, larger the more rugged the landform.
+//! - **Erratics**: lone, big rounded boulders the ice left on plains, now and then split.
+//! - **Tors**: stacks of weathered rock slabs on hills and plateaus, loose blocks around them.
+//! - **Spires**: tapering rock needles in mountains, karst and canyons; banded hoodoos with a
+//!   cap rock in badlands.
+//! - **Arches**: natural rock arches in mesas, canyons, plateaus and karst.
+//! - **Scree**: fans of gravel and broken rock below cliffs.
+//! - **Forest floor**: stumps of the forest's own wood and mossy patches in forests.
+//!
+//! Rock features stand on a grid of 48-block cells, at most one per cell and inside it, so two
+//! of them never touch. Where one stands, what it is and how big is a pure function of the
+//! seed and the world model (its landform, rivers and lakes): trees keep clear of these sites
+//! ([`Clearings`]), so rocks and trees meet the same way whichever chunk is populated first.
+//! The blocks come from the biome (stone and andesite, mossy cobblestone in old forests,
+//! granite in savannas, sandstone in deserts, terracotta bands in badlands, snow on top in cold
+//! biomes). A feature grows only on natural ground with no water and no structure in reach, and
+//! every column it touches rests on the ground.
+//!
+//! Fallen trees are the tree species' own ([`crate::flora`], `fallen` of each species).
+
+mod floor;
+mod palette;
+mod rock;
+mod sites;
+
+use std::sync::Arc;
+
+use soulgen_config::{Problems, Section};
+use soulgen_core::block::Resolver;
+use soulgen_core::chunk::ChunkData;
+use soulgen_core::field::WorldModel;
+use soulgen_core::hook::{Hook, Step};
+use soulgen_core::seed::WorldSeed;
+use soulgen_core::tree::{Canvas, Clearings, Disc, Kinds};
+
+pub use sites::{Kind, Site, Sites};
+
+soulgen_config::options! {
+    /// One rock feature: whether, how often and how big.
+    pub struct FeatureOptions {
+        /// Whether the feature appears at all.
+        pub enabled: bool = true;
+        /// Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+        /// fewer on others. All rock features together stand at most once per 9 chunks.
+        pub frequency: f64 = 1.0, 0.0..=11.0;
+        /// Smallest size, in blocks (what is measured depends on the feature).
+        pub min_size: i32 = 3, 1..=24;
+        /// Largest size, in blocks.
+        pub max_size: i32 = 6, 1..=24;
+    }
+}
+
+soulgen_config::options! {
+    /// The forest floor: stumps and mossy patches.
+    pub struct ForestFloorOptions {
+        /// Whether forests get stumps and moss.
+        pub enabled: bool = true;
+        /// Stumps per chunk in forests.
+        pub stumps: f64 = 0.25, 0.0..=4.0;
+        /// Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
+        /// jungle, pale garden).
+        pub moss: f64 = 0.6, 0.0..=4.0;
+    }
+}
+
+const fn feature(frequency: f64, min_size: i32, max_size: i32) -> FeatureOptions {
+    FeatureOptions {
+        enabled: true,
+        frequency,
+        min_size,
+        max_size,
+    }
+}
+
+soulgen_config::options! {
+    /// Nature: boulders, erratics, tors, spires, arches, scree and the forest floor.
+    pub struct NatureConfig {
+        /// Whether SoulGen places natural features at all.
+        pub enabled: bool = true;
+        /// Boulders: groups of half-sunk rocks; size: diameter of the largest one.
+        pub boulders: FeatureOptions = feature(2.5, 3, 7);
+        /// Erratics: lone big boulders on plains; size: diameter.
+        pub erratics: FeatureOptions = feature(0.6, 5, 10);
+        /// Tors: stacked rock slabs on hills and plateaus; size: height.
+        pub tors: FeatureOptions = feature(0.8, 5, 10);
+        /// Spires: rock needles and hoodoos; size: height.
+        pub spires: FeatureOptions = feature(0.7, 9, 22);
+        /// Arches: natural rock arches; size: span between the feet.
+        pub arches: FeatureOptions = feature(0.35, 10, 18);
+        /// Scree: gravel and broken rock below cliffs; size: length of the fan.
+        pub scree: FeatureOptions = feature(3.0, 6, 11);
+        /// The forest floor: stumps and mossy patches.
+        pub forest_floor: ForestFloorOptions = ForestFloorOptions::default();
+    }
+}
+
+impl NatureConfig {
+    /// Every rock feature's options with its kind.
+    pub fn features(&self) -> [(Kind, &FeatureOptions); 6] {
+        [
+            (Kind::Boulders, &self.boulders),
+            (Kind::Erratic, &self.erratics),
+            (Kind::Tor, &self.tors),
+            (Kind::Spire, &self.spires),
+            (Kind::Arch, &self.arches),
+            (Kind::Scree, &self.scree),
+        ]
+    }
+
+    /// Switches every rock feature off but `kind`, and the forest floor too.
+    pub fn only(&mut self, kind: Kind) {
+        for (k, options) in [
+            (Kind::Boulders, &mut self.boulders),
+            (Kind::Erratic, &mut self.erratics),
+            (Kind::Tor, &mut self.tors),
+            (Kind::Spire, &mut self.spires),
+            (Kind::Arch, &mut self.arches),
+            (Kind::Scree, &mut self.scree),
+        ] {
+            options.enabled &= k == kind;
+        }
+        self.forest_floor.enabled = false;
+    }
+}
+
+impl Section for NatureConfig {
+    const NAME: &'static str = "nature";
+
+    fn rules(&self, problems: &mut Problems) {
+        for (kind, options) in self.features() {
+            let at = format!("{}.{}", Self::NAME, kind.name());
+            if options.min_size > options.max_size {
+                problems.push(
+                    &at,
+                    format_args!(
+                        "min_size {} is above max_size {}",
+                        options.min_size, options.max_size
+                    ),
+                );
+            }
+            let (low, high) = kind.sizes();
+            if options.max_size > high || options.min_size < low {
+                problems.push(
+                    &at,
+                    format_args!(
+                        "sizes must lie in {low}..={high} blocks for {}",
+                        kind.name()
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// What [`build`] gives: the populate hook and the clearings trees keep.
+pub type Built = (Option<Box<dyn Hook>>, Option<Arc<dyn Clearings>>);
+
+/// The natural features of a world as a populate hook, and the clearings trees keep for its
+/// rock features; `None` for what is switched off.
+pub fn build(
+    config: &NatureConfig,
+    seed: WorldSeed,
+    resolver: &dyn Resolver,
+    model: Arc<dyn WorldModel>,
+) -> soulgen_core::Result<Built> {
+    if !config.enabled {
+        return Ok((None, None));
+    }
+    let sites = Sites::new(config, seed.derive("nature"), model);
+    let sites = sites.any().then(|| Arc::new(sites));
+    let floor = config
+        .forest_floor
+        .enabled
+        .then(|| floor::Floor::new(&config.forest_floor, resolver, seed.derive("forest_floor")))
+        .transpose()?;
+    if sites.is_none() && floor.is_none() {
+        return Ok((None, None));
+    }
+    let nature = Nature {
+        kinds: palette::kinds(resolver)?,
+        palettes: palette::Palettes::new(resolver)?,
+        sites: sites.clone(),
+        floor,
+    };
+    let clearings = sites.map(|s| s as Arc<dyn Clearings>);
+    Ok((Some(Box::new(nature)), clearings))
+}
+
+/// The most clearings around one chunk: the 48-block cells reaching near it.
+const MAX_DISCS: usize = 9;
+/// How far the forest floor of a chunk reaches beyond it, with its distance to clearings.
+const FLOOR_REACH: i32 = floor::REACH + 2;
+
+/// The populate hook of the natural features.
+#[derive(Debug)]
+struct Nature {
+    kinds: Kinds,
+    palettes: palette::Palettes,
+    sites: Option<Arc<Sites>>,
+    floor: Option<floor::Floor>,
+}
+
+impl Hook for Nature {
+    fn step(&self) -> Step {
+        Step::Populate
+    }
+
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        let (cx, cz) = (chunk.pos.x, chunk.pos.z);
+        let mut discs = [Disc::default(); MAX_DISCS];
+        let n = self.sites.as_ref().map_or(0, |s| {
+            let (x0, z0) = (cx * 16 - FLOOR_REACH, cz * 16 - FLOOR_REACH);
+            let (x1, z1) = (x0 + 15 + 2 * FLOOR_REACH, z0 + 15 + 2 * FLOOR_REACH);
+            s.discs([x0, z0, x1, z1], &mut discs)
+        });
+        let discs = discs.get(..n).unwrap_or(&[]);
+        let mut canvas = Canvas::new(chunk, &self.kinds).with_clearings(discs);
+        if let Some(sites) = &self.sites
+            && let Some(site) = sites.of_chunk(cx, cz)
+        {
+            rock::grow(&site, &mut canvas, &self.palettes);
+        }
+        if let Some(floor) = &self.floor {
+            floor.grow(&mut canvas, cx, cz);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

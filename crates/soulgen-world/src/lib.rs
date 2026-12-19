@@ -3,10 +3,10 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`terrain`] →
-//! [`surface`] → [`flora`]; [`tuning`] adjusts the built-in features, [`spawn`] picks where a
-//! new world's spawn search starts. [`model`] composes the first ones into the world model's 2D
-//! fields, which tools sample without a server. [`config::schema`] lists the modules'
-//! configuration sections.
+//! [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in features, [`spawn`]
+//! picks where a new world's spawn search starts. [`model`] composes the first ones into the
+//! world model's 2D fields, which tools sample without a server. [`config::schema`] lists the
+//! modules' configuration sections.
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +17,7 @@ pub mod flora;
 pub mod hydrology;
 pub mod landforms;
 pub mod model;
+pub mod nature;
 pub mod sites;
 pub mod spawn;
 pub mod surface;
@@ -28,11 +29,12 @@ use std::sync::Arc;
 use soulgen_config::Config;
 use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
+use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
-/// trees, which switch Vanilla's off through feature rules, the ores' feature rules and its
-/// spawn finder.
+/// hook that fills rivers and lakes with water, the natural features, the trees, which switch
+/// Vanilla's off through feature rules, the ores' feature rules and its spawn finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -42,14 +44,23 @@ pub fn build(
         .section::<spawn::SpawnConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
+    let owner = ColumnOwner::unique();
     let mut pipeline = Pipeline::default();
-    for density in terrain::densities(&model) {
+    for density in terrain::densities(&model, owner) {
         pipeline.add_density(density);
+    }
+    pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    let nature = config
+        .section::<nature::NatureConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let (hook, clearings) = nature::build(&nature, seed, resolver, model.clone())?;
+    if let Some(hook) = hook {
+        pipeline.add_hook(hook);
     }
     let trees = config
         .section::<flora::TreesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    if let Some(hook) = flora::build(&trees, seed, resolver)? {
+    if let Some(hook) = flora::build(&trees, seed, resolver, clearings)? {
         pipeline.add_hook(hook);
         if !trees.vanilla {
             for feature in flora::VANILLA_TREES {

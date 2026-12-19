@@ -16,7 +16,9 @@
 
 use soulgen_core::chunk::ChunkData;
 use soulgen_core::hook::{Hook, Step};
-use soulgen_core::tree::{Canvas, Form, Kinds, Spot, Tree};
+use std::sync::Arc;
+
+use soulgen_core::tree::{Canvas, Clearings, Disc, Form, Kinds, Spot, Tree};
 use soulgen_noise::hash::{self, mix64};
 
 use super::Member;
@@ -30,6 +32,11 @@ const CELLS_PER_CHUNK: f64 = 16.0;
 const MAX_WATER: u8 = 8;
 /// Depths below the ground at which cave biomes count for the ground above.
 const CAVE_DEPTHS: [i32; 2] = [12, 28];
+/// How far trunks keep from a clearing: wide trunks, buttresses, prop roots and the slope
+/// check stay out of it.
+const CLEARING_MARGIN: i32 = 6;
+/// The most clearings an area holds.
+const MAX_CLEARINGS: usize = 16;
 
 /// The trees of a world: its species and where they grow.
 #[derive(Debug)]
@@ -41,6 +48,8 @@ pub(super) struct Trees {
     seed: u64,
     giants: f64,
     max_slope: i32,
+    /// Ground kept free for rock features, if any.
+    clearings: Option<Arc<dyn Clearings>>,
 }
 
 /// The ground found at a tree's point.
@@ -59,6 +68,7 @@ impl Trees {
         members: Vec<Member>,
         seed: u64,
         (giants, max_slope): (f64, i32),
+        clearings: Option<Arc<dyn Clearings>>,
     ) -> Self {
         let biomes = members
             .iter()
@@ -80,6 +90,7 @@ impl Trees {
             seed,
             giants,
             max_slope,
+            clearings,
         }
     }
 
@@ -114,6 +125,9 @@ impl Trees {
         let h = hash::at2(self.seed, gx, gz);
         let x = gx * CELL + jitter(h);
         let z = gz * CELL + jitter(h >> 8);
+        if canvas.cleared(x, z, CLEARING_MARGIN) {
+            return None;
+        }
         let ground = Self::ground(canvas, x, z)?;
         let y = ground.y + 1 + i32::from(ground.water);
         let biome = canvas.biome(x, y, z)?;
@@ -226,7 +240,13 @@ impl Hook for Trees {
 
     fn run(&self, chunk: &mut ChunkData<'_>) {
         let (cx, cz) = (chunk.pos.x, chunk.pos.z);
-        let mut canvas = Canvas::new(chunk, &self.kinds);
+        let mut discs = [Disc::default(); MAX_CLEARINGS];
+        let n = self.clearings.as_ref().map_or(0, |c| {
+            let (x0, z0) = (cx * 16 - 16, cz * 16 - 16);
+            c.discs([x0, z0, x0 + 47, z0 + 47], &mut discs)
+        });
+        let mut canvas =
+            Canvas::new(chunk, &self.kinds).with_clearings(discs.get(..n).unwrap_or(&[]));
         for j in 0..CELLS {
             for i in 0..CELLS {
                 if let Some((tree, member)) = self.tree(&canvas, cx * CELLS + i, cz * CELLS + j) {

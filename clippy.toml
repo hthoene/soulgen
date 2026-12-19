@@ -1,0 +1,19 @@
+# Tests may unwrap, expect and panic; functions stay short (docs/CODE_GUIDELINES.md).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+too-many-lines-threshold = 100
+too-many-arguments-threshold = 6
+# Threads of the server run plugin code; SoulGen never starts its own (docs/ARCHITECTURE.md).
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "generation runs on the server's world generation threads" },
+    { path = "std::thread::Builder::new", reason = "generation runs on the server's world generation threads" },
+]
+disallowed-types = [
+    # Determinism: iteration order must not depend on a random hasher seed.
+    { path = "std::collections::HashMap", reason = "use rustc_hash::FxHashMap or a sorted structure: deterministic order" },
+    { path = "std::collections::HashSet", reason = "use rustc_hash::FxHashSet or a sorted structure: deterministic order" },
+]
+doc-valid-idents = ["..", "SoulGen", "Soulshale", "SplitMix64", "OpenSimplex2", "SoA"]

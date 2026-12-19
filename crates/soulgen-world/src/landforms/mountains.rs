@@ -30,7 +30,8 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
     let size = options.size_blocks;
     Member::new(options.enabled, options.share, || Mountains {
         ridges: at.fractal("landform.mountains", 7, size),
-        cross_ridges: at.fractal("landform.mountains.cross", 4, size * 0.8),
+        crest_lines: at.fractal("landform.mountains", CREST_OCTAVES, size),
+        cross_ridges: at.fractal("landform.mountains.cross", CREST_OCTAVES, size * 0.8),
         massifs: at.fractal("landform.mountains.massifs", 3, size * 3.0),
         foothills: at.fractal("landform.mountains.foothills", 4, size / 3.0),
         rough: at.fractal("landform.mountains.rough", 4, size / 12.0),
@@ -43,7 +44,9 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
 #[derive(Debug)]
 struct Mountains {
     ridges: Fractal,
-    /// A second set of ridges: horns rise where it crosses the first.
+    /// The first octave of `ridges` alone: 1 on the main crests, where arêtes stand.
+    crest_lines: Fractal,
+    /// A second set of crest lines: horns rise where it crosses the first.
     cross_ridges: Fractal,
     /// Which parts of a range carry its highest summits.
     massifs: Fractal,
@@ -56,10 +59,16 @@ struct Mountains {
     aretes: f64,
 }
 
+/// Octaves of the crest lines: the main crests of the ridges, without their detail.
+const CREST_OCTAVES: u8 = 1;
 /// Height of an arête's knife edge above the rounded crest, as a share of the range's height.
-const KNIFE: f64 = 0.25;
-/// Height of a horn above the crests it joins, as a share of the range's height.
-const HORN: f64 = 0.3;
+const KNIFE: f64 = 0.4;
+/// Crest-line values from which the knife edge rises: a band a few dozen blocks wide.
+const KNIFE_FROM: f64 = 0.88;
+/// Height of a horn above the arêtes it joins, as a share of the range's height.
+const HORN: f64 = 0.45;
+/// Crest-line values from which a horn rises: wider than the knife edge, a pyramid.
+const HORN_FROM: f64 = 0.8;
 
 impl Landform for Mountains {
     fn name(&self) -> &'static str {
@@ -77,11 +86,16 @@ impl Landform for Mountains {
         let (x, z) = self.warp.warp2(at.x, at.z);
         let ridge = self.ridges.ridged2(x, z);
         let crest = smoothstep(0.3, 0.9, ridge);
-        // Arêtes: a knife edge on top of the rounded crests, following the ridged noise's own
-        // sharp crest line; horns where a second set of ridges crosses the first.
-        let knife = ((ridge - 0.65) / 0.35).max(0.0);
-        let cross = smoothstep(0.5, 1.0, self.cross_ridges.ridged2(x, z));
-        let aretes = self.aretes * (KNIFE * knife + HORN * (crest * cross).powi(3));
+        // Arêtes: a knife edge on the main crests with concave flanks, steepest at the top;
+        // pyramidal horns where a second set of crest lines crosses them.
+        let line = self.crest_lines.ridged2(x, z);
+        let knife = ((line - KNIFE_FROM) / (1.0 - KNIFE_FROM)).max(0.0);
+        let along = ((line - HORN_FROM) / (1.0 - HORN_FROM)).max(0.0);
+        let across = ((self.cross_ridges.ridged2(x, z) - HORN_FROM) / (1.0 - HORN_FROM)).max(0.0);
+        let horn = (along * across).powi(2);
+        // Only where the full ridges crest too: the crest lines alone also cross their flanks.
+        let top = smoothstep(0.6, 0.8, ridge);
+        let aretes = self.aretes * top * (KNIFE * knife * knife + HORN * horn);
         let massif = (0.75 + 0.5 * stretched(&self.massifs, at.x, at.z)).clamp(0.35, 1.0);
         let foothills = 0.5 + 0.5 * stretched(&self.foothills, x, z);
         // Ranges rise gradually from the edge of their region towards the lowest erosion: no

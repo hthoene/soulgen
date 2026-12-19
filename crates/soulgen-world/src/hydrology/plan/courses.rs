@@ -1,7 +1,8 @@
 //! The courses of a plan's rivers: river nodes moved so courses wander and lose the lattice's
 //! steps, and each river node's reach to its receiver as a curve ([`Reach`]).
 
-use soulgen_core::role::Reach;
+use soulgen_core::course::LAST_FALL;
+use soulgen_core::role::{Form, Reach};
 use soulgen_noise::hash::{at2, mix64, unit};
 use soulgen_noise::{Fractal, FractalParams};
 
@@ -22,6 +23,24 @@ const SMOOTHING_PASSES: usize = 4;
 const STEEP_SLOPE: f64 = 0.08;
 /// Salt of the hashes that shape each reach's course.
 const MEANDER_SALT: u64 = 0x6d65_616e_6465_7273;
+/// Salts of the hashes choosing cascades and each [`Form`].
+const CASCADE_SALT: u64 = 0x6361_7363_6164_6573;
+const FORM_SALT: u64 = 0x666f_726d_7321;
+/// The most falls of a terraced cascade.
+const MAX_STEPS: f32 = 8.0;
+/// Widths a river needs for islands, braids, oxbow lakes and deltas, blocks.
+const ISLAND_WIDTH: f32 = 12.0;
+const BRAID_WIDTH: f32 = 5.0;
+const OXBOW_WIDTH: f32 = 5.0;
+const DELTA_WIDTH: f32 = 8.0;
+/// Slopes of the water (blocks per block) braided rivers run on: below mountains, on gravel.
+const BRAID_SLOPE: [f64; 2] = [0.012, 0.07];
+/// Steepest slope of the water around a river island, blocks per block.
+const ISLAND_SLOPE: f64 = 0.02;
+/// Highest a river's level may lie above the sea for its mouth to fan into a delta, blocks.
+const DELTA_HEIGHT: f32 = 3.0;
+/// Lattice nodes per side of the stretches that braid together.
+const BRAID_STRETCH: i32 = 4;
 
 impl Plan {
     /// The farthest any river's course runs from its upstream node, blocks: how far around a
@@ -62,9 +81,20 @@ impl Plan {
         };
         let drop = node.level - below;
         let h = mix64(at2(self.seed ^ MEANDER_SALT, self.gx0 + i, self.gz0 + j));
-        let fall = node
-            .waterfall
-            .then(|| crate::to_f32(FALL_AT[0] + (FALL_AT[1] - FALL_AT[0]) * unit(mix64(h))));
+        let (fall, steps) = if node.waterfall {
+            self.falls(h, node, receiver, drop, length)
+        } else {
+            (None, 1)
+        };
+        let meander = self.swing(h, length, width, drop, fall.is_some());
+        let form = match fall {
+            Some(_) => Form::Plain,
+            // An oxbow lake lies beside a single bend.
+            None => match self.form(i, j, node, receiver, length, drop, meander) {
+                Form::Oxbow if h & 2 != 0 => Form::Plain,
+                form => form,
+            },
+        };
         Some(Reach {
             from,
             to,
@@ -72,15 +102,109 @@ impl Plan {
                 self.tangent(i, j, node).unwrap_or(chord),
                 self.tangent(ri, rj, receiver).unwrap_or(chord),
             ],
-            meander: self.swing(h, length, width, drop, fall.is_some()),
+            meander,
             s_bend: h & 2 != 0,
             level: [node.level, below],
             width: [width, end_width],
             depth: node.depth(),
             order: node.order,
             fall,
-            pool: (0.4 * drop).max(2.0).min(self.pool),
+            steps,
+            pool: (0.4 * drop / f32::from(steps)).max(2.0).min(self.pool),
+            form,
         })
+    }
+
+    /// Where the first waterfall of a reach `length` long dropping by `drop` lies and in how
+    /// many falls it drops. Into the valley of a bigger river, the water falls where the
+    /// valley's wall drops below its level, and the rest of the reach runs in a gorge; big
+    /// drops step down as terraced cascades where the reach has room for their pools.
+    fn falls(
+        &self,
+        h: u64,
+        node: Node,
+        receiver: Node,
+        drop: f32,
+        length: f64,
+    ) -> (Option<f32>, u8) {
+        let mut first = FALL_AT[0] + (FALL_AT[1] - FALL_AT[0]) * unit(mix64(h));
+        if receiver.kind == Kind::River && receiver.width() > 1.5 * node.width() && length > 0.0 {
+            let wall = 1.5 * f64::from(receiver.width())
+                + f64::from((drop - 1.0).max(0.0) / self.valley_slope.max(0.1));
+            first = (1.0 - wall / length).clamp(0.2, FALL_AT[1]);
+        }
+        let mut steps = 1.0;
+        let f = self.forms;
+        if drop >= 2.0 * f.cascade_step && unit(mix64(h ^ CASCADE_SALT)) < f64::from(f.cascades) {
+            let pool = 2.0 * (0.6 * f64::from(node.width()) + 3.0) + 2.0;
+            let room = ((LAST_FALL - first).max(0.0) * length / pool).floor() + 1.0;
+            steps = (drop / f.cascade_step)
+                .round()
+                .min(MAX_STEPS)
+                .min(crate::to_f32(room))
+                .max(1.0);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "between 1 and MAX_STEPS"
+        )]
+        let steps = steps as u8;
+        (Some(crate::to_f32(first)), steps)
+    }
+
+    /// The [`Form`] of the reach of river `node` at `(i, j)` to `receiver`, `length` blocks
+    /// long, dropping by `drop`, swinging by `meander`: rare shapes where the river fits them.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the reach's parts, computed once by its caller"
+    )]
+    fn form(
+        &self,
+        i: i32,
+        j: i32,
+        node: Node,
+        receiver: Node,
+        length: f64,
+        drop: f32,
+        meander: f32,
+    ) -> Form {
+        let f = self.forms;
+        let (gx, gz) = (self.gx0 + i, self.gz0 + j);
+        let roll = |salt: u64| crate::to_f32(unit(at2(self.seed ^ FORM_SALT ^ salt, gx, gz)));
+        let width = node.width();
+        let slope = f64::from(drop.max(0.0)) / length.max(1.0);
+        if receiver.kind == Kind::Sea
+            && width >= DELTA_WIDTH
+            && node.level <= self.sea_level() + DELTA_HEIGHT
+            && roll(1) < f.deltas
+        {
+            return Form::Delta;
+        }
+        if receiver.kind == Kind::River
+            && width >= ISLAND_WIDTH
+            && slope < ISLAND_SLOPE
+            && roll(2) < f.islands
+        {
+            return Form::Island;
+        }
+        // Braids come in stretches of the river, not reach by reach.
+        let stretch = crate::to_f32(unit(at2(
+            self.seed ^ FORM_SALT,
+            gx.div_euclid(BRAID_STRETCH),
+            gz.div_euclid(BRAID_STRETCH),
+        )));
+        if receiver.kind == Kind::River
+            && width >= BRAID_WIDTH
+            && (BRAID_SLOPE[0]..BRAID_SLOPE[1]).contains(&slope)
+            && stretch < f.braided
+        {
+            return Form::Braided;
+        }
+        if width >= OXBOW_WIDTH && meander.abs() >= width && roll(3) < f.oxbows {
+            return Form::Oxbow;
+        }
+        Form::Plain
     }
 
     /// The direction of the river at node `(i, j)`: from the node upstream with the most flow

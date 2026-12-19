@@ -283,8 +283,8 @@ const GIANT_TREES: Profile = Profile {
     tier: WonderTier::Highlight,
     fantasy: false,
     ground: WonderGround::Land,
-    temperature: TEMPERATE,
-    humidity: HUMID,
+    temperature: (-0.6, 0.55),
+    humidity: ANY,
     max_erosion: 1.0,
     landforms: &[
         ("plains", 0.8),
@@ -295,7 +295,7 @@ const GIANT_TREES: Profile = Profile {
     ],
     other: 0.0,
     sizes: (24, 80),
-    radius: (4, 4),
+    radius: (5, 6),
 };
 
 const MUSHROOM_FORESTS: Profile = Profile {

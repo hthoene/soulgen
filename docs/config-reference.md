@@ -1527,7 +1527,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.giant_trees.frequency`
 
@@ -1559,7 +1559,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.mushroom_forests.frequency`
 
@@ -1719,7 +1719,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.world_tree.frequency`
 

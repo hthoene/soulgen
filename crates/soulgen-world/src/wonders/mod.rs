@@ -149,6 +149,14 @@ const fn kind(min_size: i32, max_size: i32) -> KindOptions {
     }
 }
 
+/// A kind's options whose shape is built: on.
+const fn built(min_size: i32, max_size: i32) -> KindOptions {
+    KindOptions {
+        enabled: true,
+        ..kind(min_size, max_size)
+    }
+}
+
 soulgen_config::options! {
     /// Wonders: the sited highlights of the landscape, their tiers and their kinds. Kinds whose
     /// shapes are still to come are off; switched on, they already keep their ground clear of
@@ -196,10 +204,10 @@ soulgen_config::options! {
         pub sea_karst: KindOptions = kind(80, 200);
         /// Giant trees (natural, highlight): trees 30–60 blocks high with root caves in
         /// forests; size: the height.
-        pub giant_trees: KindOptions = kind(30, 60);
+        pub giant_trees: KindOptions = built(30, 60);
         /// Giant mushroom forests (fantasy, highlight): huge glowing mushrooms in dark forests
         /// and swamps; size: the spread of the forest.
-        pub mushroom_forests: KindOptions = kind(80, 200);
+        pub mushroom_forests: KindOptions = built(80, 200);
         /// Hoodoo valleys (natural, highlight): stone forests of banded hoodoos in badlands
         /// and deserts; size: the spread of the valley.
         pub hoodoo_valleys: KindOptions = kind(80, 200);
@@ -214,7 +222,7 @@ soulgen_config::options! {
         pub hot_springs: KindOptions = kind(20, 60);
         /// The world tree (fantasy, legendary): one tree of 80 blocks and more; size: the
         /// height.
-        pub world_tree: KindOptions = kind(80, 120);
+        pub world_tree: KindOptions = built(80, 120);
         /// A floating archipelago (fantasy, legendary): 20 and more floating islands joined by
         /// bridges of fallen logs; size: the spread.
         pub floating_archipelago: KindOptions = kind(300, 600);
@@ -444,6 +452,21 @@ impl Wonders {
     /// The kind of [`Wonder::kind`] `index`.
     pub fn kind(&self, index: u16) -> Option<&'static dyn WonderKind> {
         kinds::REGISTRY.get(usize::from(index)).map(|e| e.kind)
+    }
+
+    /// Whether wonders of kind `index` ([`Wonder::kind`]) stand in this world.
+    pub fn stands(&self, index: u16) -> bool {
+        self.tiers.iter().flat_map(|t| &t.members).any(|&m| {
+            self.members
+                .get(m)
+                .is_some_and(|member| member.index == index)
+        })
+    }
+
+    /// The [`Wonder::kind`] of the kind named `name` (`giant_trees`), if there is one.
+    pub fn kind_index(name: &str) -> Option<u16> {
+        let i = kinds::REGISTRY.iter().position(|e| e.kind.name() == name)?;
+        u16::try_from(i).ok()
     }
 
     /// Adds every wonder whose footprint reaches into the blocks `x0..=x1` by `z0..=z1` to

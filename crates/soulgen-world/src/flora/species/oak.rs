@@ -122,7 +122,7 @@ impl TreeSpecies for Oak {
             );
             return;
         }
-        let mut crown = Crown::default();
+        let mut crown = Crown::new();
         let (low, radius) = match tree.form {
             Form::Giant => self.giant(tree, c, &mut rng, &mut crown),
             _ if tree.size < 0.3 => {

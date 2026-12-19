@@ -39,7 +39,8 @@ use soulgen_core::tree::{Clearings, Disc};
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the plants of the surface's patches,
+/// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms of the
+/// wonders, the plants of the surface's patches,
 /// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
 /// footprints, the spawn keeps away from them.
 pub fn build(
@@ -109,6 +110,11 @@ pub fn build(
                 pipeline.add_feature_rule(feature, 0.0);
             }
         }
+    }
+    if trees.enabled
+        && let Some(hook) = flora::giants::build(wonders.as_ref(), resolver, model.clone())?
+    {
+        pipeline.add_hook(hook);
     }
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));

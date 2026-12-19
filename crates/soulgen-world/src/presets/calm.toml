@@ -39,3 +39,7 @@ fill = 0.5
 
 [wonders.legendary]
 fill = 0.6
+
+# Giant trees above 40 blocks count as fantasy.
+[wonders.giant_trees]
+max_size = 40

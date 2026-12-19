@@ -11,11 +11,13 @@ finish line; RSS is sampled every 0.25 s meanwhile.
 
   pregen.py --server <soulshale binary> --plugin <soulgen plugin folder> --work <dir>
             [--generators vanilla,soulgen] [--dimension D] [--runs N] [--radius R] [--warm-up W]
-            [--center C] [--areas N] [--seed S] [--profile P] [--cpu N] [--memory MiB]
+            [--center C] [--areas N | --squares=X,Z;...] [--seed S] [--profile P] [--cpu N]
+            [--memory MiB]
 
 With --areas N the measured squares are N, evenly on the circle around 0, 0 through C, C (the
 first at C, C): SoulGen's biomes are far larger than Vanilla's, so one square holds only a few
-of them, and its chunk rate is that of those biomes, not the world's.
+of them, and its chunk rate is that of those biomes, not the world's. --squares measures the
+squares around the given block positions instead (e.g. only land).
 """
 
 import argparse
@@ -180,7 +182,7 @@ def measure(args, name, generator, plugin, run):
         sampler.start()
         cpu0 = cpu_seconds(pid)
         seconds, chunks = 0, 0
-        for center in areas(args.center, args.areas):
+        for center in args.squares or areas(args.center, args.areas):
             area_seconds, area_chunks = pregen(control, args.dimension, center, args.radius)
             seconds, chunks = seconds + area_seconds, chunks + area_chunks
         cpu = cpu_seconds(pid) - cpu0
@@ -234,6 +236,10 @@ def main():
     parser.add_argument("--warm-up", type=int, default=512)
     parser.add_argument("--center", type=int, default=100_000)
     parser.add_argument("--areas", type=int, default=1)
+    # One argument (--squares=X,Z;X,Z), so negative coordinates are not taken for options.
+    parser.add_argument("--squares", default=None, metavar="X,Z;...",
+                        type=lambda squares: [tuple(int(v) for v in xz.split(","))
+                                              for xz in squares.split(";")])
     parser.add_argument("--seed", default="soulgen")
     parser.add_argument("--profile", default="balanced")
     parser.add_argument("--cpu", type=int, default=6)
@@ -251,6 +257,7 @@ def main():
             result = measure(args, name, GENERATORS[name], args.plugin, run)
             result.update(dimension=args.dimension, profile=args.profile, center=args.center,
                           areas=args.areas, cpu=args.cpu,
+                          squares=[list(xz) for xz in args.squares or []],
                           memory_budget_mib=args.memory)
             print(json.dumps(result), flush=True)
 

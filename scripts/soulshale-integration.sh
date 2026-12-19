@@ -13,6 +13,7 @@ set -euo pipefail
 BRANCHES=(
     generator-post-processing-marks
     generator-world-id
+    plugin-density-functions
 )
 TARGET=soulgen-integration
 

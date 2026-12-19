@@ -1,7 +1,7 @@
 //! Grottos: a cave dug into a slope, a half dome on a flat floor opening at the slope's foot.
-//! Where the slope is too low for its roof the grotto sinks into the ground and a ramp leads
-//! down to it; where its roof would be thinner than [`ROOF`] blocks it opens to the sky, so no
-//! thin crust hangs over it.
+//! Where the slope is too low for a roof of [`ROOF`] blocks over its back the grotto sinks into
+//! the ground and a ramp leads down to it; where the dome reaches above the ground the column
+//! is dug open to the sky, so nothing is left hanging.
 //!
 //! The way into the slope is the one of [`DIRECTIONS`] directions the model's ground rises most
 //! along. A crystal field's grotto opens on its rim, only where a hillside rises beside the
@@ -24,7 +24,7 @@ use super::{
 use crate::flora::shape::{Rng, f, round};
 use crate::wonders::Wonder;
 
-/// The thinnest roof a grotto keeps, in blocks; thinner, it opens to the sky.
+/// The roof a grotto keeps over its back at least, in blocks.
 const ROOF: i32 = 3;
 /// Blocks a ramp climbs per block it runs.
 const RAMP_SLOPE: f64 = 0.7;
@@ -309,7 +309,7 @@ pub(super) fn draw(
             if !above_water(ground, x, z, floor - 1) {
                 continue;
             }
-            let open = dome.is_none_or(|(_, high)| surface - high < ROOF);
+            let open = dome.is_none_or(|(_, high)| surface <= high);
             if open {
                 for y in floor..=surface {
                     c.place(x, y, z, b.air, Layer::Carve);

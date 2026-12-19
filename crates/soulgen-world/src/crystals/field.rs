@@ -22,7 +22,7 @@ use crate::flora::shape::{Rng, f, round};
 use crate::wonders::Wonder;
 
 /// Blocks between the cells of the grid spires stand in.
-const SPACING: i32 = 5;
+const SPACING: i32 = 6;
 /// The heights of spires.
 const HEIGHTS: (i32, i32) = (3, 16);
 /// How far the mineral ground reaches beyond the rim, in rims (1 on the rim).
@@ -135,7 +135,7 @@ fn candidate(w: &Wonder, hollow: &Hollow, (cx, cz): (i32, i32)) -> Option<Spire>
         return None;
     }
     let clump = gradient2(w.seed ^ CLUMPS, f(x) * 0.07, f(z) * 0.07);
-    if draw(STANDS) >= 0.45 * (1.0 - e.powi(3)) + 0.4 * clump {
+    if draw(STANDS) >= 0.4 * (1.0 - e.powi(3)) + 0.4 * clump {
         return None;
     }
     let scale = (f(w.size) / 50.0).clamp(0.6, 1.0);
@@ -148,7 +148,7 @@ fn candidate(w: &Wonder, hollow: &Hollow, (cx, cz): (i32, i32)) -> Option<Spire>
         x,
         z,
         h,
-        rb: 0.8 + 0.13 * f(h),
+        rb: 0.6 + 0.09 * f(h),
         base: 0,
         lean: [angle.cos() * lean, angle.sin() * lean],
         seed,

@@ -34,8 +34,8 @@ use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the ores' feature rules and its
-/// spawn finder.
+/// trees, which switch Vanilla's off through feature rules, the ores' feature rules and its spawn
+/// finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,

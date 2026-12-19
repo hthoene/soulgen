@@ -442,7 +442,10 @@ pub(crate) fn fallen(
         let mushroom = rng.chance(moulder.mushrooms);
         let shelf = rng.chance(moulder.shelves);
         let face = (side + if rng.chance(0.5) { 1 } else { 3 }) % 4;
-        if !c.spot(px, y, pz).is_open() || !c.spot(px, y - 1, pz).is_ground() {
+        if !c.spot(px, y, pz).is_open()
+            || !c.spot(px, y - 1, pz).is_ground()
+            || c.cleared(px, pz, 2)
+        {
             break;
         }
         wood.log(c, [px, y, pz], axis);

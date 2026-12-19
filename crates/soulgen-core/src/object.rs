@@ -146,16 +146,45 @@ impl Ground<'_> {
             let index = usize::try_from(pj).ok()? * self.row + usize::try_from(pi).ok()?;
             self.points.get(index).map(&field)
         };
-        let [v00, v10, v01, v11] = [at(0, 0)?, at(1, 0)?, at(0, 1)?, at(1, 1)?];
-        let step = f32::from(1_u8 << LATTICE_SHIFT);
-        let (fx, fz) = (
-            fraction(x - (i << LATTICE_SHIFT)) / step,
-            fraction(z - (j << LATTICE_SHIFT)) / step,
-        );
-        let top = v00 * (1.0 - fx) + v10 * fx;
-        let bottom = v01 * (1.0 - fx) + v11 * fx;
-        Some(top * (1.0 - fz) + bottom * fz)
+        Some(bilinear(
+            [at(0, 0)?, at(1, 0)?, at(0, 1)?, at(1, 1)?],
+            x - (i << LATTICE_SHIFT),
+            z - (j << LATTICE_SHIFT),
+        ))
     }
+}
+
+/// The ground height at `(x, z)` as the terrain builds it (Y of the top of the ground,
+/// fractional): the model's height at the four lattice points around the column, interpolated
+/// as [`Ground::height`]. Samples the model at 4 columns.
+pub fn ground_height(model: &dyn WorldModel, x: i32, z: i32) -> f32 {
+    let (i, j) = (x >> LATTICE_SHIFT, z >> LATTICE_SHIFT);
+    let at =
+        [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(|p| p.map(|v| v << LATTICE_SHIFT));
+    let mut corners = [ColumnSample::default(); 4];
+    model.sample(&at, FieldSet::of(&[Field::Height]), &mut corners);
+    bilinear(
+        corners.map(|c| c.height),
+        x - (i << LATTICE_SHIFT),
+        z - (j << LATTICE_SHIFT),
+    )
+}
+
+/// The top block of the ground at `(x, z)` as the terrain builds it ([`ground_height`]): the
+/// terrain is solid where it lies below the height.
+#[expect(clippy::cast_possible_truncation, reason = "a block height")]
+pub fn top_block(model: &dyn WorldModel, x: i32, z: i32) -> i32 {
+    ground_height(model, x, z).ceil() as i32 - 1
+}
+
+/// The value at `(dx, dz)` (blocks from the lattice point of `v[0]` within its cell) between
+/// the lattice values `v`: `(0, 0)`, `(1, 0)`, `(0, 1)`, `(1, 1)`.
+fn bilinear([v00, v10, v01, v11]: [f32; 4], dx: i32, dz: i32) -> f32 {
+    let step = f32::from(1_u8 << LATTICE_SHIFT);
+    let (fx, fz) = (fraction(dx) / step, fraction(dz) / step);
+    let top = v00 * (1.0 - fx) + v10 * fx;
+    let bottom = v01 * (1.0 - fx) + v11 * fx;
+    top * (1.0 - fz) + bottom * fz
 }
 
 /// A block offset within a lattice cell as a value.

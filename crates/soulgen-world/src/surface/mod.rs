@@ -165,9 +165,10 @@ const HEATH_CLUMP_BLOCKS: f64 = 7.0;
 const SALT_SLOPE: f32 = 0.2;
 /// Size of the polygons the cracks of salt flats draw, blocks, and the cracks' width in noise.
 const SALT_CRACKS: (f64, f64) = (6.0, 0.07);
-/// Size of the sheets of water on salt flats and of the frozen ponds in snow, blocks.
+/// Size of the sheets of water on salt flats, of the frozen ponds in snow and of pools, blocks.
 const POND_BLOCKS: f64 = 9.0;
-/// Noise above which salt flats get a sheet of water and snow a frozen pond, in their cores.
+/// Noise above which salt flats get a sheet of water, snow a frozen pond and pools water, in
+/// their cores.
 const POND_NOISE: f64 = 0.4;
 /// Size of the washes of red sand in badlands, blocks (the detail octave is
 /// [`patches::DETAIL`] times smaller, as in patches, so [`patches::threshold`] holds).
@@ -675,9 +676,22 @@ impl SurfaceHook {
                 if pond() {
                     chunk.set(c.lx, c.top, c.lz, b.ice);
                     chunk.set(c.lx, c.top - 1, c.lz, b.water);
+                    if self.patch(c) > 0.0 {
+                        chunk.set(c.lx, c.top - 2, c.lz, b.clay);
+                    }
                     return;
                 }
                 chunk.set(c.lx, c.top, c.lz, b.snow_block);
+            }
+            Kind::Pool if b.is_soil(top) && pond() => {
+                // Clay, or sand on sandstone, under one block of water.
+                chunk.set(c.lx, c.top, c.lz, b.water);
+                if self.patch(c) > 0.0 {
+                    chunk.set(c.lx, c.top - 1, c.lz, b.clay);
+                } else {
+                    chunk.set(c.lx, c.top - 1, c.lz, b.sand);
+                    chunk.set(c.lx, c.top - 2, c.lz, b.sandstone);
+                }
             }
             _ => {}
         }

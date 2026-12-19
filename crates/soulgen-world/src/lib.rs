@@ -3,8 +3,8 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
-//! [`terrain`] → [`surface`] → [`nature`] → [`flora`] → `crystals`; [`tuning`] adjusts the built-in
-//! features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
+//! [`terrain`] → [`surface`] → [`nature`] → [`flora`] → `crystals` → `geothermal`; [`tuning`]
+//! adjusts the built-in features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
 //! of every fantasy element. [`model`] composes the
 //! first ones into the world model's 2D fields, which tools sample without a server.
 //! [`config::schema`] lists the modules' configuration sections.
@@ -18,6 +18,7 @@ mod crystals;
 pub mod depth;
 pub mod fantasy;
 pub mod flora;
+mod geothermal;
 pub mod hydrology;
 pub mod landforms;
 pub mod model;
@@ -43,6 +44,7 @@ use soulgen_core::tree::{Clearings, Disc};
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
 /// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms, the
 /// crystal fields, glowing lakes and grottos of the wonders, the plants of the surface's patches,
+/// the hot springs, sinter terraces and vents,
 /// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
 /// footprints, the spawn keeps away from them.
 pub fn build(
@@ -94,6 +96,9 @@ pub fn build(
         surface::SurfaceHook::new(&model, owner, surface, seed, resolver, patches.clone())?
             .with_materials(materials),
     ));
+    if let Some(hook) = wonders::ShapedBlocks::new(&model, resolver)? {
+        pipeline.add_hook(Box::new(hook));
+    }
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -132,6 +137,11 @@ pub fn build(
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
     }
+    if let Some(hook) =
+        geothermal::build(wonders.as_ref(), &wonders_config, resolver, model.clone())?
+    {
+        pipeline.add_hook(hook);
+    }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));
     Ok(pipeline)
@@ -149,10 +159,11 @@ pub fn world_model(
     let fantasy = config
         .section::<fantasy::FantasyConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let siting = Arc::new(wonders::Siting::new(&options, &fantasy, seed));
-    let model = Arc::new(
-        model::Model::new(config, seed)?.with_sculpts(wonders::sculpts(&siting, &options, seed)),
+    let model = model::Model::new(config, seed)?;
+    let siting = Arc::new(
+        wonders::Siting::new(&options, &fantasy, seed).with_shaped(model.shaped().cloned()),
     );
+    let model = Arc::new(model.with_sculpts(wonders::sculpts(&siting, &options, seed)));
     let wonders = wonders::Wonders::on(siting, model.clone());
     Ok((model, wonders))
 }

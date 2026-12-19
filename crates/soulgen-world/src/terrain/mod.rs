@@ -51,12 +51,12 @@ const _: () = assert!(CAVE_LEVEL < LATTICE_FIELDS);
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
 
-/// Terrain density per block below the surface: Vanilla's slope at a `factor` of 4, so noise
-/// caves start about 12 blocks below the surface as they do in Vanilla.
-const SOLID_SLOPE: f32 = 0.125;
-
-/// Above the surface the density falls four times slower, as Vanilla's `quarter_negative`.
-const AIR_SLOPE: f32 = SOLID_SLOPE / 4.0;
+/// Terrain density per block below the surface (Vanilla's slope at a `factor` of 4, so noise
+/// caves start about 12 blocks below the surface as they do in Vanilla), and above it. The
+/// same slope on both sides keeps the density linear across the surface, so the host's
+/// interpolation between its samples puts the ground exactly at the model's height
+/// ([`soulgen_core::object::ground_height`]).
+const SLOPE: f32 = 0.125;
 
 /// The density functions of a world: its surface, terrain and the biome inputs. They share
 /// the per-thread lattice points of `owner` with the water hook.
@@ -150,7 +150,7 @@ impl ModelDensity {
 /// The terrain density `depth` blocks below the ground (negative: above it).
 #[inline(always)]
 fn terrain_density(depth: f32) -> f32 {
-    depth * if depth < 0.0 { AIR_SLOPE } else { SOLID_SLOPE }
+    depth * SLOPE
 }
 
 impl Density for ModelDensity {
@@ -162,7 +162,7 @@ impl Density for ModelDensity {
         let span = SURFACE_BOUNDS.1 - SURFACE_BOUNDS.0;
         match self.role {
             Role::Surface => SURFACE_BOUNDS,
-            Role::Terrain => (-span * AIR_SLOPE, span * SOLID_SLOPE),
+            Role::Terrain => (-span * SLOPE, span * SLOPE),
             Role::Continentalness => (-1.2, 1.0),
             Role::Temperature | Role::Humidity | Role::Erosion | Role::Ridges => (-1.0, 1.0),
             Role::Depth => (-span / DEPTH_BLOCKS, span / DEPTH_BLOCKS),
@@ -410,7 +410,7 @@ mod tests {
             count: [1, 1, 1],
         };
         sculpted[1].sample(&at, &mut one);
-        assert_eq!(one[0], 12.0 * SOLID_SLOPE);
+        assert_eq!(one[0], 12.0 * SLOPE);
         assert_eq!(after[(4 * 9 + 4) * 49 + ((y + 64) / 8) as usize], one[0]);
     }
 }

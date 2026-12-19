@@ -1531,14 +1531,14 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.volcanoes.frequency`
 
 How often it stands where it fits, relative to the other kinds of its tier: 2 twice
 as often as 1.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `wonders.volcanoes.min_size`
 
@@ -1552,6 +1552,13 @@ Largest size, in blocks.
 
 Type `i32`, default `400`, range `1..=4096`.
 
+### `wonders.volcano_lava`
+
+Share of volcanoes whose crater holds a lava lake; the others hold a lake of water.
+Lava never flows and keeps 8 blocks from anything that burns.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
 ### `wonders.cenotes`
 
 Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
@@ -1563,7 +1570,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.cenotes.frequency`
 
@@ -1595,7 +1602,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.sea_karst.frequency`
 
@@ -1780,8 +1787,8 @@ Type `i32`, default `80`, range `1..=4096`.
 
 ### `wonders.hot_springs`
 
-Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
-cold mountains and plateaus; size: the spread of the basin.
+Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
+and geyser cones in cold mountains and plateaus; size: the spread of the basin.
 
 Table (`KindOptions`).
 
@@ -1789,7 +1796,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.hot_springs.frequency`
 
@@ -1937,6 +1944,46 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.sinter_terraces`
+
+Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
+a steaming spring in hills, mountains, savannas and badlands; size: the length of
+the cascade.
+
+Table (`KindOptions`).
+
+### `wonders.sinter_terraces.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.sinter_terraces.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.sinter_terraces.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `wonders.sinter_terraces.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `wonders.volcano_vents`
+
+Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
+none.
+
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `wonders.dripstone_grottos`
 
@@ -2194,6 +2241,32 @@ About the width of one patch, blocks.
 
 Type `u32`, default `28`, range `8..=512`.
 
+### `surface.patches.pools`
+
+Pools: small shallow ponds on flat ground, on beds of clay or of sand over sandstone,
+with reeds and firefly bushes at their rims, in grasslands, savannas, meadows,
+forests, bamboo jungles and windswept hills, which have little other water.
+
+Table (`PatchOptions`).
+
+### `surface.patches.pools.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.pools.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.08`, range `0.0..=0.9`.
+
+### `surface.patches.pools.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
 ### `surface.patches.alpine`
 
 Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
@@ -2252,8 +2325,9 @@ Type `u32`, default `128`, range `8..=512`.
 
 ### `surface.patches.snow`
 
-Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes; on high ground of taigas and windswept biomes too.
+Snow: snow blocks under drifts of snow layers, and small frozen ponds, some on
+clay, in snowy biomes and frozen peaks; on high ground of taigas and windswept
+biomes too.
 
 Table (`PatchOptions`).
 

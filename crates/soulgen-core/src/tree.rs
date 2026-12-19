@@ -108,6 +108,9 @@ pub enum Layer {
     Tread,
     /// Air cut over a path ([`Lanes`]): replaces plants, decorations and leaves, never logs.
     Cut,
+    /// Water filling a basin dug or walled for it (a hot spring's pool): replaces air, plants,
+    /// decorations and the natural ground, never trees, water or unknown blocks.
+    Fill,
     /// Decorations under water (sea pickles, glow lichen on a lake bed): replace water only.
     Submerged,
 }
@@ -395,6 +398,9 @@ impl<'c, 'd> Canvas<'c, 'd> {
             | (Layer::Submerged, Spot::Water) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
             (Layer::Tread, s) => s.is_ground(),
+            (Layer::Fill, s) => {
+                s.is_ground() || matches!(s, Spot::Air | Spot::Plant | Spot::Decor | Spot::Rock)
+            }
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,
             (Layer::Leaves(distance), Spot::Leaves) => {

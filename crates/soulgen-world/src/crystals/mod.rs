@@ -111,12 +111,6 @@ fn param_f(v: f64) -> f32 {
     v as f32
 }
 
-/// The top ground block of a sampled column.
-#[expect(clippy::cast_possible_truncation, reason = "a block height")]
-fn top(column: &ColumnSample) -> i32 {
-    column.height.floor() as i32
-}
-
 /// Whether a sampled column is dry land out of rivers.
 fn dry(column: &ColumnSample) -> bool {
     column.water_level <= column.height - 1.0 && column.river <= 0.0

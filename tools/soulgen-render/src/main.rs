@@ -214,10 +214,14 @@ fn wonders(
     seed: i64,
 ) -> Result<soulgen_world::wonders::Wonders, Error> {
     let config = config(args)?;
-    Ok(soulgen_world::wonders::Wonders::new(
+    let siting = soulgen_world::wonders::Siting::new(
         &config.section::<soulgen_world::wonders::WondersConfig>()?,
         &config.section::<soulgen_world::fantasy::FantasyConfig>()?,
         soulgen_core::seed::WorldSeed::new(seed),
+    )
+    .with_shaped(model.shaped().cloned());
+    Ok(soulgen_world::wonders::Wonders::on(
+        std::sync::Arc::new(siting),
         model.clone(),
     ))
 }

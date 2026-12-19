@@ -79,6 +79,7 @@ fn set(config: &mut WondersConfig, name: &str, options: KindOptions) {
         "floating_archipelago" => &mut config.floating_archipelago,
         "caldera_lake" => &mut config.caldera_lake,
         "great_canyon" => &mut config.great_canyon,
+        "sinter_terraces" => &mut config.sinter_terraces,
         "dripstone_grottos" => &mut config.dripstone_grottos,
         other => panic!("unknown kind {other}"),
     };
@@ -110,6 +111,9 @@ fn defaults_are_valid_and_stand_the_built_kinds() {
         "floating_islands",
         "giant_arches",
         "sea_stacks",
+        "volcanoes",
+        "cenotes",
+        "sea_karst",
         "floating_archipelago",
         "giant_trees",
         "mushroom_forests",
@@ -117,6 +121,8 @@ fn defaults_are_valid_and_stand_the_built_kinds() {
         "crystal_fields",
         "glowing_lakes",
         "dripstone_grottos",
+        "hot_springs",
+        "sinter_terraces",
     ];
     let defaults = wonders(&config, &FantasyConfig::default());
     for (kind, options) in config.kinds() {

@@ -9,12 +9,12 @@ use std::f64::consts::TAU;
 
 use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::object::{Ground, Object};
+use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
 
 use super::super::shape::{Rng, f, round};
-use super::{Blocks, Params, Role, centre, chance, dry, extent, top};
+use super::{Blocks, Params, Role, centre, chance, dry, extent};
 use crate::wonders::Wonder;
 
 /// Blocks between the cells of the grid mushrooms stand in.
@@ -96,7 +96,7 @@ pub(super) fn objects(
         if !dry(&foot) {
             continue;
         }
-        let ground = top(&foot);
+        let ground = top_block(model, p.x, p.z);
         found(Object {
             extent: extent((p.x, p.z), p.reach, (ground - 8, ground + p.height + 4)),
             seed: p.seed,

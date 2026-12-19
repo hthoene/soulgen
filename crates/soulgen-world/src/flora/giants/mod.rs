@@ -297,12 +297,5 @@ fn dry(column: &soulgen_core::field::ColumnSample) -> bool {
     column.water_level <= column.height - 1.0 && column.river <= 0.0
 }
 
-/// The top ground block of a sampled column.
-fn top(column: &soulgen_core::field::ColumnSample) -> i32 {
-    #[expect(clippy::cast_possible_truncation, reason = "a block height")]
-    let y = column.height.floor() as i32;
-    y
-}
-
 #[cfg(test)]
 mod tests;

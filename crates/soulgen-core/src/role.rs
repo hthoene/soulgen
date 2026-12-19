@@ -216,7 +216,7 @@ pub trait Hydrology: Send + Sync + fmt::Debug {
 pub enum WonderTier {
     /// About one per square kilometre: floating islands, volcanoes, giant arches.
     Highlight,
-    /// About one per 64 km², worth an expedition: a world tree, a floating archipelago.
+    /// About one per 36 km², worth an expedition: a world tree, a floating archipelago.
     Legendary,
 }
 

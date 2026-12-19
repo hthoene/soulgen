@@ -862,12 +862,13 @@ fn dry(s: &ColumnSample) -> bool {
 }
 
 /// A cenote of `size` at `at`, if the ground around is dry, out of rivers, level enough for
-/// its walls to hold a pool and high enough above the sea.
+/// its walls to hold a pool (a gentle slope gives one wall more height) and high enough above
+/// the sea.
 fn cenote(at: &Spot<'_>, size: i32, seed: u64) -> Option<Form> {
     let radius = f64::from(size) / 2.0;
     let outer = radius * (1.0 + OPENING_SWING);
     if !at
-        .grid(outer + 8.0, 6.0)
+        .grid(outer + 5.0, 6.0)
         .iter()
         .all(|s| s.river <= 0.0 && dry(s))
     {
@@ -882,7 +883,7 @@ fn cenote(at: &Spot<'_>, size: i32, seed: u64) -> Option<Form> {
         .iter()
         .map(|s| s.ground)
         .fold(f32::NEG_INFINITY, f32::max);
-    if f64::from(high - low) > radius.max(16.0) {
+    if f64::from(high - low) > 1.25 * radius.max(16.0) {
         return None;
     }
     let draw = hash::unit(mix64(seed ^ DEPTH));

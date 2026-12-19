@@ -98,6 +98,29 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
     assert_eq!(a.reaches.len(), rivers);
 }
 
+/// Only a lake's outlet node carries its outflow river: no river reaches back through the lake
+/// at the lake's first, unlowered level, high above the land of the basin.
+#[test]
+fn rivers_do_not_run_raised_through_lakes() {
+    let (model, cell) = continent();
+    let s = settings();
+    let plan = Plan::compute(cell, &model, &s).unwrap();
+    let (width, depth) = plan.size();
+    for k in 0..width * depth {
+        let node = plan.node_at(k).unwrap();
+        if node.kind != Kind::River {
+            continue;
+        }
+        let [x, z] = plan.position(k);
+        let ground = model.column(x, z).1;
+        assert!(
+            node.level <= ground + 2.0 * s.min_lake_depth,
+            "river at {x} {z}: level {} over land at {ground}",
+            node.level
+        );
+    }
+}
+
 /// In the middle of a reach's course the ground lies in the channel below the river's water, and its
 /// banks hold the water. Islands and gravel bars rise above it.
 #[test]

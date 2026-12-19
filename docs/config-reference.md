@@ -1374,7 +1374,7 @@ Type `i32`, default `300`, range `16..=16384`.
 ### `wonders.legendary`
 
 Legendary wonders: a floating archipelago, a world tree, a caldera lake; about one
-per 64 km².
+per 36 km².
 
 Table (`TierOptions`).
 
@@ -1390,7 +1390,7 @@ Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each c
 holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
 almost two cells apart.
 
-Type `i32`, default `8192`, range `64..=65536`.
+Type `i32`, default `6144`, range `64..=65536`.
 
 ### `wonders.legendary.fill`
 
@@ -1439,8 +1439,9 @@ Type `bool`, default `true`.
 
 ### `wonders.floating_islands.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1471,8 +1472,9 @@ Type `bool`, default `true`.
 
 ### `wonders.giant_arches.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1503,8 +1505,9 @@ Type `bool`, default `true`.
 
 ### `wonders.sea_stacks.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1535,8 +1538,9 @@ Type `bool`, default `true`.
 
 ### `wonders.volcanoes.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.5`, range `0.0..=10.0`.
 
@@ -1561,8 +1565,8 @@ Type `f64`, default `0.6`, range `0.0..=1.0`.
 
 ### `wonders.cenotes`
 
-Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
-and jungle; size: the width of the opening.
+Cenotes (natural, highlight): open sinkholes with a clear pool in warm and mild karst,
+plains and hills (jungle, savanna, forest); size: the width of the opening.
 
 Table (`KindOptions`).
 
@@ -1574,10 +1578,11 @@ Type `bool`, default `true`.
 
 ### `wonders.cenotes.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `3.0`, range `0.0..=10.0`.
 
 ### `wonders.cenotes.min_size`
 
@@ -1606,8 +1611,9 @@ Type `bool`, default `true`.
 
 ### `wonders.sea_karst.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1638,8 +1644,9 @@ Type `bool`, default `true`.
 
 ### `wonders.giant_trees.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1670,10 +1677,11 @@ Type `bool`, default `true`.
 
 ### `wonders.mushroom_forests.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `4.0`, range `0.0..=10.0`.
 
 ### `wonders.mushroom_forests.min_size`
 
@@ -1702,8 +1710,9 @@ Type `bool`, default `false`.
 
 ### `wonders.hoodoo_valleys.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1735,8 +1744,9 @@ Type `bool`, default `true`.
 
 ### `wonders.crystal_fields.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1768,10 +1778,11 @@ Type `bool`, default `true`.
 
 ### `wonders.glowing_lakes.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.5`, range `0.0..=10.0`.
 
 ### `wonders.glowing_lakes.min_size`
 
@@ -1800,8 +1811,9 @@ Type `bool`, default `true`.
 
 ### `wonders.hot_springs.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1832,8 +1844,9 @@ Type `bool`, default `true`.
 
 ### `wonders.world_tree.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1864,8 +1877,9 @@ Type `bool`, default `true`.
 
 ### `wonders.floating_archipelago.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1896,8 +1910,9 @@ Type `bool`, default `false`.
 
 ### `wonders.caldera_lake.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1928,8 +1943,9 @@ Type `bool`, default `false`.
 
 ### `wonders.great_canyon.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
@@ -1961,10 +1977,11 @@ Type `bool`, default `true`.
 
 ### `wonders.sinter_terraces.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `0.25`, range `0.0..=10.0`.
 
 ### `wonders.sinter_terraces.min_size`
 
@@ -2001,10 +2018,11 @@ Type `bool`, default `true`.
 
 ### `wonders.dripstone_grottos.frequency`
 
-How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-as often as 1.
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `0.3`, range `0.0..=10.0`.
 
 ### `wonders.dripstone_grottos.min_size`
 

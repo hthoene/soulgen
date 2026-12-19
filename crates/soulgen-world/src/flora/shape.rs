@@ -10,6 +10,7 @@
 
 use soulgen_core::block::BlockId;
 use soulgen_core::tree::{Canvas, Layer, Spot, Tree};
+use soulgen_noise::Lobes;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Y, PRIME_Z, lattice, mix64};
 
 use super::blocks::{Decor, Wood};
@@ -452,8 +453,12 @@ pub(crate) fn litter(
     });
 }
 
-/// Replaces the top soil around `(x, z)` within `radius` with `block` (podzol, rooted dirt,
-/// moss), each column with probability `chance`, thinning towards the edge.
+/// How far a patch of ground cover swings in and out, a share of its radius.
+pub(crate) const PATCH_SWING: f64 = 0.3;
+
+/// Replaces the top soil around `(x, z)` within about `radius` (in random lobes) with `block`
+/// (podzol, rooted dirt, moss), each column with probability `chance`, thinning towards the
+/// edge.
 pub(crate) fn ground_cover(
     c: &mut Canvas<'_, '_>,
     block: BlockId,
@@ -462,10 +467,12 @@ pub(crate) fn ground_cover(
     chance: f64,
     rng: &mut Rng,
 ) {
-    let r = round(radius);
+    let r = round(radius * (1.0 + PATCH_SWING));
+    let lobes = Lobes::new(hash::at2(0x9c0e, x, z), 2, 4);
     for dz in -r..=r {
         for dx in -r..=r {
-            let edge = (f(dx * dx + dz * dz)).sqrt() / radius;
+            let (fx, fz) = (f(dx), f(dz));
+            let edge = fx.hypot(fz) / (radius * (1.0 + PATCH_SWING * lobes.towards(fx, fz)));
             if edge > 1.0 || !rng.chance(chance * (1.2 - edge).min(1.0)) {
                 continue;
             }

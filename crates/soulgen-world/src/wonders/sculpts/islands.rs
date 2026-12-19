@@ -165,8 +165,7 @@ pub(super) fn direction(fall: f32) -> (i32, i32) {
 /// its rim (before the host's interpolation moves it a little).
 pub(super) fn fall_distance(lens: &Lens) -> f32 {
     let (dx, dz) = direction(lens.fall);
-    let swing = 1.0 + 0.1 * (crate::as_f32(dz).atan2(crate::as_f32(dx)) * 3.0 + lens.phase).sin();
-    lens.radius * swing + 1.0
+    lens.radius * lens.swing(crate::as_f32(dx), crate::as_f32(dz)) + 1.0
 }
 
 /// `centre` moved by up to 8 blocks so the island's waterfall drops in the middle of a chunk:

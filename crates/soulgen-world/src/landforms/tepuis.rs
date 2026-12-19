@@ -8,7 +8,8 @@
 //! side.
 
 use soulgen_core::role::{ColumnContext, Landform};
-use soulgen_noise::hash::unit;
+use soulgen_noise::hash::{mix64, unit};
+use soulgen_noise::outline::Lobes;
 use soulgen_noise::{Cells, Fractal, Warp};
 
 use super::{
@@ -65,6 +66,9 @@ struct Tepuis {
     density: f64,
 }
 
+/// How far a tepui's outline bulges and dents in lobes, as a share of its radius: with the
+/// talus it stays inside a quarter cell, so no wall is cut straight at its cell's border.
+const LOBES: f64 = 0.2;
 /// Width of each near-vertical cliff, in blocks.
 const WALL_BLOCKS: f64 = 4.0;
 /// Width of the talus apron at the foot of the walls: blocks, plus blocks per block of the
@@ -120,7 +124,12 @@ impl Landform for Tepuis {
             * (0.7 + 0.3 * site.inland)
             * smoothstep(0.0, 0.6, self.presence(at, &site));
         // Radius 64 to 120 blocks at the default spacing; outside it, `outside` blocks away.
-        let radius = (0.08 + 0.07 * size) * self.spacing;
+        let (dx, dz) = (
+            x / self.spacing - cell.point.0,
+            z / self.spacing - cell.point.1,
+        );
+        let lobes = Lobes::new(mix64(cell.id), 1, 4).towards(dx, dz);
+        let radius = (0.08 + 0.07 * size) * (1.0 + LOBES * lobes) * self.spacing;
         let outside = cell.f1 * self.spacing + 10.0 * stretched(&self.edges, at.x, at.z) - radius;
         let ledge = LEDGE_BLOCKS * (1.5 * stretched(&self.ledges, at.x, at.z) - 0.5).max(0.0);
         let lower = 1.0 - smoothstep(-WALL_BLOCKS, 0.0, outside);

@@ -360,12 +360,32 @@ fn stretched(fractal: &Fractal, x: f64, z: f64) -> f64 {
     (fractal.sample2(x, z) * 2.0).clamp(-1.0, 1.0)
 }
 
-/// Stairs of `step` height over the slope `v`: flat treads and steep risers in the last
-/// `riser` part of each step, as in layered rock eroded unevenly.
-fn terrace(v: f64, step: f64, riser: f64) -> f64 {
+/// Stairs of about `step` height over the slope `v`: flat treads and steep risers in the last
+/// `riser` part of each step, as in layered rock eroded unevenly. The steps differ in height
+/// in the rhythm of `phase` (see [`uneven`]).
+fn terrace(v: f64, step: f64, riser: f64, phase: f64) -> f64 {
     let t = v / step;
     let floor = t.floor();
-    (floor + smoothstep(1.0 - riser, 1.0, t - floor)) * step
+    uneven(floor + smoothstep(1.0 - riser, 1.0, t - floor), phase) * step
+}
+
+/// How much [`uneven`] moves a step's edge, in steps: under `1 / UNEVEN_RATE`, so it stays
+/// monotonic.
+const UNEVEN: f64 = 0.3;
+/// The rhythm of [`uneven`], radians per step: no whole share of a turn, so the heights of
+/// neighbouring steps never repeat in a regular pattern.
+const UNEVEN_RATE: f64 = 2.4;
+
+/// `steps`, a height counted in steps of equal height, bent so the steps differ in height
+/// (about half to one and a half steps) in a rhythm `phase` (radians; slow noise) shifts from
+/// place to place: monotonic, flat treads stay flat and 0 stays 0.
+fn uneven(steps: f64, phase: f64) -> f64 {
+    steps + UNEVEN * ((UNEVEN_RATE * steps + phase).sin() - phase.sin())
+}
+
+/// The phase of [`uneven`] from the slow noise `rhythm` at `(x, z)`, radians.
+fn rhythm(rhythm: &Fractal, x: f64, z: f64) -> f64 {
+    std::f64::consts::PI * stretched(rhythm, x, z)
 }
 
 /// `ground` compressed softly into the [`HEADROOM_BLOCKS`] under `max`: unchanged below them,

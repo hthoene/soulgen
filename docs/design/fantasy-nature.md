@@ -71,7 +71,7 @@ settings (work package T-1 turns the census into a tool):
 | **Small sight** | clearing, pond, flower meadow, rock group, grove of another species, mossy boulders, reed bed | **150–250 blocks**: always one in view | about 1 per 256 × 256 blocks |
 | **Notable** | lake, waterfall, arch, tor group, crystal patch, giant tree, cliff, cenote, hot spring | **400–700 blocks** | about 4 per km² |
 | **Highlight** | floating islands, volcano, giant arch, sea stacks, crystal field, mushroom forest, terraced falls | **1–1.5 km** | about 1 per km² (one per 1 km cell, 70–90 % of cells) |
-| **Legendary** | floating archipelago, world tree, caldera lake with island, great canyon with bridges | rare: worth an expedition | about 1 per 64 km² (8 km cell) |
+| **Legendary** | floating archipelago, world tree, caldera lake with island, great canyon with bridges | rare: worth an expedition | about 1 per 36 km² (6 km cell; was 64 km², 8 km, until decision 722) |
 
 Relief: p50 within 256 blocks from 9–12 to **20–25 blocks**, p90 from 33–45 to **60**. Lakes:
 from every 21–27 km to **every 2–4 km**.
@@ -543,7 +543,7 @@ siting). Attached to #39:
   highlight cells), `size` (min/max) — the pattern of `[nature.<feature>]`; small sights per
   module (`[surface.patches]`, `[trees.groves]`, `[trees.clearings]`, ...).
 - **Rhythm**: `[wonders] cell = 1024` (highlight spacing), `fill = 0.8` (share of cells with
-  one), `legendary_cell = 8192`, `spawn_clearance = 300`, `structure_clearance = 40`.
+  one), `legendary_cell = 6144`, `spawn_clearance = 300`, `structure_clearance = 40`.
 - **Presets** (built-in, `plugins/soulgen/overworld/presets/`):
   - `default` = fantasy nature: everything above at the targets of section 1;
   - `calm` = the realistic look: `[fantasy] enabled = false`; natural variety and natural

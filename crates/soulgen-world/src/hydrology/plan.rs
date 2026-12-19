@@ -671,8 +671,9 @@ impl Plan {
             };
         }
         self.nodes = nodes.into_boxed_slice();
-        // A lake's outflow begins in the lake: its node by the outlet carries the river.
-        for &c in &flood.order {
+        // A lake's outflow begins in the lake: its node by the outlet carries the river. Upstream
+        // nodes first, so the river does not reach back from that node through the lake.
+        for &c in flood.order.iter().rev() {
             let outlet = self
                 .neighbour(c, flood.down[c])
                 .is_some_and(|r| self.nodes[r].kind != Kind::Lake);
@@ -727,19 +728,26 @@ impl Plan {
     }
 
     /// River levels: never above any level upstream nor below the sea, so water never rises
-    /// on its way; waterfalls where they drop much; widths and depths from the flow.
+    /// on its way, and lakes no higher than the rivers flowing into them; waterfalls where they
+    /// drop much; widths and depths from the flow.
     fn set_levels(&mut self, flood: &Flood, flow: &[f32], s: &Settings) {
-        let mut cap = vec![f32::INFINITY; self.len()];
-        for &c in flood.order.iter().rev() {
-            let node = &mut self.nodes[c];
-            match node.kind {
-                Kind::River => node.level = node.level.min(cap[c]).max(s.sea_level),
-                Kind::Lake => {}
-                Kind::Land | Kind::Sea => continue,
+        loop {
+            let mut cap = vec![f32::INFINITY; self.len()];
+            for &c in flood.order.iter().rev() {
+                let node = &mut self.nodes[c];
+                match node.kind {
+                    Kind::River => node.level = node.level.min(cap[c]).max(s.sea_level),
+                    Kind::Lake => node.level = node.level.min(cap[c]),
+                    Kind::Land | Kind::Sea => continue,
+                }
+                let level = node.level;
+                if let Some(r) = self.neighbour(c, flood.down[c]) {
+                    cap[r] = cap[r].min(level);
+                }
             }
-            let level = node.level;
-            if let Some(r) = self.neighbour(c, flood.down[c]) {
-                cap[r] = cap[r].min(level);
+            // A lake lowered at one node stands that low everywhere; the water below it follows.
+            if !self.level_lakes() {
+                break;
             }
         }
         for &c in &flood.order {
@@ -754,6 +762,40 @@ impl Plan {
             node.width = quantize(lerp(s.width, size) * 4.0);
             node.depth = quantize(lerp(s.depth, size) * 8.0);
         }
+    }
+
+    /// Gives every node of each lake the lowest level of its nodes; whether any changed.
+    fn level_lakes(&mut self) -> bool {
+        let mut seen = vec![false; self.len()];
+        let (mut stack, mut members) = (Vec::new(), Vec::new());
+        let mut changed = false;
+        for start in 0..self.len() {
+            if seen[start] || self.nodes[start].kind != Kind::Lake {
+                continue;
+            }
+            seen[start] = true;
+            stack.push(start);
+            members.clear();
+            let mut level = f32::INFINITY;
+            while let Some(c) = stack.pop() {
+                members.push(c);
+                level = level.min(self.nodes[c].level);
+                for dir in 0..8 {
+                    if let Some(nb) = self.neighbour(c, dir)
+                        && !seen[nb]
+                        && self.nodes[nb].kind == Kind::Lake
+                    {
+                        seen[nb] = true;
+                        stack.push(nb);
+                    }
+                }
+            }
+            for &c in &members {
+                changed |= self.nodes[c].level > level;
+                self.nodes[c].level = level;
+            }
+        }
+        changed
     }
 
     /// Strahler orders, upstream first, passed on through lakes.

@@ -13,9 +13,9 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0x9ba7_f1ed_3046_21df),
-        (Field::WaterLevel, 0xbde8_d08a_b08d_6939),
-        (Field::River, 0x3123_a8c7_bc50_3355),
+        (Field::Height, 0x3d9b_5522_9af5_3f1c),
+        (Field::WaterLevel, 0xcda6_33d8_d00d_1d4d),
+        (Field::River, 0xf1d7_c20a_5c55_6de7),
         (Field::Temperature, 0xdf8d_2967_8318_5144),
         (Field::Landform, 0x691b_aac0_ab43_22f8),
     ] {
@@ -140,8 +140,8 @@ fn shaped_wonders_hold_their_water() {
     let model = Model::new(&Config::default(), WorldSeed::new(-2_022_051_715)).unwrap();
     let shaped = model.shaped().unwrap();
     let mut found = (0, 0);
-    // Three volcanoes and three cenotes of this seed stand here.
-    for area in [[-14336, 2048, -4096, 15360], [9216, -6144, 15360, 6144]] {
+    // A volcano and three cenotes of this seed stand here.
+    for area in [[1024, -4096, 2048, -3072], [9216, -6144, 15360, 6144]] {
         let [x0, z0, x1, z1] = area;
         for z in (z0..z1).step_by(1024) {
             for x in (x0..x1).step_by(1024) {

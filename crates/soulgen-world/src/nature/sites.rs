@@ -468,13 +468,17 @@ impl Sites {
 }
 
 impl Clearings for Sites {
-    fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize {
+    fn discs(&self, [x0, z0, x1, z1]: [i32; 4], out: &mut [Disc]) -> usize {
+        // The ragged edges of the largest sites' clearings reach beyond their radius.
+        let spread = MAX_RADIUS / 3;
+        let area = [x0 - spread, z0 - spread, x1 + spread, z1 + spread];
         let mut n = 0;
         for (site, slot) in self.around(area).zip(out.iter_mut()) {
             *slot = Disc {
                 x: site.x,
                 z: site.z,
                 r: site.r,
+                seed: site.seed,
             };
             n += 1;
         }

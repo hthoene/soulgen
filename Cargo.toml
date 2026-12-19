@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates.
+soulgen-anvil = { path = "crates/soulgen-anvil" }
 soulgen-config = { path = "crates/soulgen-config" }
 soulgen-core = { path = "crates/soulgen-core" }
 soulgen-noise = { path = "crates/soulgen-noise" }
@@ -22,6 +23,8 @@ soulshale-plugin = "1.0.1"
 # Configuration files (TOML) into typed structs.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# Region files (Anvil chunks are zlib-compressed); the pure-Rust zlib-rs backend is the fastest.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 # Lints of every crate (`[lints] workspace = true`); docs/CODE_GUIDELINES.md explains them.
 # `scripts/check.sh` runs clippy with `-D warnings`, so every warning fails the check.

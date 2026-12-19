@@ -4,11 +4,13 @@
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landform`] → [`terrain`] → [`surface`] →
 //! [`flora`]; [`tuning`] adjusts the built-in features. [`model`] composes the first ones into
-//! the world model's 2D fields, which tools sample without a server.
+//! the world model's 2D fields, which tools sample without a server. [`config::schema`] lists
+//! the modules' configuration sections.
 
 #![forbid(unsafe_code)]
 
 pub mod climate;
+pub mod config;
 pub mod continents;
 pub mod flora;
 pub mod hydrology;

@@ -1,8 +1,9 @@
 //! The generator of one world: SoulGen's pipeline behind Soulshale's `ChunkGenerator`.
 
 use std::cell::RefCell;
+use std::path::Path;
 
-use soulgen_config::Config;
+use soulgen_config::{Config, ConfigError, pin};
 use soulgen_core::chunk::ChunkData;
 use soulgen_core::hook::Step;
 use soulgen_core::pipeline::Pipeline;
@@ -43,15 +44,30 @@ struct SoulGenGenerator {
     pipeline: Pipeline,
 }
 
-/// Creates the generator of a world (`plugin:soulgen[:<preset>]`).
-pub(crate) fn create(world: &GenWorldView<'_>) -> Result<Box<dyn ChunkGenerator>> {
-    let config = Config::default();
+/// Creates the generator of a world (`plugin:soulgen[:<preset>]`); `dir` is the plugin's folder.
+pub(crate) fn create(dir: &Path, world: &GenWorldView<'_>) -> Result<Box<dyn ChunkGenerator>> {
+    let config = world_config(dir, world).map_err(|e| {
+        Error::msg(format!(
+            "SoulGen cannot generate {}: invalid configuration: {e}",
+            world.name()
+        ))
+    })?;
     let resolver = HostResolver {
         biomes: world.biomes(),
     };
     let pipeline = soulgen_world::build(&config, WorldSeed::new(world.seed()), &resolver)
         .map_err(|e| Error::msg(format!("SoulGen cannot generate {}: {e}", world.name())))?;
     Ok(Box::new(SoulGenGenerator { pipeline }))
+}
+
+/// The world's pinned configuration, or its preset's (`plugin:soulgen:<preset>`), pinned now.
+fn world_config(dir: &Path, world: &GenWorldView<'_>) -> Result<Config, ConfigError> {
+    pin::world_config(
+        &soulgen_world::config::schema(),
+        dir,
+        world.name(),
+        world.generator_id(),
+    )
 }
 
 impl ChunkGenerator for SoulGenGenerator {

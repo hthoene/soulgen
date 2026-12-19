@@ -1,79 +1,27 @@
-//! SoulGen's configuration: one typed tree, read from TOML, layered as built-in defaults <
-//! preset < the server's file, and validated as a whole before a world is generated
-//! (`docs/ARCHITECTURE.md`, "Configuration").
+//! SoulGen's configuration framework (`docs/ARCHITECTURE.md`, "Configuration"): typed option
+//! tables, the layers a world's configuration is read from (built-in defaults < built-in preset
+//! < the server's preset file), validation that reports every problem with its path, pinning of
+//! each world's effective configuration, and the generated option reference.
+//!
+//! The crate owns no module's options: each module declares its section next to its code with
+//! [`options!`] and [`Section`], and the world crate registers the sections in its [`Schema`].
+//! The configuration is resolved once per world, before generation; nothing here runs per chunk.
+//!
+//! - [`options`]: the [`Options`] trait and the [`options!`] macro;
+//! - [`schema`]: sections, presets, layering and the effective [`Config`];
+//! - [`pin`]: the files in the plugin's folder and pinning per world;
+//! - [`problems`]: collecting problems with their paths.
 
 #![forbid(unsafe_code)]
 
-use std::fmt;
+pub mod options;
+pub mod pin;
+pub mod problems;
+pub mod schema;
 
-use serde::Deserialize;
-
-/// The version of the configuration format this build reads.
-pub const VERSION: u32 = 1;
-
-/// The configuration of SoulGen for one world.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct Config {
-    /// The format version of the file.
-    pub version: u32,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self { version: VERSION }
-    }
-}
-
-/// Why a configuration was refused: every problem found, each with its path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigError(pub Vec<String>);
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.join("; "))
-    }
-}
-
-impl std::error::Error for ConfigError {}
-
-impl Config {
-    /// Reads a configuration from TOML; missing values take their defaults.
-    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
-        let config: Self = toml::from_str(text).map_err(|e| ConfigError(vec![e.to_string()]))?;
-        config.validate()?;
-        Ok(config)
-    }
-
-    /// Checks every value; the error lists all problems at once.
-    pub fn validate(&self) -> Result<(), ConfigError> {
-        let mut problems = Vec::new();
-        if self.version != VERSION {
-            problems.push(format!(
-                "version: {} is not supported (this build reads {VERSION})",
-                self.version
-            ));
-        }
-        if problems.is_empty() {
-            Ok(())
-        } else {
-            Err(ConfigError(problems))
-        }
-    }
-}
+pub use options::{OptionDoc, Options};
+pub use problems::{ConfigError, Problems, join};
+pub use schema::{Config, DEFAULT_PRESET, Schema, Section, VERSION};
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_file_is_the_default() {
-        assert_eq!(Config::from_toml("").unwrap(), Config::default());
-    }
-
-    #[test]
-    fn unknown_keys_and_versions_are_refused() {
-        assert!(Config::from_toml("rivres = 1").is_err());
-        assert!(Config::from_toml("version = 2").is_err());
-    }
-}
+mod tests;

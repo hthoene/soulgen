@@ -11,8 +11,8 @@ set -euo pipefail
 # The open PR branches, in merge order. A merged PR's branch is removed from this list; when
 # none is left, the dependency goes back to crates.io.
 BRANCHES=(
-    generator-sdk-biomes-population
     generator-post-processing-marks
+    generator-world-id
 )
 TARGET=soulgen-integration
 

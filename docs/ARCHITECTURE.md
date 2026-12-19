@@ -85,8 +85,8 @@ flowchart LR
 |---|---|---|
 | `soulgen-noise` | – | hashing, gradient and cell noise, fractal sums, domain warp; pure functions |
 | `soulgen-core` | noise | ids and `Resolver`, `ChunkData`, `Density`, `Hook`, `Pipeline`, caches, headless runs |
-| `soulgen-config` | serde, toml | the typed configuration, defaults, presets, validation |
-| `soulgen-world` | core, noise, config | the modules (section 4) and `build`, which makes a world's pipeline |
+| `soulgen-config` | serde, toml | the configuration framework: option tables (`options!`), sections, layering, presets, validation, pinning, reference; no module's options |
+| `soulgen-world` | core, noise, config | the modules (section 4) with their config sections, the schema of them all (`config::schema`) and `build`, which makes a world's pipeline |
 | `soulgen-plugin` | core, config, world, `soulshale-plugin` | the cdylib: registration, `ChunkGenerator` adapter, density function export, config files |
 | `soulgen-anvil` (#4) | – | read-only region file reader for tools |
 | `tools/*` | the above | renderer (#4), coverage checker (#5), benchmarks |
@@ -198,23 +198,29 @@ Oceans are what lies between continents, so they are large by construction.
 
 ## 8. Configuration
 
-- **Format**: TOML. Files in the plugin's folder: `config.toml` (global options) and
-  `presets/<name>.toml`. A world chooses a preset by its generator id:
+- **Format**: TOML. Files in the plugin's folder (`plugins/soulgen/`): `presets/<name>.toml`
+  and the pinned `worlds/<world>.toml` (a `config.toml` follows with the first option that is
+  not per world). A world chooses a preset by its generator id:
   `generator = "plugin:soulgen:<preset>"` (no id: `default`).
 - **Layers**: built-in defaults < built-in preset (`default`, `calm`, `epic`, ...) < the
   server's preset file. Every value has a compiled-in default; a file names only what it
   changes.
 - **Schema**: one typed struct per module section (`[continents]`, `[rivers]`, `[oceans]`,
-  `[[landforms]]`, `[trees.*]`, `[ores]`, ...), `serde` with `deny_unknown_fields`, a format
-  `version`.
+  `[[landforms]]`, `[trees.*]`, `[ores]`, ...), declared next to its module with
+  `soulgen_config::options!` (doc comment, default and range per field in one place;
+  `deny_unknown_fields`) and `Section` (its key, cross-field rules), and registered with one
+  line in `soulgen_world::config::schema`. A format `version` at the top. Modules read their
+  typed section from the effective `Config` once, while building.
 - **Validation**: ranges and cross-field rules per section; all problems are reported at once
   with their paths (`rivers.depth.max: 40 is above 24`). An invalid configuration refuses the
   world with that message: never a silent fallback to other terrain.
-- **Pinning**: the effective configuration of a world is written next to its preset
-  (`worlds/<world>.toml`) when the world is created and used from then on, so editing a preset
-  never cuts seams into existing worlds. Re-pinning is an explicit action.
-- **Documentation**: every option has a doc comment that is its documentation; a generated
-  reference lists all options with defaults and ranges.
+- **Pinning**: the effective configuration of a world, every value written out, is saved as
+  `worlds/<world>.toml` when the world is created and used from then on (on top of the
+  built-in defaults), so editing a preset or a new default never cuts seams into existing
+  worlds. Re-pinning is an explicit action: deleting that file.
+- **Documentation**: every option has a doc comment that is its documentation; the reference
+  [config-reference.md](config-reference.md), generated from the schema, lists all options
+  with defaults and ranges (a test fails when it is stale).
 
 ## 9. Memory and speed
 

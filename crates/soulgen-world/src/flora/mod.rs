@@ -23,6 +23,7 @@ mod place;
 pub mod plot;
 pub(crate) mod shape;
 mod species;
+mod variety;
 
 use std::sync::Arc;
 
@@ -33,8 +34,12 @@ use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
-use blocks::Decor;
+use blocks::{Decor, Wood};
 pub(crate) use patches::PatchPlants;
+
+pub use variety::{
+    AutumnOptions, ClearingsOptions, GroveKind, GrovesOptions, PatchBiome, ThicketsOptions,
+};
 
 soulgen_config::options! {
     /// Where a species grows and how densely.
@@ -82,6 +87,18 @@ soulgen_config::options! {
         /// Steepest ground a tree stands on: the largest height difference, in blocks, between
         /// the ground at the trunk and 2 blocks beside it.
         pub max_slope: i32 = 3, 0..=16;
+        /// How much the density of forests varies from place to place, in slow waves of about
+        /// 120 blocks: 0 evenly, 0.35 from light woods to closed stands, 1 from bare to twice
+        /// as dense.
+        pub variation: f64 = 0.35, 0.0..=1.0;
+        /// Clearings and glades in forests.
+        pub clearings: ClearingsOptions = ClearingsOptions::default();
+        /// Groves of a second species in forests.
+        pub groves: GrovesOptions = GrovesOptions::default();
+        /// Autumn patches in forests.
+        pub autumn: AutumnOptions = AutumnOptions::default();
+        /// Bamboo thickets in jungles.
+        pub thickets: ThicketsOptions = ThicketsOptions::default();
         /// Oaks: round crowns on spreading branches, broad old giants; fallen trunks.
         pub oak: SpeciesOptions = species::oak::options();
         /// Birches: slender white trunks with narrow, airy crowns.
@@ -180,6 +197,7 @@ impl Section for TreesConfig {
                 }
             }
         }
+        variety::rules(self, problems);
     }
 }
 
@@ -232,6 +250,12 @@ pub const VANILLA_TREES: [&str; 27] = [
     "minecraft:rooted_azalea_tree",
 ];
 
+/// Vanilla's bamboo, skipped while SoulGen grows bamboo in thickets ([`ThicketsOptions`]).
+pub const VANILLA_BAMBOO: [&str; 2] = ["minecraft:bamboo", "minecraft:bamboo_light"];
+
+/// The leaves of autumn trees, by colour.
+const AUTUMN_LEAVES: [&str; 3] = ["yellow_poplar", "orange_poplar", "red_poplar"];
+
 /// The trees of a world as a populate hook, `None` if they are switched off. Trees keep clear
 /// of `clearings`, the sites of rock features; fallen trunks stand up on the building ground of
 /// structures in `model`.
@@ -245,32 +269,47 @@ pub fn build(
     if !config.enabled {
         return Ok(None);
     }
-    let at = Build {
+    let mut at = Build {
         resolver,
         decor: Decor::new(resolver)?,
         dirt: blocks::block(resolver, "dirt", "")?,
+        leaves: None,
     };
     let mut members = Vec::new();
+    let mut names = Vec::new();
     for ((name, options), factory) in config.species().into_iter().zip(REGISTRY) {
         if !options.enabled {
             continue;
         }
+        at.leaves = None;
         let (species, needs) = factory(options, &at)?;
+        let mut autumn = Vec::new();
+        if config.autumn.enabled && config.autumn.species.iter().any(|s| s == name) {
+            for leaves in AUTUMN_LEAVES {
+                at.leaves = Some(leaves);
+                autumn.push(factory(options, &at)?.0);
+            }
+        }
         members.push(Member {
             species,
+            autumn,
             needs,
             biomes: densities(name, options, config.density, resolver)?,
             giant: options.giant,
             fallen: options.fallen,
         });
+        names.push(name);
     }
+    let variety = variety::Variety::new(config, seed.derive("tree_patches"), resolver, &names)?;
+    let mut kinds = blocks::kinds(resolver)?;
+    variety.add_kinds(&mut kinds);
     let place = place::Trees::new(
-        blocks::kinds(resolver)?,
+        kinds,
         members,
         seed.derive("trees"),
         (config.giants, config.max_slope),
-        clearings,
-        model,
+        (clearings, model),
+        variety,
     );
     Ok(Some(Box::new(place)))
 }
@@ -294,12 +333,44 @@ fn densities(
         .collect()
 }
 
+/// A table by biome id of the chances in `list` (`(biome, chance)`), for the option at `at`.
+fn biomes_chances<'a>(
+    resolver: &dyn Resolver,
+    at: &str,
+    list: impl Iterator<Item = (&'a str, f64)>,
+) -> soulgen_core::Result<Vec<f64>> {
+    let mut table = Vec::new();
+    for (name, chance) in list {
+        let id = resolver
+            .biome(name)
+            .map_err(|e| soulgen_core::Error::Config(format!("{at}.biomes: {e}")))?
+            .0 as usize;
+        if table.len() <= id {
+            table.resize(id + 1, 0.0);
+        }
+        if let Some(slot) = table.get_mut(id) {
+            *slot = chance;
+        }
+    }
+    Ok(table)
+}
+
 /// What a species' factory needs besides its options.
 struct Build<'a> {
     resolver: &'a dyn Resolver,
     decor: Decor,
     /// The dirt under trunks.
     dirt: soulgen_core::block::BlockId,
+    /// Leaves in place of the species' own (autumn trees), if any.
+    leaves: Option<&'static str>,
+}
+
+impl Build<'_> {
+    /// The wood of `<log>_log` with `<leaves>_leaves`, or with the leaves in place of the
+    /// species' own.
+    fn wood(&self, log: &str, leaves: &str) -> soulgen_core::Result<Wood> {
+        Wood::new(self.resolver, log, self.leaves.unwrap_or(leaves))
+    }
 }
 
 /// A species' factory: the species built from its options and the ground it needs.
@@ -327,6 +398,8 @@ impl Needs {
 #[derive(Debug)]
 struct Member {
     species: Box<dyn TreeSpecies>,
+    /// The species in autumn leaves, by colour; empty if its leaves do not turn.
+    autumn: Vec<Box<dyn TreeSpecies>>,
     needs: Needs,
     /// Trees per chunk by biome, after [`TreesConfig::density`].
     biomes: Vec<(BiomeId, f64)>,

@@ -5,7 +5,7 @@
 use soulgen_core::block::BlockId;
 use soulgen_core::tree::{Canvas, Form, Layer, Tree, TreeSpecies};
 
-use super::super::blocks::{Decor, Heart, Wood};
+use super::super::blocks::{Decor, Heart};
 use super::super::shape::{Crown, Rng, hang, height, scatter};
 use super::super::{Build, Needs, SpeciesOptions, biomes};
 use super::dark_oak::Dome;
@@ -26,7 +26,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let pale_oak = PaleOak {
         dome: Dome {
-            wood: Wood::new(at.resolver, "pale_oak", "pale_oak")?,
+            wood: at.wood("pale_oak", "pale_oak")?,
             dirt: at.dirt,
         },
         decor: at.decor.clone(),

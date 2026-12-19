@@ -1,5 +1,5 @@
-//! Growing the rock features of [`super::sites`]: boulders, erratics, tors, spires, arches and
-//! scree.
+//! Growing the rock features of [`super::sites`]: boulders, erratics, tors, spires, arches,
+//! scree and termite mounds.
 //!
 //! A feature first reads the ground of every column it may touch; water or a block that is not
 //! natural ground (a structure) anywhere in reach, and it does not grow. Every column it fills
@@ -244,6 +244,7 @@ pub(super) fn grow(site: &Site, c: &mut Canvas<'_, '_>, palettes: &Palettes) {
         Kind::Spire => spire(&mut mason, site, h, banded, &mut rng),
         Kind::Arch => arch(&mut mason, site, &mut rng),
         Kind::Scree => scree(&mut mason, site, h, &mut rng),
+        Kind::Mounds => mounds(&mut mason, site, &mut rng),
     }
 }
 
@@ -452,6 +453,54 @@ fn spire(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, banded: bool, rng: &mut
                 lo = g;
             }
             m.finish(x, z, g, (lo, top));
+        }
+    }
+}
+
+/// Termite mounds: a tall one and up to three smaller ones around it, slender cones of coarse
+/// dirt and terracotta on gentle ground.
+fn mounds(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
+    if relief(m.ground, site, site.r) > 3 {
+        return;
+    }
+    let palettes = m.palettes;
+    let count = rng.int(1, if site.size >= 5 { 4 } else { 2 });
+    for i in 0..count {
+        let (cx, cz, height) = if i == 0 {
+            (f(site.x), f(site.z), f(site.size))
+        } else {
+            let dir = direction(rng);
+            let dist = rng.range(2.5, f(site.r) - 1.5);
+            (
+                f(site.x) + dir[0] * dist,
+                f(site.z) + dir[1] * dist,
+                (f(site.size) * rng.range(0.35, 0.75)).max(2.0),
+            )
+        };
+        let base = rng.range(1.5, 2.3) + height * 0.1;
+        let reach = round(base + 1.0);
+        let (x0, z0) = (round(cx), round(cz));
+        for dz in -reach..=reach {
+            for dx in -reach..=reach {
+                let (x, z) = (x0 + dx, z0 + dz);
+                let Some(g) = m.ground.at(x, z) else {
+                    continue;
+                };
+                let (px, pz) = (f(x) - cx, f(z) - cz);
+                let d = (px * px + pz * pz).sqrt() + 0.3 * noise(m.seed, x, g, z);
+                if d >= base {
+                    continue;
+                }
+                let t = 1.0 - d / base;
+                let rise = round(height * t * t.sqrt());
+                if rise < 1 {
+                    continue;
+                }
+                let seed = m.seed;
+                m.fill(x, z, (g, g + rise), &|y| {
+                    palettes.mound.get(super::palette::at3(seed, x, y, z))
+                });
+            }
         }
     }
 }

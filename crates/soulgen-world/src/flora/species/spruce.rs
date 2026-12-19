@@ -16,8 +16,8 @@ pub(crate) fn options() -> SpeciesOptions {
         biomes: biomes(&[
             ("taiga", 7.0),
             ("snowy_taiga", 6.0),
-            ("old_growth_pine_taiga", 7.0),
-            ("old_growth_spruce_taiga", 7.0),
+            ("old_growth_pine_taiga", 9.0),
+            ("old_growth_spruce_taiga", 9.0),
             ("grove", 5.0),
             ("snowy_plains", 0.12),
             ("ice_spikes", 0.08),
@@ -40,7 +40,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
     let spruce = Spruce {
-        wood: Wood::new(r, "spruce", "spruce")?,
+        wood: at.wood("spruce", "spruce")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         podzol: blocks::block(r, "podzol", "snowy=false")?,

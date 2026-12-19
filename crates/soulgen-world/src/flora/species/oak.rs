@@ -62,7 +62,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
     let oak = Oak {
-        wood: Wood::new(r, "oak", "oak")?,
+        wood: at.wood("oak", "oak")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         heights: (options.min_height, options.max_height),

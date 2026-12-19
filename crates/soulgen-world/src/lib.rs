@@ -82,6 +82,11 @@ pub fn build(
                 pipeline.add_feature_rule(feature, 0.0);
             }
         }
+        if trees.thickets.enabled {
+            for feature in flora::VANILLA_BAMBOO {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
     }
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));

@@ -40,17 +40,20 @@ pub enum Kind {
     Arch,
     /// Broken rock below a cliff.
     Scree,
+    /// Termite mounds of savannas.
+    Mounds,
 }
 
 impl Kind {
     /// Every kind, in the order of [`NatureConfig::features`].
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Boulders,
         Self::Erratic,
         Self::Tor,
         Self::Spire,
         Self::Arch,
         Self::Scree,
+        Self::Mounds,
     ];
 
     /// Its section's name in the configuration.
@@ -62,6 +65,7 @@ impl Kind {
             Self::Spire => "spires",
             Self::Arch => "arches",
             Self::Scree => "scree",
+            Self::Mounds => "mounds",
         }
     }
 
@@ -73,6 +77,7 @@ impl Kind {
             Self::Spire => (5, 32),
             Self::Arch => (8, 18),
             Self::Scree => (4, 12),
+            Self::Mounds => (2, 9),
         }
     }
 
@@ -87,25 +92,34 @@ impl Kind {
             // A base of up to 3.5 blocks, leaning up to an eighth of the height.
             Self::Spire => 5 + size / 8,
             Self::Scree => size,
+            // The largest mound and smaller ones around it.
+            Self::Mounds => size / 2 + 4,
         };
         r.clamp(2, MAX_RADIUS)
     }
 }
 
 /// Weights of the kinds (in the order of [`Kind::ALL`]) by landform, and a factor on the range
-/// of sizes of boulders, erratics and tors: rugged landforms have more and larger rocks.
-const LANDFORMS: [(&str, [f64; 6], f64); 8] = [
-    ("plains", [0.35, 1.0, 0.0, 0.0, 0.0, 0.0], 0.6),
-    ("hills", [0.7, 0.4, 1.0, 0.0, 0.0, 0.25], 0.8),
-    ("mountains", [1.0, 0.0, 0.3, 0.6, 0.1, 1.0], 1.0),
-    ("great_peaks", [0.6, 0.0, 0.0, 0.8, 0.0, 1.0], 1.0),
-    ("plateaus", [0.5, 0.1, 0.7, 0.3, 0.6, 0.6], 0.9),
-    ("mesas", [0.3, 0.0, 0.0, 1.0, 1.0, 0.7], 0.9),
-    ("canyons", [0.4, 0.0, 0.0, 0.8, 0.8, 0.8], 0.9),
-    ("karst", [0.5, 0.0, 0.3, 1.0, 0.7, 0.3], 0.8),
+/// of sizes of boulders, erratics and tors: rugged landforms have more and larger rocks. Mounds
+/// grow only in the climate of savannas ([`savanna`]).
+const LANDFORMS: [(&str, [f64; 7], f64); 8] = [
+    ("plains", [0.35, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 0.6),
+    ("hills", [0.7, 0.4, 1.0, 0.0, 0.0, 0.25, 0.8], 0.8),
+    ("mountains", [1.0, 0.0, 0.3, 0.6, 0.1, 1.0, 0.0], 1.0),
+    ("great_peaks", [0.6, 0.0, 0.0, 0.8, 0.0, 1.0, 0.0], 1.0),
+    ("plateaus", [0.5, 0.1, 0.7, 0.3, 0.6, 0.6, 1.0], 0.9),
+    ("mesas", [0.3, 0.0, 0.0, 1.0, 1.0, 0.7, 0.3], 0.9),
+    ("canyons", [0.4, 0.0, 0.0, 0.8, 0.8, 0.8, 0.3], 0.9),
+    ("karst", [0.5, 0.0, 0.3, 1.0, 0.7, 0.3, 0.3], 0.8),
 ];
 /// Weights and size factor of a landform not in [`LANDFORMS`].
-const OTHER_LANDFORM: ([f64; 6], f64) = ([0.5, 0.0, 0.0, 0.0, 0.0, 0.0], 0.8);
+const OTHER_LANDFORM: ([f64; 7], f64) = ([0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8], 0.8);
+
+/// Whether a column has the climate of savannas in Vanilla's biome table: warm and dry.
+fn savanna(column: &ColumnSample) -> bool {
+    let c = column.climate;
+    (0.2..0.55).contains(&c.temperature) && c.humidity < -0.1
+}
 
 /// One rock feature to grow.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -132,13 +146,13 @@ pub struct Sites {
     model: Arc<dyn WorldModel>,
     seed: u64,
     /// Per landform index: the chance of each kind per cell and the size factor.
-    landforms: Vec<([f64; 6], f64)>,
+    landforms: Vec<([f64; 7], f64)>,
     /// The chances of a landform the model does not name.
-    other: ([f64; 6], f64),
+    other: ([f64; 7], f64),
     /// The highest summed chance of any landform: cells drawing above it hold nothing.
     most: f64,
     /// Smallest and largest size of each kind.
-    sizes: [(i32, i32); 6],
+    sizes: [(i32, i32); 7],
     /// The site of each cell asked for lately: every chunk around a cell asks for it.
     cache: Cache<(i32, i32), Option<Site>>,
 }
@@ -147,8 +161,8 @@ impl Sites {
     /// The sites of the rock features of `config`, drawn from `seed`, on `model`.
     pub fn new(config: &NatureConfig, seed: u64, model: Arc<dyn WorldModel>) -> Self {
         let features = config.features();
-        let chances = |(weights, factor): ([f64; 6], f64)| {
-            let mut out = [0.0; 6];
+        let chances = |(weights, factor): ([f64; 7], f64)| {
+            let mut out = [0.0; 7];
             for ((o, w), (_, options)) in out.iter_mut().zip(weights).zip(features) {
                 if options.enabled {
                     *o = w * options.frequency * CHUNKS_PER_CELL / 100.0;
@@ -161,7 +175,7 @@ impl Sites {
             }
             (out, factor)
         };
-        let landforms: Vec<([f64; 6], f64)> = (0..)
+        let landforms: Vec<([f64; 7], f64)> = (0..)
             .map_while(|i| model.landform_name(i))
             .map(|name| {
                 let row = LANDFORMS
@@ -237,6 +251,14 @@ impl Sites {
             pick -= chance;
         }
         let kind = chosen?;
+        if kind == Kind::Mounds {
+            let fields = FieldSet::of(&[Field::Temperature, Field::Humidity]);
+            let mut climate = [ColumnSample::default()];
+            self.model.sample(&[[x, z]], fields, &mut climate);
+            if !savanna(&climate[0]) {
+                return None;
+            }
+        }
         let i = Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0);
         let (low, high) = self.sizes.get(i).copied().unwrap_or((3, 6));
         // The landform's factor narrows the range above the smallest size: gentle land has

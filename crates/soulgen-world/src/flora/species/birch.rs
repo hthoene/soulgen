@@ -16,7 +16,7 @@ pub(crate) fn options() -> SpeciesOptions {
             ("forest", 2.5),
             ("flower_forest", 2.0),
             ("birch_forest", 7.0),
-            ("old_growth_birch_forest", 7.0),
+            ("old_growth_birch_forest", 9.0),
             ("meadow", 0.12),
             ("dark_forest", 1.0),
         ]),
@@ -34,7 +34,7 @@ pub(crate) fn build(
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
     let birch = Birch {
-        wood: Wood::new(r, "birch", "birch")?,
+        wood: at.wood("birch", "birch")?,
         decor: at.decor.clone(),
         dirt: at.dirt,
         heights: (options.min_height, options.max_height),

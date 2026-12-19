@@ -3,9 +3,10 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`terrain`] →
-//! [`surface`] → [`flora`]; [`tuning`] adjusts the built-in features. [`model`] composes the first ones into
-//! the world model's 2D fields, which tools sample without a server. [`config::schema`] lists
-//! the modules' configuration sections.
+//! [`surface`] → [`flora`]; [`tuning`] adjusts the built-in features, [`spawn`] picks where a
+//! new world's spawn search starts. [`model`] composes the first ones into the world model's 2D
+//! fields, which tools sample without a server. [`config::schema`] lists the modules'
+//! configuration sections.
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +18,7 @@ pub mod hydrology;
 pub mod landforms;
 pub mod model;
 pub mod sites;
+pub mod spawn;
 pub mod surface;
 pub mod terrain;
 pub mod tuning;
@@ -28,18 +30,23 @@ use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
-/// The pipeline of a world: the world model's terrain and climate as density functions.
+/// The pipeline of a world: the world model's terrain and climate as density functions, and
+/// its spawn finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
 ) -> soulgen_core::Result<Pipeline> {
     let _ = resolver;
+    let spawn = config
+        .section::<spawn::SpawnConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
     let mut pipeline = Pipeline::default();
     for density in terrain::densities(&model) {
         pipeline.add_density(density);
     }
+    pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
     Ok(pipeline)
 }
 

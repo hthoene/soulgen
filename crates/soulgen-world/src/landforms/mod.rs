@@ -10,9 +10,9 @@
 //! are therefore as large as the climate's; [`LandformsConfig::scale`] sizes the shapes inside
 //! them.
 //!
-//! A few landforms stand on the others instead of mixing with them (tepuis): where one rises
-//! above the blended ground it replaces it, so it stands over hills and plains alike. Their
-//! weight is their presence, `0..=1`, and their height is their top above the base height.
+//! A few landforms stand on the others instead of mixing with them (tepuis): they raise the
+//! blended ground, so they rise out of hills and plains alike. Their weight is their presence,
+//! `0..=1`, and their height is how many blocks they raise the ground.
 //!
 //! Adding a landform: a file implementing [`Landform`] with its options table and a `build`
 //! function, one field in [`LandformsConfig`] and one line in [`REGISTRY`]. Nothing else
@@ -175,9 +175,9 @@ impl Landforms {
     }
 
     /// The ground height at `at`: the continents' base height plus the landforms' shapes
-    /// blended by weight, raised where a standing landform rises above them, softly capped
-    /// under the highest ground; and the index of the landform with the largest weight, or of
-    /// the standing landform that raised the ground.
+    /// blended by weight, raised by the standing landforms, softly capped under the highest
+    /// ground; and the index of the landform with the largest weight, or of the standing
+    /// landform that raised the ground most.
     pub fn ground(&self, at: &ColumnContext) -> (f32, u16) {
         let (mut total, mut shape, mut strongest, mut dominant) = (0.0, 0.0, 0.0, 0);
         for (index, member) in self.members.iter().enumerate() {
@@ -199,17 +199,20 @@ impl Landforms {
             }
         }
         let shape = if total > 0.0 { shape / total } else { 0.0 };
-        let mut ground = at.continent.base_height + shape * self.relief;
+        let mut raised = 0.0;
         for (index, member) in self.members.iter().enumerate() {
             if !member.stands || member.landform.weight(at) * member.share <= 0.0 {
                 continue;
             }
-            let top = member.landform.height(at);
-            if top > 0.0 && at.continent.base_height + top * self.relief > ground {
-                ground = at.continent.base_height + top * self.relief;
-                dominant = u16::try_from(index).unwrap_or(u16::MAX);
+            let rise = member.landform.height(at) * self.relief;
+            if rise > raised {
+                raised = rise;
+                if rise >= 1.0 {
+                    dominant = u16::try_from(index).unwrap_or(u16::MAX);
+                }
             }
         }
+        let ground = at.continent.base_height + shape * self.relief + raised;
         (soft_cap(ground, self.max_height), dominant)
     }
 }
@@ -490,7 +493,7 @@ mod tests {
             let at = column(f64::from(i) * 7.0, f64::from(i % 97) * 11.0, 0.2, 0.35);
             let ((high, landform), (low, _)) = (with.ground(&at), without.ground(&at));
             assert!(high >= low, "{high} < {low} at {}", at.x);
-            if high > low + 40.0 {
+            if high > low + 24.0 {
                 assert_eq!(with.name(landform), Some("tepuis"));
                 raised += 1;
             }

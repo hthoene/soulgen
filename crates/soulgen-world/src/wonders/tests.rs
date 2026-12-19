@@ -294,3 +294,66 @@ fn clearings_and_spawn_keep_off_footprints() {
             .any(|(x, z)| w.spawn(x, z) == Some(0.0))
     );
 }
+
+/// A dry, flat, temperate plain with a structure's building ground of 48 blocks every 256
+/// blocks: villages and outposts all over, as on real plains.
+#[derive(Debug)]
+struct Villages;
+
+impl WorldModel for Villages {
+    fn sea_level(&self) -> i32 {
+        63
+    }
+
+    fn landform_name(&self, index: u16) -> Option<&str> {
+        (index == 0).then_some("plains")
+    }
+
+    fn sample(&self, positions: &[[i32; 2]], _: FieldSet, out: &mut [ColumnSample]) {
+        for ([x, z], o) in positions.iter().zip(out.iter_mut()) {
+            let site = x.rem_euclid(256) < 48 && z.rem_euclid(256) < 48;
+            *o = ColumnSample {
+                height: 80.0,
+                site: if site { 1.0 } else { 0.0 },
+                climate: soulgen_core::field::ClimateSample {
+                    temperature: 0.0,
+                    humidity: 0.4,
+                    ..Default::default()
+                },
+                ..ColumnSample::default()
+            };
+        }
+    }
+}
+
+#[test]
+fn the_floating_archipelago_stands_between_villages() {
+    let wonders = Wonders::new(
+        &WondersConfig::default(),
+        &FantasyConfig::default(),
+        WorldSeed::new(9),
+        Arc::new(Villages),
+    );
+    let archipelago = Wonders::kind_index("floating_archipelago").unwrap();
+    let tree = Wonders::kind_index("world_tree").unwrap();
+    let legendary = around(&wonders, [-40_960, -40_960, 40_959, 40_959]);
+    let count = |kind: u16| legendary.iter().filter(|w| w.kind == kind).count();
+    // Its footprint always reaches a village; only its core keeps the clearance.
+    assert!(
+        count(archipelago) >= 5,
+        "{} archipelagos",
+        count(archipelago)
+    );
+    assert!(count(tree) >= 5, "{} world trees", count(tree));
+    for w in legendary.iter().filter(|w| w.kind == archipelago) {
+        assert!(w.radius > 150, "{w:?}");
+        // Blocks to the nearest building ground, within the spacing of the search for them.
+        let off = |v: i32| {
+            let v = v.rem_euclid(256);
+            if v < 48 { 0 } else { (v - 47).min(256 - v) }
+        };
+        let away = f64::from(off(w.x)).hypot(f64::from(off(w.z)));
+        let core = wonders.kind(archipelago).unwrap().site_radius(w.size);
+        assert!(away >= f64::from(core + 40 - SITE_SPACING), "{w:?}");
+    }
+}

@@ -14,9 +14,10 @@
 //!
 //! Where they stand is the wonders' business ([`Wonders`]); each wonder becomes one object per
 //! tree or mushroom, so a chunk draws only the giants reaching into it. Everything of an object
-//! comes from its seed and the model's ground at its anchor; what a drawing reads from the
-//! blocks (how far a root or stem reaches down to the ground) decides only the column it was
-//! read in, so the parts drawn by different chunks meet.
+//! comes from its seed and the model's ground (at its anchor, and along its roots, which creep
+//! over the ground as the terrain has it); what a drawing reads from the blocks (how far a
+//! root or stem reaches down to the ground) decides only the column it was read in, so the
+//! parts drawn by different chunks meet.
 
 mod mushroom;
 mod tree;
@@ -220,6 +221,8 @@ impl Blocks {
 struct Giants {
     wonders: Arc<Wonders>,
     blocks: Blocks,
+    /// The ground roots follow.
+    model: Arc<dyn WorldModel>,
     /// The wonder kinds drawn here: giant trees, the world tree and mushroom forests.
     giant_trees: Option<u16>,
     world_tree: Option<u16>,
@@ -245,15 +248,20 @@ impl LargeObject for Giants {
     }
 
     fn draw(&self, object: &Object, ground: &Ground<'_>, canvas: &mut Canvas<'_, '_>) {
-        draw(&self.blocks, object, ground, canvas);
+        draw(&self.blocks, self.model.as_ref(), object, (ground, canvas));
     }
 }
 
-/// Draws giant `object` with `blocks`.
-fn draw(blocks: &Blocks, object: &Object, ground: &Ground<'_>, canvas: &mut Canvas<'_, '_>) {
+/// Draws giant `object` with `blocks` on the ground of `model`.
+fn draw(
+    blocks: &Blocks,
+    model: &dyn WorldModel,
+    object: &Object,
+    (ground, canvas): (&Ground<'_>, &mut Canvas<'_, '_>),
+) {
     let params = Params::decode(&object.params);
     match params.role {
-        Role::Tree => tree::draw(blocks, object, params, (ground, canvas)),
+        Role::Tree => tree::draw(blocks, model, object, params, (ground, canvas)),
         Role::Mushroom => mushroom::draw(blocks, object, params, canvas),
         Role::Floor => mushroom::floor(blocks, object, ground, canvas),
     }
@@ -273,6 +281,7 @@ pub(crate) fn build(
     let giants = Giants {
         wonders: wonders.clone(),
         blocks: Blocks::new(resolver)?,
+        model: model.clone(),
         giant_trees: standing("giant_trees"),
         world_tree: standing("world_tree"),
         mushroom_forests: standing("mushroom_forests"),

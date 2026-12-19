@@ -253,6 +253,12 @@ pub trait WonderKind: Send + Sync + fmt::Debug {
     /// The radius of the ground a wonder of `size` blocks takes, its footprint: structure sites
     /// keep their clearance from it.
     fn radius(&self, size: i32) -> i32;
+    /// The radius around its centre that structure sites keep their clearance from, for a
+    /// wonder of `size` blocks: its footprint, unless parts of it stand off the ground and each
+    /// keeps off structure sites itself.
+    fn site_radius(&self, size: i32) -> i32 {
+        self.radius(size)
+    }
     /// Whether trees and natural features keep off its footprint.
     fn clears(&self) -> bool {
         true

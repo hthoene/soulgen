@@ -184,6 +184,9 @@ pub(super) struct Profile {
     radius: (i32, i32),
     /// Whether trees and natural features keep off its footprint.
     clears: bool,
+    /// The radius structure sites keep their clearance from, if not the footprint's: tenths of
+    /// the size and blocks added to them.
+    sites: Option<(i32, i32)>,
 }
 
 impl WonderKind for Profile {
@@ -221,6 +224,13 @@ impl WonderKind for Profile {
 
     fn radius(&self, size: i32) -> i32 {
         size.saturating_mul(self.radius.0) / 10 + self.radius.1
+    }
+
+    fn site_radius(&self, size: i32) -> i32 {
+        self.sites.map_or_else(
+            || self.radius(size),
+            |(tenths, blocks)| size.saturating_mul(tenths) / 10 + blocks,
+        )
     }
 
     fn clears(&self) -> bool {
@@ -273,6 +283,7 @@ const FLOATING_ISLANDS: Profile = Profile {
     sizes: (40, 240),
     radius: (5, 8),
     clears: true,
+    sites: None,
 };
 
 const GIANT_ARCHES: Profile = Profile {
@@ -297,6 +308,7 @@ const GIANT_ARCHES: Profile = Profile {
     sizes: (24, 120),
     radius: (6, 6),
     clears: true,
+    sites: None,
 };
 
 const SEA_STACKS: Profile = Profile {
@@ -312,6 +324,7 @@ const SEA_STACKS: Profile = Profile {
     sizes: (24, 200),
     radius: (5, 4),
     clears: true,
+    sites: None,
 };
 
 /// Volcanoes: in the mountains, where Vanilla grows no village biome, and in the hills and
@@ -392,6 +405,7 @@ const CENOTES: Profile = Profile {
     sizes: (16, 80),
     radius: (5, 8),
     clears: true,
+    sites: None,
 };
 
 const SEA_KARST: Profile = Profile {
@@ -407,6 +421,7 @@ const SEA_KARST: Profile = Profile {
     sizes: (60, 260),
     radius: (5, 4),
     clears: true,
+    sites: None,
 };
 
 const GIANT_TREES: Profile = Profile {
@@ -428,6 +443,7 @@ const GIANT_TREES: Profile = Profile {
     sizes: (24, 80),
     radius: (5, 6),
     clears: true,
+    sites: None,
 };
 
 const MUSHROOM_FORESTS: Profile = Profile {
@@ -443,6 +459,7 @@ const MUSHROOM_FORESTS: Profile = Profile {
     sizes: (60, 260),
     radius: (5, 4),
     clears: true,
+    sites: None,
 };
 
 const HOODOO_VALLEYS: Profile = Profile {
@@ -464,6 +481,7 @@ const HOODOO_VALLEYS: Profile = Profile {
     sizes: (60, 260),
     radius: (5, 4),
     clears: true,
+    sites: None,
 };
 
 const CRYSTAL_FIELDS: Profile = Profile {
@@ -486,6 +504,7 @@ const CRYSTAL_FIELDS: Profile = Profile {
     sizes: (24, 90),
     radius: (6, 16),
     clears: true,
+    sites: None,
 };
 
 const GLOWING_LAKES: Profile = Profile {
@@ -501,6 +520,7 @@ const GLOWING_LAKES: Profile = Profile {
     sizes: (16, 120),
     radius: (5, 4),
     clears: false,
+    sites: None,
 };
 
 const HOT_SPRINGS: Profile = Profile {
@@ -521,6 +541,7 @@ const HOT_SPRINGS: Profile = Profile {
     sizes: (16, 90),
     radius: (5, 6),
     clears: true,
+    sites: None,
 };
 
 const SINTER_TERRACES: Profile = Profile {
@@ -545,6 +566,7 @@ const SINTER_TERRACES: Profile = Profile {
     sizes: (16, 120),
     radius: (6, 10),
     clears: true,
+    sites: None,
 };
 
 const WORLD_TREE: Profile = Profile {
@@ -560,6 +582,7 @@ const WORLD_TREE: Profile = Profile {
     sizes: (70, 160),
     radius: (5, 8),
     clears: true,
+    sites: None,
 };
 
 const FLOATING_ARCHIPELAGO: Profile = Profile {
@@ -575,6 +598,10 @@ const FLOATING_ARCHIPELAGO: Profile = Profile {
     sizes: (200, 800),
     radius: (5, 8),
     clears: true,
+    // Its islands spread over hundreds of blocks and each keeps off structure sites itself
+    // (`sculpts/islands.rs`), so villages may stand between them: only the core with the main
+    // island keeps the clearance. The whole footprint almost never finds that room.
+    sites: Some((2, 2)),
 };
 
 const CALDERA_LAKE: Profile = Profile {
@@ -590,6 +617,7 @@ const CALDERA_LAKE: Profile = Profile {
     sizes: (300, 900),
     radius: (5, 8),
     clears: true,
+    sites: None,
 };
 
 const GREAT_CANYON: Profile = Profile {
@@ -605,6 +633,7 @@ const GREAT_CANYON: Profile = Profile {
     sizes: (400, 1600),
     radius: (5, 8),
     clears: true,
+    sites: None,
 };
 
 const DRIPSTONE_GROTTOS: Profile = Profile {
@@ -628,4 +657,5 @@ const DRIPSTONE_GROTTOS: Profile = Profile {
     sizes: (8, 40),
     radius: (10, 32),
     clears: true,
+    sites: None,
 };

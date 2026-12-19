@@ -7,11 +7,10 @@
 use std::f64::consts::{PI, TAU};
 
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::object::Object;
+use soulgen_core::object::{Object, top_block};
 use soulgen_noise::hash::{self, mix64};
 
 use super::{Feature, Form, Look, round};
-use crate::terrain::top_block;
 use crate::wonders::Wonder;
 
 /// The fields a feature's centre needs: its ground and water.

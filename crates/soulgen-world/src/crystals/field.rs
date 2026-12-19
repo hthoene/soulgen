@@ -9,14 +9,14 @@ use std::f64::consts::TAU;
 
 use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, WorldModel};
-use soulgen_core::object::{Ground, OBJECT_PARAMS, Object};
+use soulgen_core::object::{Ground, OBJECT_PARAMS, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer};
 use soulgen_noise::gradient2;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
 
 use super::{
     ANCHOR_FIELDS, Blocks, FACES, Role, UP, above_water, centre, chance, dry, extent, grotto, int,
-    param, param_f, top,
+    param, param_f,
 };
 use crate::flora::shape::{Rng, f, round};
 use crate::wonders::Wonder;
@@ -191,7 +191,7 @@ fn spires(
         if !dry(&foot) {
             continue;
         }
-        s.base = top(&foot) - hollow.depth(s.x, s.z) + 1;
+        s.base = top_block(model, s.x, s.z) - hollow.depth(s.x, s.z) + 1;
         found(Object {
             extent: extent((s.x, s.z), s.reach(), (s.base - PLINTH, s.base + s.h + 1)),
             seed: s.seed,
@@ -417,7 +417,7 @@ fn geodes(
         let mut foot = [ColumnSample::default()];
         model.sample(&[[x, z]], ANCHOR_FIELDS, &mut foot);
         let [foot] = foot;
-        let cy = top(&foot) - hollow.depth(x, z) + round(rg * 0.25);
+        let cy = top_block(model, x, z) - hollow.depth(x, z) + round(rg * 0.25);
         if !dry(&foot) || f64::from(foot.water_level) > f(cy) - rg {
             continue;
         }

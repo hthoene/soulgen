@@ -51,12 +51,12 @@ const _: () = assert!(CAVE_LEVEL < LATTICE_FIELDS);
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
 
-/// Terrain density per block below the surface: Vanilla's slope at a `factor` of 4, so noise
-/// caves start about 12 blocks below the surface as they do in Vanilla.
-const SOLID_SLOPE: f32 = 0.125;
-
-/// Above the surface the density falls four times slower, as Vanilla's `quarter_negative`.
-const AIR_SLOPE: f32 = SOLID_SLOPE / 4.0;
+/// Terrain density per block below the surface (Vanilla's slope at a `factor` of 4, so noise
+/// caves start about 12 blocks below the surface as they do in Vanilla), and above it. The
+/// same slope on both sides keeps the density linear across the surface, so the host's
+/// interpolation between its samples puts the ground exactly at the model's height
+/// ([`soulgen_core::object::ground_height`]).
+const SLOPE: f32 = 0.125;
 
 /// The density functions of a world: its surface, terrain and the biome inputs. They share
 /// the per-thread lattice points of `owner` with the water hook.
@@ -150,7 +150,7 @@ impl ModelDensity {
 /// The terrain density `depth` blocks below the ground (negative: above it).
 #[inline(always)]
 fn terrain_density(depth: f32) -> f32 {
-    depth * if depth < 0.0 { AIR_SLOPE } else { SOLID_SLOPE }
+    depth * SLOPE
 }
 
 impl Density for ModelDensity {
@@ -162,7 +162,7 @@ impl Density for ModelDensity {
         let span = SURFACE_BOUNDS.1 - SURFACE_BOUNDS.0;
         match self.role {
             Role::Surface => SURFACE_BOUNDS,
-            Role::Terrain => (-span * AIR_SLOPE, span * SOLID_SLOPE),
+            Role::Terrain => (-span * SLOPE, span * SLOPE),
             Role::Continentalness => (-1.2, 1.0),
             Role::Temperature | Role::Humidity | Role::Erosion | Role::Ridges => (-1.0, 1.0),
             Role::Depth => (-span / DEPTH_BLOCKS, span / DEPTH_BLOCKS),
@@ -235,52 +235,6 @@ fn bilinear(v: [f32; 4], dx: i32, dz: i32) -> f32 {
     let top = v[0] * (1.0 - fx) + v[1] * fx;
     let bottom = v[2] * (1.0 - fx) + v[3] * fx;
     top * (1.0 - fz) + bottom * fz
-}
-
-/// Blocks between the host's density samples along Y: Vanilla's noise cells are 8 blocks high.
-const CELL_HEIGHT: i32 = 8;
-
-/// The top block of the plain terrain (without sculptures) at column `(x, z)`, as the host
-/// builds it. The host interpolates the density between its samples 4 blocks apart along X and
-/// Z and [`CELL_HEIGHT`] along Y; the density falls slower above the ground than below, so the
-/// top lies up to 3 blocks above the model's height between two samples along Y. Samples the
-/// heights of the four lattice points around the column.
-pub(crate) fn top_block(model: &dyn WorldModel, x: i32, z: i32) -> i32 {
-    let (i, j) = (x >> LATTICE_SHIFT, z >> LATTICE_SHIFT);
-    let at =
-        [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(|p| p.map(|v| v << LATTICE_SHIFT));
-    let mut corners = [ColumnSample::default(); 4];
-    model.sample(&at, FieldSet::of(&[Field::Height]), &mut corners);
-    let heights = corners.map(|c| c.height.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1));
-    let (dx, dz) = (x - (i << LATTICE_SHIFT), z - (j << LATTICE_SHIFT));
-    let density = |y: i32| {
-        bilinear(
-            heights.map(|h| terrain_density(h - crate::as_f32(y))),
-            dx,
-            dz,
-        )
-    };
-    let (low, high) = heights
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
-    let (low, high) = (block(low) - CELL_HEIGHT, block(high) + CELL_HEIGHT);
-    (low..=high)
-        .rev()
-        .find(|&y| {
-            let y0 = y.div_euclid(CELL_HEIGHT) * CELL_HEIGHT;
-            let t = crate::as_f32(y - y0) / crate::as_f32(CELL_HEIGHT);
-            density(y0) * (1.0 - t) + density(y0 + CELL_HEIGHT) * t > 0.0
-        })
-        .unwrap_or(low)
-}
-
-/// The block a height lies in.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "heights within the surface bounds"
-)]
-fn block(height: f32) -> i32 {
-    height.floor() as i32
 }
 
 /// The [`FIELDS`] of lattice point `at` (in lattice units, [`LATTICE_SHIFT`]) through the
@@ -456,7 +410,7 @@ mod tests {
             count: [1, 1, 1],
         };
         sculpted[1].sample(&at, &mut one);
-        assert_eq!(one[0], 12.0 * SOLID_SLOPE);
+        assert_eq!(one[0], 12.0 * SLOPE);
         assert_eq!(after[(4 * 9 + 4) * 49 + ((y + 64) / 8) as usize], one[0]);
     }
 }

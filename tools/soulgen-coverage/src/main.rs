@@ -154,11 +154,12 @@ fn run_scan(args: &Args) -> Result<ExitCode> {
         None => print!("{text}"),
     }
     eprintln!(
-        "{} chunks: {} biomes not in the world, {} natural blocks missing ({} more rare), \
-         {} blocks not in the inventory, {} ores missing, diamonds {} × Vanilla",
+        "{} chunks: {} biomes not in the world, {} natural blocks missing ({} more too little \
+         sampled, {} rare), {} blocks not in the inventory, {} ores missing, diamonds {} × Vanilla",
         scan.chunks,
         totals.missing_biomes,
         totals.missing_blocks,
+        totals.unsampled,
         totals.missing_rare,
         totals.unknown_blocks,
         totals.missing_ores,

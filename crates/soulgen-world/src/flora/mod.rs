@@ -14,9 +14,11 @@
 //! function, one field in [`TreesConfig`] and one line in [`REGISTRY`].
 //!
 //! Not here: Vanilla's own trees are switched off by the feature rules of [`VANILLA_TREES`];
-//! flowers, grass, bamboo and other vegetation stay Vanilla's.
+//! flowers, grass, bamboo and other vegetation stay Vanilla's. The plants of the surface's
+//! patches (meadows, heath, moss, reeds) grow in their own populate hook ([`PatchPlants`]).
 
 pub(crate) mod blocks;
+mod patches;
 mod place;
 pub mod plot;
 pub(crate) mod shape;
@@ -32,6 +34,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
 use blocks::Decor;
+pub(crate) use patches::PatchPlants;
 
 soulgen_config::options! {
     /// Where a species grows and how densely.

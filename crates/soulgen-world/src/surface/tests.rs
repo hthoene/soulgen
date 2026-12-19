@@ -48,6 +48,7 @@ fn hook(names: &Names) -> SurfaceHook {
         SurfaceConfig::default(),
         WorldSeed::new(7),
         names,
+        None,
     )
     .unwrap()
 }
@@ -182,4 +183,73 @@ fn slopes_use_central_differences_inside_and_one_side_at_edges() {
     assert_eq!(slope(&tops, 5, 5), (2.0, 2));
     assert_eq!(slope(&tops, 0, 9), (2.0, 0));
     assert_eq!(slope(&tops, 15, 0), (2.0, 2));
+}
+
+/// Snow patches cover soil with snow and put frozen ponds only where their water stays: inside
+/// the chunk, with solid ground below and around it.
+#[test]
+fn snow_patches_keep_pond_water_enclosed() {
+    let names = Names::default();
+    let mut config = PatchesConfig::default();
+    for kind in [
+        &mut config.meadows,
+        &mut config.heath,
+        &mut config.moss,
+        &mut config.reeds,
+        &mut config.alpine,
+        &mut config.salt_flats,
+    ] {
+        kind.enabled = false;
+    }
+    config.snow.cover = 0.9;
+    let patches = Patches::new(&config, WorldSeed::new(7), &names, 63).unwrap();
+    let model = Arc::new(
+        Model::new(
+            &crate::config::schema()
+                .resolve(DEFAULT_PRESET, None)
+                .unwrap(),
+            WorldSeed::new(7),
+        )
+        .unwrap(),
+    );
+    let hook = SurfaceHook::new(
+        &model,
+        ColumnOwner::unique(),
+        SurfaceConfig::default(),
+        WorldSeed::new(7),
+        &names,
+        patches.map(Arc::new),
+    )
+    .unwrap();
+    let (water, ice, snow, air) = (
+        names.id("minecraft:water"),
+        names.id("minecraft:ice"),
+        names.id("minecraft:snow_block"),
+        names.id("minecraft:air"),
+    );
+    let mut counts = [0; 2];
+    for i in 0..16 {
+        let mut chunk = chunk(&names, ChunkPos { x: 300 + i, z: 90 }, |_, _| 120, MIN_Y);
+        hook.run(&mut chunk.data());
+        for z in 0..16 {
+            for x in 0..16 {
+                let top = block(&mut chunk, x, 120, z);
+                counts[0] += usize::from(top == snow);
+                if block(&mut chunk, x, 119, z) != water {
+                    continue;
+                }
+                counts[1] += 1;
+                assert_eq!(top, ice);
+                assert!((1..15).contains(&x) && (1..15).contains(&z));
+                assert_ne!(block(&mut chunk, x, 118, z), air);
+                for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                    assert_ne!(block(&mut chunk, nx, 119, nz), air);
+                }
+            }
+        }
+    }
+    assert!(
+        counts[0] > 1000 && counts[1] > 0,
+        "snow, pond water: {counts:?}"
+    );
 }

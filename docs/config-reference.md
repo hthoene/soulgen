@@ -1101,6 +1101,199 @@ Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
 
+### `surface.patches`
+
+Patches of variety inside every biome.
+
+Table (`PatchesConfig`).
+
+### `surface.patches.enabled`
+
+Whether biomes get patches at all.
+
+Type `bool`, default `true`.
+
+### `surface.patches.meadows`
+
+Flower meadows: dense flowers of a few kinds, changing from patch to patch, in
+plains, meadows, forests and cherry groves.
+
+Table (`PatchOptions`).
+
+### `surface.patches.meadows.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.meadows.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.22`, range `0.0..=0.9`.
+
+### `surface.patches.meadows.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `56`, range `8..=512`.
+
+### `surface.patches.heath`
+
+Heath: podzol, coarse and rooted dirt with ferns, bushes, azaleas and sweet berries
+in taigas, plains and windswept hills.
+
+Table (`PatchOptions`).
+
+### `surface.patches.heath.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.heath.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.2`, range `0.0..=0.9`.
+
+### `surface.patches.heath.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `72`, range `8..=512`.
+
+### `surface.patches.moss`
+
+Moss: moss blocks, carpets and mossy stones in old growth taigas, dark forests,
+jungles and swamps; pale moss in the pale garden.
+
+Table (`PatchOptions`).
+
+### `surface.patches.moss.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.moss.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.3`, range `0.0..=0.9`.
+
+### `surface.patches.moss.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
+### `surface.patches.reeds`
+
+Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
+pads and seagrass in their shallows, in temperate and warm biomes.
+
+Table (`PatchOptions`).
+
+### `surface.patches.reeds.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.reeds.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.5`, range `0.0..=0.9`.
+
+### `surface.patches.reeds.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `28`, range `8..=512`.
+
+### `surface.patches.alpine`
+
+Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
+mountain forests.
+
+Table (`PatchOptions`).
+
+### `surface.patches.alpine.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.alpine.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.6`, range `0.0..=0.9`.
+
+### `surface.patches.alpine.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `48`, range `8..=512`.
+
+### `surface.patches.alpine_blocks`
+
+How high above the sea alpine meadows begin, blocks (it varies by 12 either way).
+
+Type `u32`, default `40`, range `16..=200`.
+
+### `surface.patches.salt_flats`
+
+Salt flats: white crusts of calcite with cracks and thin sheets of water on flat
+ground of deserts and badlands.
+
+Table (`PatchOptions`).
+
+### `surface.patches.salt_flats.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.salt_flats.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.2`, range `0.0..=0.9`.
+
+### `surface.patches.salt_flats.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `128`, range `8..=512`.
+
+### `surface.patches.snow`
+
+Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
+biomes.
+
+Table (`PatchOptions`).
+
+### `surface.patches.snow.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.snow.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.3`, range `0.0..=0.9`.
+
+### `surface.patches.snow.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
 ## `[spawn]`
 
 The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat

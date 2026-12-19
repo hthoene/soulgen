@@ -28,7 +28,7 @@ use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, and
-/// the trees.
+/// the trees, which switch Vanilla's off through feature rules.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -44,6 +44,11 @@ pub fn build(
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     if let Some(hook) = flora::build(&trees, seed, resolver)? {
         pipeline.add_hook(hook);
+        if !trees.vanilla {
+            for feature in flora::VANILLA_TREES {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
     }
     Ok(pipeline)
 }

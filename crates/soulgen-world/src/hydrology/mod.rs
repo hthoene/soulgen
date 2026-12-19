@@ -39,6 +39,11 @@ const LAKE_KERNEL: f64 = 1.5;
 const SHORE_NOISE: f64 = 0.12;
 /// How much deeper a lake gets towards its middle than at its shore, at least, in blocks.
 const LAKE_DEPTH_BLOCKS: f64 = 4.0;
+/// How steeply land higher than a lake falls to its shore, in blocks per block: a bank cut
+/// in rough steps instead of a sheer wall along the shore.
+const LAKE_BANK_SLOPE: f64 = 1.3;
+/// Height of the steps of a lake's bank cut, in blocks.
+const LAKE_BANK_STEP: f64 = 7.0;
 /// How far above the sea a river's level lies where the sea holds its water, blocks: there
 /// neither banks nor channel floors raise the ground, so mouths open into the sea.
 const MOUTH_BLOCKS: f32 = 1.5;
@@ -177,6 +182,8 @@ struct Shape {
     valley_width: f64,
     /// Moves lake shores.
     shore: Fractal,
+    /// Spurs and gullies in the banks of lakes cut into higher land.
+    banks: Fractal,
 }
 
 impl Drainage {
@@ -225,6 +232,14 @@ impl Drainage {
                     FractalParams {
                         octaves: 3,
                         frequency: 1.0 / 96.0,
+                        ..FractalParams::default()
+                    },
+                ),
+                banks: Fractal::new(
+                    seed.derive("rivers.banks"),
+                    FractalParams {
+                        octaves: 3,
+                        frequency: 1.0 / 20.0,
                         ..FractalParams::default()
                     },
                 ),
@@ -522,8 +537,9 @@ fn delta(
 }
 
 /// The ground at `(x, z)` shaped by a lake nearby: a basin at least a block below its level
-/// where its water stands, a shore at least a block above it around; and its level there.
-/// Where the water stands follows the lake's lattice nodes, smoothly, with a ragged shore.
+/// where its water stands, a shore at least a block above it around, higher land falling to
+/// it in a rough, stepped bank; and its level there. Where the water stands follows the lake's
+/// lattice nodes, smoothly, with a ragged shore.
 fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, Option<f32>) {
     let (i, j) = plan.locate(x, z);
     let lake_near = (j - 1..=j + 2).any(|nj| {
@@ -563,7 +579,15 @@ fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, 
         (ground.min(basin), Some(level))
     } else {
         let shore = ground.max(surface + 1.0);
-        (ground + (shore - ground) * smoothstep(0.15, 0.3, w), None)
+        let ground = ground + (shore - ground) * smoothstep(0.15, 0.3, w);
+        // About the distance from the shore, in blocks: `w` falls from 0.5 at the shore to 0
+        // about a spacing beyond it, where the lake's reach ends; spurs and gullies vary it.
+        let rough = (shape.banks.sample2(x, z) * 2.0).clamp(-1.0, 1.0);
+        let w = w.max(0.0);
+        let beyond = plan.spacing * (0.5 - w) / (0.2 + 1.6 * w) * (1.0 + 0.4 * rough);
+        let rise = LAKE_BANK_SLOPE * beyond / LAKE_BANK_STEP;
+        let steps = rise.floor() + smoothstep(0.5, 1.0, rise.fract());
+        (ground.min(surface + 1.0 + LAKE_BANK_STEP * steps), None)
     }
 }
 

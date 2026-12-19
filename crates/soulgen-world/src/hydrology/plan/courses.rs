@@ -26,6 +26,10 @@ const MEANDER_SALT: u64 = 0x6d65_616e_6465_7273;
 /// Salts of the hashes choosing cascades and each [`Form`].
 const CASCADE_SALT: u64 = 0x6361_7363_6164_6573;
 const FORM_SALT: u64 = 0x666f_726d_7321;
+/// Width from which a river runs down a big drop as rapids rather than a waterfall, blocks.
+const WIDE_RIVER: f32 = 8.0;
+/// Steepest slope of the water in rapids, blocks per block.
+const RAPIDS_SLOPE: f64 = 0.35;
 /// The most falls of a terraced cascade.
 const MAX_STEPS: f32 = 8.0;
 /// Widths a river needs for islands, braids, oxbow lakes and deltas, blocks.
@@ -130,6 +134,13 @@ impl Plan {
             };
             let (from, to) = (self.position_at(i, j), self.position_at(ri, rj));
             let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+            // A curtain as wide as a big river looks like a dam's spillway: where the reach
+            // is long enough, it runs down as rapids instead.
+            if node.width() >= WIDE_RIVER && f64::from(node.level - below) <= RAPIDS_SLOPE * length
+            {
+                self.nodes[k].fall = 0;
+                continue;
+            }
             let h = mix64(at2(self.seed ^ MEANDER_SALT, self.gx0 + i, self.gz0 + j));
             let (at, steps) = self.falls(h, node, receiver, node.level - below, length);
             self.nodes[k].set_fall(at, steps);

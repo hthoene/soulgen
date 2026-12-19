@@ -116,7 +116,7 @@ soulgen_config::options! {
         pub flatness: f64 = 0.9, 0.0..=1.0;
         /// Height difference within a site, in blocks, up to which it is levelled fully;
         /// above it levelling fades out and stops at twice this, so mountains stay rugged.
-        pub max_relief_blocks: f64 = 40.0, 1.0..=256.0;
+        pub max_relief_blocks: f64 = 48.0, 1.0..=256.0;
         /// Villages (`minecraft:villages`): a town of up to about 80 blocks around its centre.
         pub villages: SiteOptions = SiteOptions::set(34, 8, 10_387_312, 48.0, 40.0);
         /// Pillager outposts (`minecraft:pillager_outposts`): a tower with its camp.

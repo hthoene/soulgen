@@ -12,11 +12,11 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0xb79b_eadc_ef01_92ae),
-        (Field::WaterLevel, 0x1ae2_6b7b_57c7_f9dc),
-        (Field::River, 0x7fb5_dbd7_cad2_9e05),
-        (Field::Temperature, 0x744b_8376_31b0_84d0),
-        (Field::Landform, 0x2d4c_2616_4559_58fa),
+        (Field::Height, 0x71e9_20ba_e2e8_a0b5),
+        (Field::WaterLevel, 0x0919_0716_7f7b_b965),
+        (Field::River, 0x70d9_044f_bcdd_3690),
+        (Field::Temperature, 0xdf8d_2967_8318_5144),
+        (Field::Landform, 0xed65_4a5c_6c65_4a44),
     ] {
         let actual = hash_area((-3000, 1200), 4096, 64, |x, z| {
             f64::from(model.column(x, z).get(field))
@@ -69,7 +69,7 @@ fn without_rivers() -> Result<Model, Box<dyn std::error::Error>> {
 fn the_world_has_land_and_ocean_and_every_landform() {
     let model = without_rivers().unwrap();
     let (mut land, mut ocean) = (0, 0);
-    let mut landforms = [0; 8];
+    let mut landforms = [0; 11];
     // Regions are as large as the default biome scale makes them.
     for z in (-24_576..24_576).step_by(192) {
         for x in (-24_576..24_576).step_by(192) {
@@ -86,7 +86,8 @@ fn the_world_has_land_and_ocean_and_every_landform() {
     assert!(landforms.iter().all(|n| *n > 10), "{landforms:?}");
     assert_eq!(model.landform_name(2), Some("mountains"));
     assert_eq!(model.landform_name(7), Some("great_peaks"));
-    assert_eq!(model.landform_name(8), None);
+    assert_eq!(model.landform_name(10), Some("dunes"));
+    assert_eq!(model.landform_name(11), None);
 }
 
 /// The climate inputs Vanilla's biome table needs for its peaks and badlands occur on land, and

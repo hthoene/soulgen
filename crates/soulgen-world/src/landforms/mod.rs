@@ -1,6 +1,6 @@
-//! Landforms: the shapes of land (plains, hills, mountains, plateaus, mesas, canyons and the
-//! exaggerated tower karst and great peaks) as modules of the [`Landform`] role, blended by
-//! weight into the ground height.
+//! Landforms: the shapes of land (plains, hills, mountains, plateaus, mesas, canyons,
+//! escarpments, dune seas and the exaggerated tower karst, great peaks and tepuis) as modules of
+//! the [`Landform`] role, blended by weight into the ground height.
 //!
 //! Each landform says from the climate where it belongs (its weight) and what it adds to the
 //! continents' base height there (its shape). Weights follow the inputs Vanilla's biome table
@@ -10,6 +10,10 @@
 //! are therefore as large as the climate's; [`LandformsConfig::scale`] sizes the shapes inside
 //! them.
 //!
+//! A few landforms stand on the others instead of mixing with them (tepuis): where one rises
+//! above the blended ground it replaces it, so it stands over hills and plains alike. Their
+//! weight is their presence, `0..=1`, and their height is their top above the base height.
+//!
 //! Adding a landform: a file implementing [`Landform`] with its options table and a `build`
 //! function, one field in [`LandformsConfig`] and one line in [`REGISTRY`]. Nothing else
 //! changes.
@@ -18,6 +22,8 @@
 //! overhangs and arches (3D terrain).
 
 mod canyons;
+mod dunes;
+mod escarpments;
 mod great_peaks;
 mod hills;
 mod karst;
@@ -25,6 +31,7 @@ mod mesas;
 mod mountains;
 mod plains;
 mod plateaus;
+mod tepuis;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::role::{ColumnContext, Landform};
@@ -32,6 +39,8 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_noise::{Fractal, FractalParams, Warp};
 
 pub use canyons::CanyonsOptions;
+pub use dunes::DunesOptions;
+pub use escarpments::EscarpmentsOptions;
 pub use great_peaks::GreatPeaksOptions;
 pub use hills::HillsOptions;
 pub use karst::KarstOptions;
@@ -39,9 +48,10 @@ pub use mesas::MesasOptions;
 pub use mountains::MountainsOptions;
 pub use plains::PlainsOptions;
 pub use plateaus::PlateausOptions;
+pub use tepuis::TepuisOptions;
 
 /// Every built-in landform, in the order of their indices in the landform field.
-const REGISTRY: [Factory; 8] = [
+const REGISTRY: [Factory; 11] = [
     plains::build,
     hills::build,
     mountains::build,
@@ -50,6 +60,9 @@ const REGISTRY: [Factory; 8] = [
     canyons::build,
     karst::build,
     great_peaks::build,
+    escarpments::build,
+    tepuis::build,
+    dunes::build,
 ];
 
 /// Blocks below [`LandformsConfig::max_height`] where the soft cap starts.
@@ -89,6 +102,15 @@ soulgen_config::options! {
         /// Great peaks: an exaggerated form of the highest mountains, far inland where erosion
         /// is lowest and the ridges input peaks.
         pub great_peaks: GreatPeaksOptions = GreatPeaksOptions::default();
+        /// Escarpments: long cliff steps where plains meet hill country, the land rising gently
+        /// behind each scarp.
+        pub escarpments: EscarpmentsOptions = EscarpmentsOptions::default();
+        /// Tepuis: an exaggerated form of table mountains, sheer-walled and flat-topped,
+        /// standing alone over the hills and plains of warm land (jungles, savannas).
+        pub tepuis: TepuisOptions = TepuisOptions::default();
+        /// Dune seas: long sand dunes with steep slip faces, aligned by the wind, in the
+        /// flat land of hot, dry deserts.
+        pub dunes: DunesOptions = DunesOptions::default();
     }
 }
 
@@ -105,6 +127,9 @@ impl Section for LandformsConfig {
             self.canyons.enabled,
             self.karst.enabled,
             self.great_peaks.enabled,
+            self.escarpments.enabled,
+            self.tepuis.enabled,
+            self.dunes.enabled,
         ];
         if !enabled.contains(&true) {
             problems.push(
@@ -150,11 +175,15 @@ impl Landforms {
     }
 
     /// The ground height at `at`: the continents' base height plus the landforms' shapes
-    /// blended by weight, softly capped under the highest ground; and the index of the
-    /// landform with the largest weight.
+    /// blended by weight, raised where a standing landform rises above them, softly capped
+    /// under the highest ground; and the index of the landform with the largest weight, or of
+    /// the standing landform that raised the ground.
     pub fn ground(&self, at: &ColumnContext) -> (f32, u16) {
         let (mut total, mut shape, mut strongest, mut dominant) = (0.0, 0.0, 0.0, 0);
         for (index, member) in self.members.iter().enumerate() {
+            if member.stands {
+                continue;
+            }
             let weight = member.landform.weight(at).max(0.0) * member.share;
             if weight <= 0.0 {
                 continue;
@@ -170,7 +199,17 @@ impl Landforms {
             }
         }
         let shape = if total > 0.0 { shape / total } else { 0.0 };
-        let ground = at.continent.base_height + shape * self.relief;
+        let mut ground = at.continent.base_height + shape * self.relief;
+        for (index, member) in self.members.iter().enumerate() {
+            if !member.stands || member.landform.weight(at) * member.share <= 0.0 {
+                continue;
+            }
+            let top = member.landform.height(at);
+            if top > 0.0 && at.continent.base_height + top * self.relief > ground {
+                ground = at.continent.base_height + top * self.relief;
+                dominant = u16::try_from(index).unwrap_or(u16::MAX);
+            }
+        }
         (soft_cap(ground, self.max_height), dominant)
     }
 }
@@ -184,6 +223,8 @@ struct Member {
     landform: Box<dyn Landform>,
     /// Factor on the landform's weight.
     share: f32,
+    /// Whether it stands on the blended landforms instead of mixing with them.
+    stands: bool,
 }
 
 impl Member {
@@ -196,6 +237,15 @@ impl Member {
         (enabled && share > 0.0).then(|| Self {
             landform: Box::new(make()),
             share: crate::to_f32(share),
+            stands: false,
+        })
+    }
+
+    /// The standing member made by `make` if `enabled` (see the module documentation).
+    fn standing<L: Landform + 'static>(enabled: bool, make: impl FnOnce() -> L) -> Option<Self> {
+        Self::new(enabled, 1.0, make).map(|member| Self {
+            stands: true,
+            ..member
         })
     }
 }
@@ -370,7 +420,10 @@ mod tests {
                 "mesas",
                 "canyons",
                 "karst",
-                "great_peaks"
+                "great_peaks",
+                "escarpments",
+                "tepuis",
+                "dunes"
             ]
         );
         let config = LandformsConfig {
@@ -417,6 +470,32 @@ mod tests {
         }
         assert_eq!(soft_cap(100.0, 200.0), 100.0);
         assert!(soft_cap(1e6, 200.0) <= 200.0);
+    }
+
+    #[test]
+    fn tepuis_stand_on_the_land_and_only_raise_it() {
+        let without = LandformsConfig {
+            tepuis: TepuisOptions {
+                enabled: false,
+                ..TepuisOptions::default()
+            },
+            ..LandformsConfig::default()
+        };
+        let (with, without) = (
+            Landforms::new(&LandformsConfig::default(), SEED),
+            Landforms::new(&without, SEED),
+        );
+        let mut raised = 0;
+        for i in 0..20_000 {
+            let at = column(f64::from(i) * 7.0, f64::from(i % 97) * 11.0, 0.2, 0.35);
+            let ((high, landform), (low, _)) = (with.ground(&at), without.ground(&at));
+            assert!(high >= low, "{high} < {low} at {}", at.x);
+            if high > low + 40.0 {
+                assert_eq!(with.name(landform), Some("tepuis"));
+                raised += 1;
+            }
+        }
+        assert!(raised > 100, "{raised}");
     }
 
     #[test]

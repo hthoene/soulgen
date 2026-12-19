@@ -15,6 +15,7 @@
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
 //! - [`tree`]: the tree species role and the canvas trees grow on in the populate step.
 //! - [`testing`]: golden and determinism test helpers.
+//! - [`wonder_grid`]: the jittered cell grid where sited highlights may stand.
 //!
 //! The crate knows nothing of Soulshale: the plugin adapts it, the tools run it directly.
 
@@ -36,5 +37,6 @@ pub mod scratch;
 pub mod seed;
 pub mod testing;
 pub mod tree;
+pub mod wonder_grid;
 
 pub use error::{Error, Result};

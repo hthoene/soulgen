@@ -452,13 +452,20 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of one step (a scarp and the rise behind it), in blocks.
 
-Type `f64`, default `40.0`, range `8.0..=96.0`.
+Type `f64`, default `48.0`, range `8.0..=96.0`.
 
 ### `landforms.escarpments.scarp`
 
 Share of a step that is the steep scarp; the rest rises gently behind it.
 
-Type `f64`, default `0.7`, range `0.2..=1.0`.
+Type `f64`, default `0.75`, range `0.2..=1.0`.
+
+### `landforms.escarpments.scarp_blocks`
+
+Width of a scarp, in blocks: narrow ones are cliff bands of bare rock, wide ones
+grassy slopes.
+
+Type `f64`, default `10.0`, range `4.0..=64.0`.
 
 ### `landforms.escarpments.size_blocks`
 

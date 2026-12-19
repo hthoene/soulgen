@@ -21,7 +21,7 @@ pub(crate) use water::WaterHook;
 
 /// The column fields the density functions and the water hook read, in cache order (at most
 /// [`LATTICE_FIELDS`]).
-const FIELDS: [Field; 8] = [
+pub(crate) const FIELDS: [Field; 8] = [
     Field::Height,
     Field::Temperature,
     Field::Humidity,
@@ -31,9 +31,10 @@ const FIELDS: [Field; 8] = [
     Field::WaterLevel,
     Field::River,
 ];
-/// Indices of the water hook's fields in [`FIELDS`].
-const WATER_LEVEL: usize = 6;
-const RIVER: usize = 7;
+/// Indices of fields in [`FIELDS`].
+pub(crate) const HEIGHT: usize = 0;
+pub(crate) const WATER_LEVEL: usize = 6;
+pub(crate) const RIVER: usize = 7;
 const _: () = assert!(FIELDS.len() <= LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
@@ -161,7 +162,7 @@ impl Density for ModelDensity {
 const LATTICE: i32 = 1 << LATTICE_SHIFT;
 
 /// [`LATTICE`] as a shift.
-const LATTICE_SHIFT: i32 = 2;
+pub(crate) const LATTICE_SHIFT: i32 = 2;
 
 /// The value at `(dx, dz)` (blocks from the lattice point of `v[0]`, `0..LATTICE`) between the
 /// lattice values `v` (`(0, 0)`, `(1, 0)`, `(0, 1)`, `(1, 1)`). Exact on lattice points.
@@ -174,6 +175,21 @@ fn bilinear(v: [f32; 4], dx: i32, dz: i32) -> f32 {
     let top = v[0] * (1.0 - fx) + v[1] * fx;
     let bottom = v[2] * (1.0 - fx) + v[3] * fx;
     top * (1.0 - fz) + bottom * fz
+}
+
+/// The [`FIELDS`] of lattice point `at` (in lattice units, [`LATTICE_SHIFT`]) through the
+/// calling thread's lattice cache of `owner`: hooks that share the densities' owner reuse what
+/// they computed.
+pub(crate) fn lattice_point(
+    model: &Model,
+    owner: ColumnOwner,
+    at: [i32; 2],
+) -> [f32; LATTICE_FIELDS] {
+    with_scratch(|scratch| {
+        *scratch
+            .lattice()
+            .get_or_fill(owner, at, |values| fill(model, at, values))
+    })
 }
 
 /// Computes the [`FIELDS`] of lattice point `at` (in lattice units).

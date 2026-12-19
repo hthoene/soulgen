@@ -182,8 +182,11 @@ flowchart TB
   open and drain as rivers); their level is the outlet's height, lowered to the land sampled
   along their shore, and their shoreline follows the terrain. River levels are likewise kept
   below the land sampled along each reach, so water stands above the ground nowhere.
-- **Mouths**: the river widens into an estuary at the coast (`rivers.estuary_widening`);
-  deltas are a later option.
+- **Mouths**: the river widens into an estuary at the coast (`rivers.estuary_widening`).
+  Where its level is near the sea's, neither banks nor channel floors raise the ground, so
+  the mouth opens into the sea instead of behind thin dams; deltas are a later option.
+- **Valley shapes** of neighbouring reaches meet in a smooth minimum, and floodplains bend
+  into their walls, so valleys have no creases or sharp edges.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
   chooses `river` / `frozen_river` there.
 - **Cost**: a default continent plan has about 30k lattice nodes (12 bytes each, about

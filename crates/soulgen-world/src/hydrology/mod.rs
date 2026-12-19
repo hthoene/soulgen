@@ -31,6 +31,11 @@ const LAKE_KERNEL: f64 = 1.5;
 const SHORE_NOISE: f64 = 0.12;
 /// How much deeper a lake gets towards its middle than at its shore, at least, in blocks.
 const LAKE_DEPTH_BLOCKS: f64 = 4.0;
+/// How far above the sea a river's level lies where the sea holds its water, blocks: there
+/// neither banks nor channel floors raise the ground, so mouths open into the sea.
+const MOUTH_BLOCKS: f32 = 1.5;
+/// Width over which valley shapes blend into each other and into the land, blocks.
+const BLEND_BLOCKS: f64 = 6.0;
 /// Width of the raised bank beside a channel, blocks: holds the water where the land beside
 /// the river lies lower than its level.
 const BANK_BLOCKS: f64 = 2.0;
@@ -263,6 +268,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     // Valley walls rise from the water, never below the sea: they meet the ground in reach.
     let rise = (shaped - f64::from(plan.sea_level()) - 1.0).max(0.0) / shape.valley_slope;
     let widen = 1.0 + f64::from(plan.estuary());
+    let sea = plan.sea_level();
     for nj in j - reach..=j + reach {
         let (first, row) = plan.row(nj, i - reach, i + reach);
         let i0 = i32::try_from(first % width.max(1)).unwrap_or(0);
@@ -289,15 +295,22 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
                     out.level = cut.level;
                 }
             } else {
-                valley_floor = valley_floor.min(cut.height);
-                if cut.bank {
+                // Blended only well below the land: at a valley's edge, where another ends,
+                // the ground stays continuous.
+                let below = shaped - valley_floor.min(cut.height);
+                valley_floor = smooth_min(valley_floor, cut.height, BLEND_BLOCKS.min(below));
+                // Banks hold a river above the sea on dry land; on the sea's floor they would
+                // dam its mouth off from the sea.
+                if cut.bank && cut.level >= sea + MOUTH_BLOCKS && shaped > f64::from(sea) {
                     bank = bank.max(f64::from(cut.level) + 1.0);
                 }
             }
         }
     }
     // Channels and banks hold the water even where the land lies lower, except in a lake.
-    let height = match (lake.is_some(), bed.is_finite()) {
+    // Near the sea's level, the sea holds the water: channels only deepen the ground there.
+    let at_sea = out.level < sea + MOUTH_BLOCKS;
+    let height = match (lake.is_some() || at_sea, bed.is_finite()) {
         (true, _) => valley_floor.min(bed),
         (false, true) => bed,
         (false, false) => valley_floor.max(bank),
@@ -382,8 +395,12 @@ fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Optio
     } else {
         // A flat floodplain as wide as the river on each side, then valley walls; near the
         // valley's edge the land takes over again.
-        let plain = (distance - half - 2.0 * half).max(0.0);
-        let wall = (level + 1.0 + shape.valley_slope * plain).min(ground);
+        let plain = soft_ramp(distance - half - 2.0 * half, BLEND_BLOCKS);
+        let wall = smooth_min(
+            level + 1.0 + shape.valley_slope * plain,
+            ground,
+            BLEND_BLOCKS,
+        );
         let fade = smoothstep(valley, 0.4 * valley, distance);
         let banks = smoothstep(3.0 * half + BANK_BLOCKS + 4.0, half, distance);
         (ground + (wall - ground) * fade, crate::to_f32(banks))
@@ -392,7 +409,8 @@ fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Optio
         height,
         level: c.level,
         channel: c.bed.is_some(),
-        bank: distance < half + BANK_BLOCKS,
+        // Not around the ends: there the next reach (or the sea or a lake) takes over.
+        bank: distance < half + BANK_BLOCKS && c.t > 0.0 && c.t < 1.0,
         weight,
     })
 }
@@ -400,6 +418,28 @@ fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Optio
 /// How far the valley of a river `2 half` wide reaches from its middle, in blocks.
 fn valley(shape: &Shape, half: f64) -> f64 {
     shape.valley_width.max(4.0 * half + 8.0)
+}
+
+/// The smaller of `a` and `b`, rounded off where they are within `k` of each other: where
+/// valleys of neighbouring reaches meet, and where valley walls meet the land, the ground
+/// bends instead of creasing.
+fn smooth_min(a: f64, b: f64, k: f64) -> f64 {
+    if k <= 0.0 {
+        return a.min(b);
+    }
+    let h = (k - (a - b).abs()).max(0.0) / k;
+    a.min(b) - h * h * k * 0.25
+}
+
+/// `v` above 0, 0 below, with the corner rounded over `k`: the floodplain's edge.
+fn soft_ramp(v: f64, k: f64) -> f64 {
+    if v <= -k {
+        0.0
+    } else if v >= k {
+        v
+    } else {
+        (v + k) * (v + k) / (4.0 * k)
+    }
 }
 
 /// 0 at `edge0`, 1 at `edge1`, smooth between (either order).

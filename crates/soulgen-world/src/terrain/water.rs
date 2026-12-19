@@ -16,9 +16,9 @@ use soulgen_core::course::Course;
 use soulgen_core::field::WorldModel;
 use soulgen_core::hook::{Hook, Step};
 use soulgen_core::role::{Bounds, Reach, WaterBodies};
-use soulgen_core::scratch::{ColumnOwner, with_scratch};
+use soulgen_core::scratch::ColumnOwner;
 
-use super::{LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, fill};
+use super::{HEIGHT, LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, lattice_point};
 use crate::model::Model;
 
 /// How far beyond a channel's edge its level holds, blocks: the terrain's lattice spreads a
@@ -118,17 +118,13 @@ impl WaterHook {
             (chunk.pos.x * 16) >> LATTICE_SHIFT,
             (chunk.pos.z * 16) >> LATTICE_SHIFT,
         );
-        with_scratch(|scratch| {
-            let cache = scratch.lattice();
-            for (k, c) in corners.iter_mut().enumerate() {
-                let at = [i0 + to_i32(k % SIDE), j0 + to_i32(k / SIDE)];
-                let v = cache.get_or_fill(self.owner, at, |values| fill(&self.model, at, values));
-                let (h, l, r) = (v[0], v[WATER_LEVEL], v[RIVER]);
-                if l > h + 0.25 && r <= 0.0 {
-                    *c = l;
-                }
+        for (k, c) in corners.iter_mut().enumerate() {
+            let at = [i0 + to_i32(k % SIDE), j0 + to_i32(k / SIDE)];
+            let v = lattice_point(&self.model, self.owner, at);
+            if v[WATER_LEVEL] > v[HEIGHT] + 0.25 && v[RIVER] <= 0.0 {
+                *c = v[WATER_LEVEL];
             }
-        });
+        }
         let at = |i: usize, j: usize| corners.get(j * SIDE + i).copied();
         let mut cells = [[f32::NEG_INFINITY; 6]; 6];
         // Cell 0 and 5 are the ring's columns: they take the nearest cell inside.

@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 
 use soulgen_config::{Options, Problems, Schema};
 use soulgen_core::headless::Names;
+use soulgen_core::object::Extent;
 use soulgen_core::testing::FieldHash;
+use soulgen_core::tree::STRUCTURE_MARGIN;
 
-use super::plot::{Ground, Plot};
+use super::plot::{Ground, Plot, SURFACE};
 use super::*;
 
 const SEED: WorldSeed = WorldSeed::new(2026);
@@ -461,4 +463,45 @@ fn jungle_paths_stay_free_to_head_height() {
         }
     }
     assert!(paths > 200, "only {paths} path columns");
+}
+
+/// Nothing grows in or next to a structure piece, also where the host places the piece later
+/// (a huge mushroom grew through an outpost's tent); trees still grow around the pieces.
+#[test]
+fn trees_keep_out_of_structure_pieces() {
+    let mut plot = Plot::bare(PLOT, "dark_forest", Ground::Grass);
+    let bare = plot.chunks.clone();
+    plot.structures = (1..PLOT - 1)
+        .flat_map(|cz| (1..PLOT - 1).map(move |cx| (cx * 16, cz * 16)))
+        .map(|(x, z)| Extent {
+            min: [x + 2, SURFACE + 1, z + 2],
+            max: [x + 6, SURFACE + 5, z + 6],
+        })
+        .collect();
+    let pipeline = plot.pipeline(&only("huge_mushroom"), SEED).unwrap();
+    let inner = plot.inner();
+    plot.populate(&pipeline, inner);
+    let m = STRUCTURE_MARGIN;
+    let near = |[x, y, z]: [i32; 3]| {
+        plot.structures
+            .iter()
+            .any(|b| (0..3).all(|a| (b.min[a] - m..=b.max[a] + m).contains(&[x, y, z][a])))
+    };
+    let (mut inside, mut outside) = (0, 0);
+    for (pos, chunk) in &plot.chunks {
+        for (i, (new, old)) in chunk.blocks.iter().zip(&bare[pos].blocks).enumerate() {
+            if new == old {
+                continue;
+            }
+            let i = i32::try_from(i).unwrap();
+            let at = [pos.x * 16 + i % 16, i / 256, pos.z * 16 + i / 16 % 16];
+            if near(at) {
+                inside += 1;
+            } else {
+                outside += 1;
+            }
+        }
+    }
+    assert_eq!(inside, 0);
+    assert!(outside > 1000, "{outside} blocks grown");
 }

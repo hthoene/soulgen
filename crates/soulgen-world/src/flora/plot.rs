@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use soulgen_core::headless::{Names, OwnedChunk, populate};
+use soulgen_core::object::Extent;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
@@ -51,6 +52,8 @@ pub struct Plot {
     pub chunks: BTreeMap<ChunkPos, OwnedChunk>,
     /// Chunks along each side.
     pub size: i32,
+    /// The structure pieces standing on it: nothing grows into them.
+    pub structures: Vec<Extent>,
 }
 
 impl Plot {
@@ -69,6 +72,7 @@ impl Plot {
             names,
             chunks,
             size,
+            structures: Vec::new(),
         }
     }
 
@@ -118,7 +122,7 @@ impl Plot {
     /// Runs the populate step of `pipeline` on the chunks of `order`, one after another.
     pub fn populate(&mut self, pipeline: &Pipeline, order: impl IntoIterator<Item = ChunkPos>) {
         for pos in order {
-            populate(pipeline, &mut self.chunks, pos);
+            populate(pipeline, &mut self.chunks, pos, &self.structures);
         }
     }
 }

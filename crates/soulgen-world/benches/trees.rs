@@ -77,7 +77,7 @@ fn run(pipeline: &Pipeline, chunks: &BTreeMap<ChunkPos, OwnedChunk>, inner: &[Ch
     let mut plot = chunks.clone();
     let start = Instant::now();
     for &pos in inner {
-        populate(pipeline, &mut plot, pos);
+        populate(pipeline, &mut plot, pos, &[]);
     }
     start.elapsed().as_secs_f64() * 1e6 / f64::from(u32::try_from(inner.len()).unwrap_or(1))
 }

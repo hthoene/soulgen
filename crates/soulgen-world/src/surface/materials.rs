@@ -26,7 +26,8 @@ use soulgen_noise::hash::{self, PRIME_Y, lattice, mix64};
 
 use super::palette::Rock;
 use super::{
-    ALPINE_BLOCKS, COLD, CONTINENTALNESS, Column, SIDE, TEMPERATURE, floor, patches, to_i32,
+    ALPINE_BLOCKS, COLD, CONTINENTALNESS, Column, SCULPTED_BLOCKS, SIDE, TEMPERATURE, floor,
+    patches, to_i32,
 };
 use crate::continents::coast_blocks;
 use crate::terrain::{self, HEIGHT};
@@ -408,8 +409,12 @@ impl Materials {
     }
 
     /// Paints a dry column: a wonder's ground, a glacier or basalt columns; whether it did, so
-    /// the hook's other ground stays off it.
+    /// the hook's other ground stays off it. Sculptures high over the ground (floating islands,
+    /// arches) keep theirs.
     pub(super) fn ground(&self, chunk: &mut ChunkData<'_>, c: &Column, near: &Near) -> bool {
+        if crate::as_f32(c.top) > c.fields[HEIGHT] + SCULPTED_BLOCKS {
+            return false;
+        }
         if self.wonder(chunk, c, near, None) {
             return true;
         }

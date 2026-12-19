@@ -344,6 +344,7 @@ mod tests {
                 continentalness: 0.5,
                 base_height: 90.0,
                 coast_distance: 2000.0,
+                cell: [0, 0],
             },
             climate: ClimateSample {
                 temperature,

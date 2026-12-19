@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use soulgen_core::field::{ColumnSample, Field, FieldMaps, FieldSet, Grid, WorldModel};
+use soulgen_core::role::{Bounds, WaterBodies};
 
 use crate::biome;
 use crate::canvas::{BACKGROUND, Canvas};
@@ -42,6 +43,8 @@ pub(crate) enum Map {
     Landform,
     /// The surface biomes Vanilla's table chooses from the climate, with a legend.
     Biomes,
+    /// The river network over the height: reaches by width and order, lakes, waterfalls.
+    Rivers,
     /// One field on a colour scale.
     Scalar(Field),
 }
@@ -53,6 +56,7 @@ impl Map {
             Self::Water => "water",
             Self::Landform => "landform",
             Self::Biomes => "biomes",
+            Self::Rivers => "rivers",
             Self::Scalar(field) => field.name(),
         }
     }
@@ -65,6 +69,7 @@ impl Map {
             Self::Water => base.with(Field::WaterLevel).with(Field::River),
             Self::Landform => base.with(Field::Landform),
             Self::Biomes => base.union(FieldSet::of(&BIOME_INPUTS)),
+            Self::Rivers => base.with(Field::WaterLevel),
             Self::Scalar(field) => base.with(field),
         }
     }
@@ -80,7 +85,7 @@ pub(crate) const BIOME_INPUTS: [Field; 5] = [
 ];
 
 /// The maps named in `only` (comma-separated: `height`, `water`, `landform`, `biomes`,
-/// `climate` or any field name), the default set if `None`.
+/// `rivers`, `climate` or any field name), the default set if `None`.
 pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
     let mut maps = Vec::new();
     for name in only.unwrap_or(DEFAULT_MAPS).split(',').map(str::trim) {
@@ -89,6 +94,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
             "water" => vec![Map::Water],
             "landform" => vec![Map::Landform],
             "biomes" => vec![Map::Biomes],
+            "rivers" => vec![Map::Rivers],
             "climate" => vec![
                 Map::Scalar(Field::Temperature),
                 Map::Scalar(Field::Humidity),
@@ -100,7 +106,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
                 let field = Field::from_name(other).ok_or_else(|| {
                     let fields: Vec<&str> = Field::ALL.iter().map(|f| f.name()).collect();
                     format!(
-                        "unknown field map {other} (height, water, landform, biomes, climate, {})",
+                        "unknown field map {other} (height, water, landform, biomes, rivers, climate, {})",
                         fields.join(", ")
                     )
                 })?;
@@ -159,6 +165,7 @@ pub(crate) fn render(
                 &fields,
                 request.table.ok_or("the biome map needs --vanilla DIR")?,
             ),
+            Map::Rivers => rivers(&fields, model, request),
             Map::Scalar(field) => scalar(&fields, *field),
         };
         with_footer(&picture, &request.caption)
@@ -373,6 +380,102 @@ fn water(fields: &FieldMaps, sea_level: i32) -> Canvas {
     );
     rows.push((BACKGROUND, format!("sea level {sea_level}")));
     with_legend(&map, &rows)
+}
+
+/// Colours of river reaches by Strahler order (1, 2, 3, 4 and higher).
+const ORDER_COLORS: [Rgb; 4] = [
+    [150, 220, 255],
+    [70, 180, 255],
+    [30, 110, 240],
+    [20, 50, 200],
+];
+const LAKE: Rgb = [40, 120, 220];
+const WATERFALL: Rgb = [255, 70, 60];
+
+/// The river network: reaches drawn by their width (at least a pixel) and coloured by order
+/// over the shaded height, lakes and the sea, waterfalls marked.
+fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> Canvas {
+    let area = request.area;
+    let mut map = draw(fields, 0.6, |i, j| {
+        let ground = fields.get(Field::Height, i, j);
+        let depth = fields.get(Field::WaterLevel, i, j) - ground;
+        if depth > 0.0 {
+            mix(LAKE, DEEP, depth / DEEPEST)
+        } else {
+            mix(ramp(ground), [236, 236, 236], 0.35)
+        }
+    });
+    let mut bodies = WaterBodies::default();
+    let bounds = Bounds {
+        x0: f64::from(area.x0),
+        z0: f64::from(area.z0),
+        x1: f64::from(area.x1()),
+        z1: f64::from(area.z1()),
+    };
+    model.water_bodies(bounds, &mut bodies);
+    let s = f64::from(request.blocks_per_pixel.max(1));
+    let pixel = |[x, z]: [f64; 2]| ((x - bounds.x0) / s, (z - bounds.z0) / s);
+    let mut reaches = bodies.reaches.clone();
+    reaches.sort_by_key(|r| r.order);
+    for reach in &reaches {
+        let color = ORDER_COLORS[usize::from(reach.order.clamp(1, 4)) - 1];
+        let radius = (f64::from(reach.width) * 0.5 / s).max(0.6);
+        stroke(&mut map, pixel(reach.from), pixel(reach.to), radius, color);
+    }
+    for reach in reaches.iter().filter(|r| r.waterfall) {
+        let (x, y) = pixel(reach.from);
+        stroke(&mut map, (x, y), (x, y), 2.5, WATERFALL);
+    }
+    let mut rows: Vec<(Rgb, String)> = ORDER_COLORS
+        .iter()
+        .zip(["order 1", "order 2", "order 3", "order 4+"])
+        .map(|(c, name)| (*c, name.to_owned()))
+        .collect();
+    rows.push((LAKE, format!("lakes {}", bodies.lakes.len())));
+    rows.push((
+        WATERFALL,
+        format!(
+            "waterfalls {}",
+            reaches.iter().filter(|r| r.waterfall).count()
+        ),
+    ));
+    rows.push((BACKGROUND, format!("reaches {}", reaches.len())));
+    with_legend(&map, &rows)
+}
+
+/// A line from `a` to `b` (pixels) as wide as `2 radius`, with round ends.
+fn stroke(map: &mut Canvas, a: (f64, f64), b: (f64, f64), radius: f64, color: Rgb) {
+    let length = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+    let steps = (length / 0.5).ceil().max(1.0);
+    let reach = radius.ceil();
+    let mut k = 0.0;
+    while k <= steps {
+        let (cx, cy) = (a.0 + (b.0 - a.0) * k / steps, a.1 + (b.1 - a.1) * k / steps);
+        let mut dy = -reach;
+        while dy <= reach {
+            let mut dx = -reach;
+            while dx <= reach {
+                let (x, y) = ((cx + dx).floor(), (cy + dy).floor());
+                let (px, py) = (x + 0.5 - cx, y + 0.5 - cy);
+                if px * px + py * py <= radius * radius
+                    && let (Ok(x), Ok(y)) = (usize::try_from(to_i64(x)), usize::try_from(to_i64(y)))
+                {
+                    map.set(x, y, color);
+                }
+                dx += 1.0;
+            }
+            dy += 1.0;
+        }
+        k += 1.0;
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "pixel coordinates are clamped first"
+)]
+fn to_i64(v: f64) -> i64 {
+    v.clamp(-1e9, 1e9) as i64
 }
 
 fn landform(fields: &FieldMaps, model: &dyn WorldModel) -> Canvas {

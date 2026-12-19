@@ -21,6 +21,7 @@ use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::scratch::LATTICE_FIELDS;
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::Lobes;
 use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash::{self, PRIME_Y, lattice, mix64};
 
@@ -138,6 +139,8 @@ const WONDER_DEPTH: i32 = 3;
 /// How many unit circles the flow noise of a volcano runs round: more gives more, narrower
 /// lava-rock flows.
 const FLOW_RING: f64 = 2.6;
+/// How far a painted wonder's outline swings in, a share of its radius.
+const EDGE_SWING: f64 = 0.15;
 /// How much the flows bend with the distance from the crater, in noise per radius.
 const FLOW_BEND: f64 = 1.4;
 /// Flow noise from which a volcano's slope is a basalt flow, and its smooth core.
@@ -418,7 +421,7 @@ impl Materials {
             matches!(p, Paint::Stacks)
                 && t < BASALT_WARM
                 && w.seed & 1 == 0
-                && distance(w, c) <= f64::from(w.radius)
+                && distance(w, c) <= f64::from(w.radius) * (1.0 - EDGE_SWING * outline(w, c))
         });
         if stacks {
             return Some(Strata::Columns);
@@ -479,15 +482,21 @@ impl Materials {
                         f64::from(c.z - w.z) / d.max(1.0),
                     );
                     let flow = gradient2(w.seed, ux * FLOW_RING + rr * FLOW_BEND, uz * FLOW_RING);
+                    // A ragged crater: lobed, its edge dithered.
+                    let lobed = 1.0 + EDGE_SWING * (1.0 - 2.0 * outline(w, c));
+                    let dither = 0.04 * (hash::unit(hash::at2(w.seed ^ 0xc4a7, c.x, c.z)) - 0.5);
                     let cone = Cone {
                         rr,
-                        crater,
+                        crater: crater * lobed + dither,
                         foot,
                         flow,
                     };
                     self.volcano(chunk, c, w.seed, &cone, water.is_some())
                 }
-                Paint::Sinter if rr < 1.0 => self.sinter(chunk, c, w, rr, water.is_some()),
+                Paint::Sinter => {
+                    let rr = rr / (1.0 - EDGE_SWING * outline(w, c));
+                    rr < 1.0 && self.sinter(chunk, c, w, rr, water.is_some())
+                }
                 _ => false,
             };
             if painted {
@@ -840,6 +849,12 @@ impl Materials {
 /// Blocks from the centre of wonder `w` to column `c`.
 fn distance(w: &Wonder, c: &Column) -> f64 {
     f64::from(c.x - w.x).hypot(f64::from(c.z - w.z))
+}
+
+/// The random lobes of wonder `w`'s painted outline towards column `c`, `0..=1`.
+fn outline(w: &Wonder, c: &Column) -> f64 {
+    let lobes = Lobes::new(w.seed ^ 0x0071_17e5, 2, 5);
+    0.5 + 0.5 * lobes.towards(f64::from(c.x - w.x), f64::from(c.z - w.z))
 }
 
 /// The axial coordinates of the cell of a hexagonal grid ([`HEX_BLOCKS`] across its flats)

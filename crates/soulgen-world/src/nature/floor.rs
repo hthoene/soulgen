@@ -6,11 +6,12 @@
 use soulgen_core::Result;
 use soulgen_core::block::{BlockId, Resolver};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::Lobes;
 use soulgen_noise::hash::{self, mix64};
 
 use super::ForestFloorOptions;
 use crate::flora::blocks::block;
-use crate::flora::shape::{Rng, f, round};
+use crate::flora::shape::{PATCH_SWING, Rng, f, round};
 
 /// How far a chunk's forest floor reaches beyond the chunk.
 pub(super) const REACH: i32 = 4;
@@ -210,9 +211,12 @@ impl Floor {
         };
         let radius = rng.range(1.5, f(REACH) - 0.5);
         let r = round(radius);
+        let lobes = Lobes::new(hash::at2(self.seed ^ 0x10be, x, z), 2, 4);
         for dz in -r..=r {
             for dx in -r..=r {
-                let edge = f(dx * dx + dz * dz).sqrt() / radius;
+                let (fx, fz) = (f(dx), f(dz));
+                let shrink = 1.0 - PATCH_SWING * (0.5 + 0.5 * lobes.towards(fx, fz));
+                let edge = fx.hypot(fz) / (radius * shrink);
                 let draw = hash::unit(hash::at2(self.seed ^ 0x305, x + dx, z + dz));
                 if edge > 1.0 || draw > 1.15 - edge {
                     continue;

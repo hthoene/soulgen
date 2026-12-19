@@ -237,6 +237,52 @@ fn bilinear(v: [f32; 4], dx: i32, dz: i32) -> f32 {
     top * (1.0 - fz) + bottom * fz
 }
 
+/// Blocks between the host's density samples along Y: Vanilla's noise cells are 8 blocks high.
+const CELL_HEIGHT: i32 = 8;
+
+/// The top block of the plain terrain (without sculptures) at column `(x, z)`, as the host
+/// builds it. The host interpolates the density between its samples 4 blocks apart along X and
+/// Z and [`CELL_HEIGHT`] along Y; the density falls slower above the ground than below, so the
+/// top lies up to 3 blocks above the model's height between two samples along Y. Samples the
+/// heights of the four lattice points around the column.
+pub(crate) fn top_block(model: &dyn WorldModel, x: i32, z: i32) -> i32 {
+    let (i, j) = (x >> LATTICE_SHIFT, z >> LATTICE_SHIFT);
+    let at =
+        [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(|p| p.map(|v| v << LATTICE_SHIFT));
+    let mut corners = [ColumnSample::default(); 4];
+    model.sample(&at, FieldSet::of(&[Field::Height]), &mut corners);
+    let heights = corners.map(|c| c.height.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1));
+    let (dx, dz) = (x - (i << LATTICE_SHIFT), z - (j << LATTICE_SHIFT));
+    let density = |y: i32| {
+        bilinear(
+            heights.map(|h| terrain_density(h - crate::as_f32(y))),
+            dx,
+            dz,
+        )
+    };
+    let (low, high) = heights
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+    let (low, high) = (block(low) - CELL_HEIGHT, block(high) + CELL_HEIGHT);
+    (low..=high)
+        .rev()
+        .find(|&y| {
+            let y0 = y.div_euclid(CELL_HEIGHT) * CELL_HEIGHT;
+            let t = crate::as_f32(y - y0) / crate::as_f32(CELL_HEIGHT);
+            density(y0) * (1.0 - t) + density(y0 + CELL_HEIGHT) * t > 0.0
+        })
+        .unwrap_or(low)
+}
+
+/// The block a height lies in.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights within the surface bounds"
+)]
+fn block(height: f32) -> i32 {
+    height.floor() as i32
+}
+
 /// The [`FIELDS`] of lattice point `at` (in lattice units, [`LATTICE_SHIFT`]) through the
 /// calling thread's lattice cache of `owner`: hooks that share the densities' owner reuse what
 /// they computed.

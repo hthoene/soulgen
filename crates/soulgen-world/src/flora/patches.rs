@@ -213,7 +213,7 @@ impl PatchPlants {
                     }
                 }
             }
-            Kind::Reeds | Kind::Salt | Kind::Snow => return,
+            Kind::Reeds | Kind::Salt | Kind::Snow | Kind::Pool => return,
         };
         c.place(x, y + 1, z, plant, Layer::Decor);
     }
@@ -421,13 +421,16 @@ impl Hook for PatchPlants {
                 let Some(biome) = c.biome(x, y, z) else {
                     continue;
                 };
+                let patch = self.patches.at(x, z, biome, y);
+                // Pools grow reeds like reed beds.
+                let pool = patch.filter(|p| p.kind == Kind::Pool).map(|p| p.strength);
                 if (free || self.snowy(&c, x, y + 1, z))
                     && matches!(spot, Spot::Water | Spot::Sand | Spot::Mud | Spot::Soil)
-                    && let Some(strength) = self.patches.reeds(x, z, biome)
+                    && let Some(strength) = self.patches.reeds(x, z, biome).or(pool)
                 {
                     self.reeds(&mut c, [x, y, z], spot, strength);
                 }
-                match self.patches.at(x, z, biome, y) {
+                match patch {
                     Some(patch) if patch.kind == Kind::Snow => {
                         self.drift(&mut c, [x, y, z], patch.strength);
                     }

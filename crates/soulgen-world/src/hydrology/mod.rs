@@ -53,6 +53,11 @@ const BLEND_BLOCKS: f64 = 6.0;
 /// Width of the raised bank beside a channel, blocks: holds the water where the land beside
 /// the river lies lower than its level.
 const BANK_BLOCKS: f64 = 2.0;
+/// How strongly the rim noise bends the falloff of [`soulgen_core::field::Field::River`]
+/// between a channel's edge and the reach's outer rim: the river's biome reaches from about a
+/// third to four fifths of the way out, so its edge winds and frays instead of tracing a strip
+/// parallel to the river, or a disc around a river's end.
+const RIM_WARP: f64 = 0.9;
 /// River width from which reaches may take a form shaping land beyond their valley (oxbow lakes
 /// and deltas), and how far that reaches from their upstream node, blocks.
 const FORM_WIDTH: f32 = 5.0;
@@ -194,6 +199,8 @@ struct Shape {
     shore: Fractal,
     /// Spurs and gullies in the banks of lakes cut into higher land.
     banks: Fractal,
+    /// Bends the outline of the land a river claims ([`RIM_WARP`]).
+    rim: Fractal,
 }
 
 impl Drainage {
@@ -250,6 +257,14 @@ impl Drainage {
                     FractalParams {
                         octaves: 3,
                         frequency: 1.0 / 20.0,
+                        ..FractalParams::default()
+                    },
+                ),
+                rim: Fractal::new(
+                    seed.derive("rivers.rim"),
+                    FractalParams {
+                        octaves: 3,
+                        frequency: 1.0 / 48.0,
                         ..FractalParams::default()
                     },
                 ),
@@ -744,7 +759,12 @@ fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Optio
             BLEND_BLOCKS,
         );
         let fade = smoothstep(valley, 0.4 * valley, distance);
-        let banks = smoothstep(3.0 * half + BANK_BLOCKS + 4.0, half, distance);
+        // From the channel's edge (0) to the outer rim (1), bent by noise but fixed at both
+        // ends, so the weight stays continuous and ends where it did.
+        let outer = 3.0 * half + BANK_BLOCKS + 4.0;
+        let u = ((distance - half) / (outer - half)).clamp(0.0, 1.0);
+        let n = (2.0 * shape.rim.sample2(x, z)).clamp(-1.0, 1.0);
+        let banks = 1.0 - smoothstep(0.0, 1.0, u.powf((RIM_WARP * n).exp()));
         (ground + (wall - ground) * fade, crate::to_f32(banks))
     };
     Some(Cut {

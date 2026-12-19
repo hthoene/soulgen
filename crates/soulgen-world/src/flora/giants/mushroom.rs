@@ -11,6 +11,7 @@ use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
+use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
 
 use super::super::shape::{Rng, f, round};
@@ -31,6 +32,11 @@ const SIZE: u64 = 0x5123;
 const BROWN: u64 = 0xb404;
 const MULTI: u64 = 0x3417;
 const SHAPE: u64 = 0x54a9;
+const EDGE: u64 = 0xed6e;
+/// How far noise pulls the floor's edge in from the forest's radius at most, as a share of it,
+/// and the size of the noise's two octaves, blocks: the floor ends in lobes and frays, never in
+/// a circle.
+const FLOOR_EDGE: (f64, f64, f64) = (0.45, 36.0, 9.0);
 
 /// Variant bits: a brown cap (else red) and side caps.
 const BROWN_BIT: usize = 1;
@@ -313,7 +319,11 @@ pub(super) fn floor(b: &Blocks, o: &Object, ground: &Ground<'_>, c: &mut Canvas<
     let [x0, z0, x1, z1] = c.clip();
     for bz in z0..=z1 {
         for bx in x0..=x1 {
-            let d = f(bx - x).hypot(f(bz - z)) / r;
+            let (large, small) = (FLOOR_EDGE.1, FLOOR_EDGE.2);
+            let edge = 0.7 * gradient2(o.seed ^ EDGE, f(bx) / large, f(bz) / large)
+                + 0.3 * gradient2(o.seed ^ EDGE ^ 1, f(bx) / small, f(bz) / small);
+            let pull = 1.0 + FLOOR_EDGE.0 * (0.5 + 0.5 * edge).clamp(0.0, 1.0);
+            let d = f(bx - x).hypot(f(bz - z)) / r * pull;
             let (Some(height), Some(water)) = (ground.height(bx, bz), ground.water_level(bx, bz))
             else {
                 continue;

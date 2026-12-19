@@ -101,3 +101,292 @@ Chance of a mushroom island in each 4096-block cell; only cells whose spot lies 
 out in the deep ocean get one.
 
 Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+## `[landforms]`
+
+Landforms: the shapes of land and how they merge. Where each one grows follows the
+climate (erosion, ridges, temperature, humidity), so the ground fits the biome above it.
+
+### `landforms.scale`
+
+Horizontal size of every landform's shapes (hills, ranges, mesas, canyons, towers),
+as a factor: 2 makes them twice as wide. Where landforms grow follows the climate.
+
+Type `f64`, default `1.0`, range `0.25..=4.0`.
+
+### `landforms.relief`
+
+Height of every landform's shapes, as a factor: 0.5 halves every hill and mountain,
+1.5 exaggerates them.
+
+Type `f64`, default `1.0`, range `0.0..=2.0`.
+
+### `landforms.blend`
+
+How softly neighbouring landforms merge: 0 gives the narrowest transitions, 1 the
+widest and gentlest.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `landforms.max_height`
+
+Highest ground Y. Shapes reaching above 80 blocks below it are compressed softly, so
+peaks round off under it instead of being cut flat.
+
+Type `i32`, default `300`, range `160..=316`.
+
+### `landforms.plains`
+
+Plains: wide, gently rolling lowland where erosion is high; the uneven sea floor.
+
+Table (`PlainsOptions`).
+
+### `landforms.plains.enabled`
+
+Whether plains grow; without them coasts and the sea floor take the neighbouring
+landforms' shapes.
+
+Type `bool`, default `true`.
+
+### `landforms.plains.share`
+
+How much ground plains claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.plains.height_blocks`
+
+Height of the gentle swells, in blocks.
+
+Type `f64`, default `12.0`, range `0.0..=48.0`.
+
+### `landforms.hills`
+
+Hills: rolling hill country between plains and mountains.
+
+Table (`HillsOptions`).
+
+### `landforms.hills.enabled`
+
+Whether hills grow.
+
+Type `bool`, default `true`.
+
+### `landforms.hills.share`
+
+How much ground hills claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.hills.height_blocks`
+
+Height of the highest hills above their valleys, in blocks.
+
+Type `f64`, default `40.0`, range `4.0..=120.0`.
+
+### `landforms.hills.size_blocks`
+
+Distance between neighbouring hilltops, in blocks.
+
+Type `f64`, default `280.0`, range `64.0..=2048.0`.
+
+### `landforms.mountains`
+
+Mountains: ridged ranges where erosion is low, highest where the ridges input peaks.
+
+Table (`MountainsOptions`).
+
+### `landforms.mountains.enabled`
+
+Whether mountains grow.
+
+Type `bool`, default `true`.
+
+### `landforms.mountains.share`
+
+How much ground mountains claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.mountains.height_blocks`
+
+Height of the highest summits above the land around the range, in blocks.
+
+Type `f64`, default `210.0`, range `16.0..=280.0`.
+
+### `landforms.mountains.size_blocks`
+
+Distance between neighbouring ridges, in blocks.
+
+Type `f64`, default `760.0`, range `128.0..=4096.0`.
+
+### `landforms.plateaus`
+
+Plateaus: tablelands with flat tops and cliff edges, in steps.
+
+Table (`PlateausOptions`).
+
+### `landforms.plateaus.enabled`
+
+Whether plateaus grow.
+
+Type `bool`, default `true`.
+
+### `landforms.plateaus.share`
+
+How much ground plateaus claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.plateaus.height_blocks`
+
+Height of the highest tableland above the land around it, in blocks.
+
+Type `f64`, default `64.0`, range `8.0..=180.0`.
+
+### `landforms.plateaus.steps`
+
+Cliff steps from the lowland to the highest tableland.
+
+Type `u32`, default `2`, range `1..=6`.
+
+### `landforms.plateaus.size_blocks`
+
+Width of a tableland, in blocks.
+
+Type `f64`, default `900.0`, range `128.0..=4096.0`.
+
+### `landforms.mesas`
+
+Mesas: terraced buttes and mesas of hot, dry land (badlands).
+
+Table (`MesasOptions`).
+
+### `landforms.mesas.enabled`
+
+Whether mesas grow.
+
+Type `bool`, default `true`.
+
+### `landforms.mesas.share`
+
+How much ground mesas claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.mesas.height_blocks`
+
+Height of the highest mesas above the desert floor, in blocks.
+
+Type `f64`, default `60.0`, range `8.0..=160.0`.
+
+### `landforms.mesas.terrace_blocks`
+
+Height of one terrace, in blocks.
+
+Type `f64`, default `9.0`, range `3.0..=40.0`.
+
+### `landforms.mesas.size_blocks`
+
+Distance between neighbouring mesas, in blocks.
+
+Type `f64`, default `420.0`, range `64.0..=2048.0`.
+
+### `landforms.canyons`
+
+Canyons: raised land cut by deep, winding gorges with stepped walls, in warm, dry land.
+
+Table (`CanyonsOptions`).
+
+### `landforms.canyons.enabled`
+
+Whether canyons grow.
+
+Type `bool`, default `true`.
+
+### `landforms.canyons.share`
+
+How much ground canyons claim from their neighbours, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.canyons.depth_blocks`
+
+Depth of the main canyons below the table they cut, in blocks.
+
+Type `f64`, default `60.0`, range `8.0..=160.0`.
+
+### `landforms.canyons.width_blocks`
+
+Width of the main canyons at the top, in blocks.
+
+Type `f64`, default `90.0`, range `16.0..=400.0`.
+
+### `landforms.karst`
+
+Tower karst: an exaggerated form of steep limestone towers rising out of warm, humid
+lowland (jungle).
+
+Table (`KarstOptions`).
+
+### `landforms.karst.enabled`
+
+Whether tower karst grows.
+
+Type `bool`, default `true`.
+
+### `landforms.karst.share`
+
+How much ground tower karst claims from its neighbours, as a factor on its weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.karst.height_blocks`
+
+Height of the tallest towers above the lowland, in blocks.
+
+Type `f64`, default `80.0`, range `16.0..=180.0`.
+
+### `landforms.karst.spacing_blocks`
+
+Distance between neighbouring towers, in blocks.
+
+Type `f64`, default `64.0`, range `24.0..=256.0`.
+
+### `landforms.karst.density`
+
+Share of places between 0 and 1 that hold a tower.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `landforms.great_peaks`
+
+Great peaks: an exaggerated form of the highest mountains, far inland where erosion
+is lowest and the ridges input peaks.
+
+Table (`GreatPeaksOptions`).
+
+### `landforms.great_peaks.enabled`
+
+Whether great peaks grow; without them the mountains are the highest land.
+
+Type `bool`, default `true`.
+
+### `landforms.great_peaks.share`
+
+How much ground great peaks claim from the mountains, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.great_peaks.height_blocks`
+
+Height of the highest summits above the land around them, in blocks (the ground
+stays under `landforms.max_height`).
+
+Type `f64`, default `230.0`, range `64.0..=300.0`.
+
+### `landforms.great_peaks.size_blocks`
+
+Distance between neighbouring summits, in blocks.
+
+Type `f64`, default `1100.0`, range `256.0..=4096.0`.

@@ -7,11 +7,13 @@
 use soulgen_config::{DEFAULT_PRESET, Schema};
 
 use crate::continents::ContinentsConfig;
+use crate::landforms::LandformsConfig;
 
 /// The schema of SoulGen's world: sections in module order, then the built-in presets.
 pub fn schema() -> Schema {
     Schema::new()
         .section::<ContinentsConfig>()
+        .section::<LandformsConfig>()
         .preset(DEFAULT_PRESET, "")
 }
 

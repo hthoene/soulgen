@@ -1,5 +1,5 @@
 //! Golden and determinism tests of the world model's fields. The placeholder modules
-//! (climate, landforms, hydrology) change these goldens when they are replaced.
+//! (climate, hydrology) change these goldens when they are replaced.
 
 use soulgen_config::Config;
 use soulgen_core::field::{Field, FieldMaps, FieldSet, Grid, WorldModel};
@@ -13,10 +13,10 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0xf2ed_0aa8_b685_1e55),
+        (Field::Height, 0x0ccd_c6a1_78f2_1ad3),
         (Field::WaterLevel, 0x6305_c991_37d8_bf52),
         (Field::Temperature, 0xecc6_f374_08af_f867),
-        (Field::Landform, 0xffd8_f3c6_7f13_7f9c),
+        (Field::Landform, 0x763c_2f5c_a1e0_99f9),
     ] {
         let actual = hash_area((-3000, 1200), 4096, 64, |x, z| {
             f64::from(model.column(x, z).get(field))
@@ -62,9 +62,9 @@ fn columns_do_not_depend_on_order_threads_or_batches() {
 fn the_world_has_land_and_ocean_and_every_landform() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     let (mut land, mut ocean) = (0, 0);
-    let mut landforms = [0; 2];
-    for z in (-8192..8192).step_by(256) {
-        for x in (-8192..8192).step_by(256) {
+    let mut landforms = [0; 8];
+    for z in (-12_288..12_288).step_by(96) {
+        for x in (-12_288..12_288).step_by(96) {
             let c = model.column(x, z);
             if c.height > c.water_level {
                 land += 1;
@@ -74,8 +74,53 @@ fn the_world_has_land_and_ocean_and_every_landform() {
             landforms[usize::from(c.landform)] += 1;
         }
     }
-    assert!(land > 400 && ocean > 400, "land {land}, ocean {ocean}");
-    assert!(landforms.iter().all(|n| *n > 100), "{landforms:?}");
-    assert_eq!(model.landform_name(1), Some("mountains"));
-    assert_eq!(model.landform_name(2), None);
+    assert!(land > 6000 && ocean > 6000, "land {land}, ocean {ocean}");
+    assert!(landforms.iter().all(|n| *n > 10), "{landforms:?}");
+    assert_eq!(model.landform_name(2), Some("mountains"));
+    assert_eq!(model.landform_name(7), Some("great_peaks"));
+    assert_eq!(model.landform_name(8), None);
+}
+
+/// The climate inputs Vanilla's biome table needs for its peaks and badlands occur on land, and
+/// the ground under the peaks' inputs is mountainous.
+#[test]
+fn peak_and_badlands_inputs_occur_on_fitting_ground() {
+    let model = Model::new(&Config::default(), SEED).unwrap();
+    let (mut peaks, mut land, mut badlands, mut wooded) = (Vec::new(), Vec::new(), 0, 0);
+    for z in (-12_288..12_288).step_by(48) {
+        for x in (-12_288..12_288).step_by(48) {
+            let c = model.column(x, z);
+            let k = c.climate;
+            if k.continentalness < -0.11 {
+                continue;
+            }
+            land.push(c.height);
+            let weird = k.ridges.abs();
+            // Jagged and frozen peaks: not warm, erosion level 0, peaks of the ridges.
+            if k.temperature < 0.2 && k.erosion < -0.78 && (0.5667..0.7667).contains(&weird) {
+                peaks.push(c.height);
+            }
+            // Badlands and wooded badlands: hot, erosion low (plateau) or middle.
+            if k.temperature > 0.55 && k.erosion < 0.05 {
+                badlands += 1;
+                if k.humidity > 0.1 && k.erosion < -0.375 {
+                    wooded += 1;
+                }
+            }
+        }
+    }
+    assert!(peaks.len() > 20, "peaks {}", peaks.len());
+    let median = |v: &mut Vec<f32>| {
+        v.sort_by(f32::total_cmp);
+        v[v.len() / 2]
+    };
+    let (peaks, land) = (median(&mut peaks), median(&mut land));
+    assert!(
+        peaks > land + 40.0,
+        "median height under peak inputs {peaks}, on land {land}"
+    );
+    assert!(
+        badlands > 100 && wooded > 10,
+        "badlands {badlands}, wooded {wooded}"
+    );
 }

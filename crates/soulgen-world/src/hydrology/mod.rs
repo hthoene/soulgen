@@ -309,7 +309,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     }
     // Channels and banks hold the water even where the land lies lower, except in a lake.
     // Near the sea's level, the sea holds the water: channels only deepen the ground there.
-    let at_sea = out.level < sea + MOUTH_BLOCKS;
+    let at_sea = bed.is_finite() && out.level < sea + MOUTH_BLOCKS;
     let height = match (lake.is_some() || at_sea, bed.is_finite()) {
         (true, _) => valley_floor.min(bed),
         (false, true) => bed,

@@ -2,8 +2,8 @@
 //! the hook that fills rivers and lakes with water.
 //!
 //! Every density function reads the world model's columns ([`Model`]) through the per-thread
-//! column cache: a chunk's columns are computed once and shared by all density functions and
-//! batches of that chunk. The terrain is a height field: solid below the model's height, air
+//! column cache: a chunk's columns are computed once, on a 4-block lattice interpolated
+//! between, and shared by all density functions and batches of that chunk. The terrain is a height field: solid below the model's height, air
 //! above.
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use soulgen_core::density::{Density, Grid, Role};
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::pos::ChunkPos;
-use soulgen_core::scratch::{COLUMNS, ColumnOwner, with_scratch};
+use soulgen_core::scratch::{ColumnOwner, with_scratch};
 
 use crate::model::Model;
 
@@ -126,21 +126,26 @@ impl Density for ModelDensity {
         }
         let field = self.field();
         let mut columns = out.chunks_exact_mut(cy);
+        let points = (0..grid.count[2]).flat_map(|z| (0..grid.count[0]).map(move |x| (z, x)));
         if cx * cz < DIRECT_COLUMNS {
-            for (z, x) in (0..grid.count[2]).flat_map(|z| (0..grid.count[0]).map(move |x| (z, x))) {
+            for (z, x) in points {
                 let (bx, bz) = (grid.coordinate(0, x), grid.coordinate(2, z));
-                let mut sample = [ColumnSample::default()];
+                let (x0, z0) = (bx & !(LATTICE - 1), bz & !(LATTICE - 1));
+                let (x1, z1) = (x0 + LATTICE, z0 + LATTICE);
+                let corners = [[x0, z0], [x1, z0], [x0, z1], [x1, z1]];
+                let mut samples = [ColumnSample::default(); 4];
                 self.model
-                    .sample(&[[bx, bz]], FieldSet::of(&[FIELDS[field]]), &mut sample);
+                    .sample(&corners, FieldSet::of(&[FIELDS[field]]), &mut samples);
+                let v = samples.map(|s| s.get(FIELDS[field]));
                 if let Some(out) = columns.next() {
-                    self.column(grid, sample[0].get(FIELDS[field]), out);
+                    self.column(grid, bilinear(v, bx - x0, bz - z0), out);
                 }
             }
             return;
         }
         with_scratch(|scratch| {
             let cache = scratch.columns();
-            for (z, x) in (0..grid.count[2]).flat_map(|z| (0..grid.count[0]).map(move |x| (z, x))) {
+            for (z, x) in points {
                 let (bx, bz) = (grid.coordinate(0, x), grid.coordinate(2, z));
                 let pos = ChunkPos {
                     x: bx >> 4,
@@ -149,23 +154,52 @@ impl Density for ModelDensity {
                 let chunk = cache.get_or_fill(self.owner, pos, FIELDS.len(), |columns| {
                     fill(&self.model, pos, columns);
                 });
-                #[expect(clippy::cast_sign_loss, reason = "masked to 0..16")]
-                let v = chunk.get(field, (bx & 15) as usize, (bz & 15) as usize);
+                let lattice = chunk.field(field);
+                let (lx, lz) = (bx & 15, bz & 15);
+                #[expect(clippy::cast_sign_loss, reason = "lattice indices are 0..=4")]
+                let at =
+                    |i: i32, j: i32| lattice.get((j * SIDE + i) as usize).copied().unwrap_or(0.0);
+                let (i, j) = (lx / LATTICE, lz / LATTICE);
+                let v = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
                 if let Some(out) = columns.next() {
-                    self.column(grid, v, out);
+                    self.column(grid, bilinear(v, lx % LATTICE, lz % LATTICE), out);
                 }
             }
         });
     }
 }
 
-/// Computes the [`FIELDS`] of chunk `pos`'s columns.
+/// Blocks between the columns the model is sampled at: the width of the host's interpolation
+/// cells, so cell corners get exact values and the model runs 25 times per chunk, not 256.
+const LATTICE: i32 = 4;
+
+/// Lattice points per chunk side, including the far edge (which belongs to the next chunk).
+const SIDE: i32 = 16 / LATTICE + 1;
+
+/// The value at `(dx, dz)` (blocks from the lattice point of `v[0]`, `0..LATTICE`) between the
+/// lattice values `v` (`(0, 0)`, `(1, 0)`, `(0, 1)`, `(1, 1)`). Exact on lattice points.
+#[inline(always)]
+fn bilinear(v: [f32; 4], dx: i32, dz: i32) -> f32 {
+    let (fx, fz) = (
+        crate::as_f32(dx) / crate::as_f32(LATTICE),
+        crate::as_f32(dz) / crate::as_f32(LATTICE),
+    );
+    let top = v[0] * (1.0 - fx) + v[1] * fx;
+    let bottom = v[2] * (1.0 - fx) + v[3] * fx;
+    top * (1.0 - fz) + bottom * fz
+}
+
+/// Computes the [`FIELDS`] of chunk `pos` on its lattice (`SIDE × SIDE` points, X fastest).
 fn fill(model: &Model, pos: ChunkPos, columns: &mut soulgen_core::scratch::ColumnsMut<'_>) {
-    let mut positions = [[0; 2]; COLUMNS];
+    const POINTS: usize = (SIDE * SIDE) as usize;
+    let mut positions = [[0; 2]; POINTS];
     for (i, p) in (0..).zip(positions.iter_mut()) {
-        *p = [pos.x * 16 + (i & 15), pos.z * 16 + (i >> 4)];
+        *p = [
+            pos.x * 16 + i % SIDE * LATTICE,
+            pos.z * 16 + i / SIDE * LATTICE,
+        ];
     }
-    let mut samples = [ColumnSample::default(); COLUMNS];
+    let mut samples = [ColumnSample::default(); POINTS];
     model.sample(&positions, FieldSet::of(&FIELDS), &mut samples);
     for (index, field) in FIELDS.into_iter().enumerate() {
         for (o, s) in columns.field_mut(index).iter_mut().zip(&samples) {
@@ -198,8 +232,8 @@ mod tests {
         assert_eq!(densities[0].role(), Role::Surface);
         assert_eq!(densities[1].role(), Role::Terrain);
         let grid = Grid {
-            min: [-40, -64, 1000],
-            step: [4, 8, 4],
+            min: [-39, -64, 1002],
+            step: [3, 8, 5],
             count: [5, 49, 5],
         };
         let single = |x: i32, z: i32| Grid {

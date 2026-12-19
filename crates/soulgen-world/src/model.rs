@@ -4,13 +4,15 @@
 //! Per column: continents give continentalness and the base height, climate the biome inputs,
 //! the landforms add their blended shapes, structure sites level the ground where Vanilla's
 //! surface structures may start, hydrology sets the water level, carves valleys and
-//! lowers the ridges input along rivers.
+//! lowers the ridges input along rivers. Its sculpts add 3D shapes to the terrain density
+//! ([`crate::terrain`]), not to the fields.
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::role::{
     Bounds, Climate, ColumnContext, Continents, Hydrology, Land, WaterBodies,
 };
+use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
 use crate::hydrology::{Drainage, RiversConfig};
@@ -44,6 +46,7 @@ pub struct Model {
     landforms: Landforms,
     sites: Sites,
     hydrology: Box<dyn Hydrology>,
+    sculpts: Sculpts,
 }
 
 impl Model {
@@ -76,7 +79,20 @@ impl Model {
             landforms: Landforms::new(&landforms, seed),
             sites: Sites::new(&sites, seed, sea_level),
             hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
+            sculpts: Sculpts::default(),
         })
+    }
+
+    /// The model with `sculpts` in place of its sculpts.
+    #[must_use]
+    pub fn with_sculpts(mut self, sculpts: Sculpts) -> Self {
+        self.sculpts = sculpts;
+        self
+    }
+
+    /// The sculpts: 3D shapes the terrain adds to its density.
+    pub fn sculpts(&self) -> &Sculpts {
+        &self.sculpts
     }
 
     fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {

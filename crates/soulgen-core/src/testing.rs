@@ -11,6 +11,10 @@ use std::fmt::Debug;
 
 use soulgen_noise::hash::mix64;
 
+use crate::field::{ColumnSample, FieldSet, WorldModel};
+use crate::role::Bounds;
+use crate::sculpt::{Aabb, Blend, SCULPTURE_PARAMS, Sculpt, Sculpture};
+
 /// A platform-independent hash of a sequence of values, by their bits.
 #[derive(Debug, Clone, Copy)]
 pub struct FieldHash(u64);
@@ -99,6 +103,68 @@ pub fn assert_golden(name: &str, actual: u64, golden: u64) {
         "golden \"{name}\" changed: {actual:#018x} (was {golden:#018x}); \
          if the change is deliberate, update the golden and say so in the commit"
     );
+}
+
+/// A sculpt of balls at given places, for tests of sculpts and the terrain: each sculpture's
+/// `params` are its centre and radius.
+#[derive(Debug, Clone, Default)]
+pub struct Ball(pub Vec<Sculpture>);
+
+impl Ball {
+    /// A ball sculpture around `center` with `radius` (blocks).
+    pub fn sculpture(center: [f32; 3], radius: f32, blend: Blend) -> Sculpture {
+        let mut params = [0.0; SCULPTURE_PARAMS];
+        params[..3].copy_from_slice(&center);
+        params[3] = radius;
+        Sculpture {
+            bounds: Aabb {
+                min: center.map(|c| c - radius - 1.0),
+                max: center.map(|c| c + radius + 1.0),
+            },
+            blend,
+            seed: 0,
+            params,
+        }
+    }
+}
+
+impl Sculpt for Ball {
+    fn name(&self) -> &'static str {
+        "ball"
+    }
+
+    fn sculptures(&self, area: Bounds, _: &dyn WorldModel, found: &mut dyn FnMut(Sculpture)) {
+        for s in &self.0 {
+            if s.bounds.columns().overlaps(&area) {
+                found(*s);
+            }
+        }
+    }
+
+    fn shape(&self, s: &Sculpture, pos: [f32; 3]) -> f32 {
+        let d = (0..3).map(|a| (pos[a] - s.params[a]).powi(2)).sum::<f32>();
+        s.params[3] - d.sqrt()
+    }
+}
+
+/// A world model whose ground lies flat at the given height, for tests that need one.
+#[derive(Debug, Clone, Copy)]
+pub struct FlatModel(pub i16);
+
+impl WorldModel for FlatModel {
+    fn sea_level(&self) -> i32 {
+        63
+    }
+
+    fn landform_name(&self, _: u16) -> Option<&str> {
+        None
+    }
+
+    fn sample(&self, positions: &[[i32; 2]], _: FieldSet, out: &mut [ColumnSample]) {
+        for o in out.iter_mut().take(positions.len()) {
+            o.height = f32::from(self.0);
+        }
+    }
 }
 
 /// Checks that `f` gives every position the same value whether the positions are visited in

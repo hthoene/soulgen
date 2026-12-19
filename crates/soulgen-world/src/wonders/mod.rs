@@ -741,7 +741,7 @@ impl Siting {
     }
 
     /// The wonder of `member` for candidate `c` at `(x, z)`, if its ground is there and no
-    /// structure site is in reach.
+    /// structure site is in reach of its site radius.
     fn fit(
         &self,
         model: &dyn WorldModel,
@@ -767,8 +767,9 @@ impl Siting {
             .into_iter()
             .take(if drawn > low { 2 } else { 1 })
             .map(|size| (size, member.kind.radius(size).max(1)))
-            .find(|&(_, r)| {
-                ground_fits(model, ground, x, z, r) && !self.near_structure(model, x, z, r)
+            .find(|&(size, r)| {
+                ground_fits(model, ground, x, z, r)
+                    && !self.near_structure(model, x, z, member.kind.site_radius(size))
             })?;
         Some(Wonder {
             kind: member.index,

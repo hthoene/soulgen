@@ -18,6 +18,7 @@
 //! patches (meadows, heath, moss, reeds) grow in their own populate hook ([`PatchPlants`]).
 
 pub(crate) mod blocks;
+pub(crate) mod giants;
 mod patches;
 mod place;
 pub mod plot;

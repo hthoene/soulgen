@@ -100,6 +100,10 @@ pub enum Layer {
     /// Air placed to clear plants and decorations off the ground: replaces plants and
     /// decorations.
     Clear,
+    /// Air carved into the ground (the cave under a giant tree's roots): replaces soil, mud,
+    /// sand and rock, never what trees or features placed above the ground. Rock features keep
+    /// off the ground of what carves, so the two never meet.
+    Carve,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -358,6 +362,7 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 | Spot::Rock,
             )
             | (Layer::Clear, Spot::Plant | Spot::Decor) => true,
+            (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,
             (Layer::Leaves(distance), Spot::Leaves) => {

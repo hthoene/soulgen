@@ -207,6 +207,21 @@ fn render_trees(args: &Args, threads: usize) -> Result<String, Error> {
     Ok(dir.display().to_string())
 }
 
+/// The wonders of `--config` on `model` of seed `seed`.
+fn wonders(
+    args: &Args,
+    model: &std::sync::Arc<soulgen_world::model::Model>,
+    seed: i64,
+) -> Result<soulgen_world::wonders::Wonders, Error> {
+    let config = config(args)?;
+    Ok(soulgen_world::wonders::Wonders::new(
+        &config.section::<soulgen_world::wonders::WondersConfig>()?,
+        &config.section::<soulgen_world::fantasy::FantasyConfig>()?,
+        soulgen_core::seed::WorldSeed::new(seed),
+        model.clone(),
+    ))
+}
+
 /// The world model of `--seed` and `--config`, and the seed.
 fn model(args: &Args) -> Result<(soulgen_world::model::Model, i64), Error> {
     let config = config(args)?;
@@ -220,19 +235,22 @@ fn model(args: &Args) -> Result<(soulgen_world::model::Model, i64), Error> {
 fn spawn(args: &Args) -> Result<(), Error> {
     let started = Instant::now();
     let (model, seed) = model(args)?;
+    let model = std::sync::Arc::new(model);
+    let wonders = wonders(args, &model, seed)?;
     let rules = config(args)?.section::<soulgen_world::spawn::SpawnConfig>()?;
-    let Some([x, y, z]) = soulgen_world::spawn::find(&model, &rules) else {
+    let wonders = wonders.any().then_some(&wonders);
+    let Some([x, y, z]) = soulgen_world::spawn::find(model.as_ref(), &rules, wonders) else {
         println!("seed {seed}: no fitting land within the search; the server searches around 0, 0");
         return Ok(());
     };
-    let c = soulgen_core::field::WorldModel::column(&model, x, z);
+    let c = soulgen_core::field::WorldModel::column(model.as_ref(), x, z);
     println!(
         "seed {seed}: spawn {x} {y} {z} ({:.0} blocks from 0, 0; temperature {:.2}, humidity {:.2}, \
          landform {}) in {:.2} s",
         f64::from(x).hypot(f64::from(z)),
         c.climate.temperature,
         c.climate.humidity,
-        soulgen_core::field::WorldModel::landform_name(&model, c.landform).unwrap_or("?"),
+        soulgen_core::field::WorldModel::landform_name(model.as_ref(), c.landform).unwrap_or("?"),
         started.elapsed().as_secs_f64()
     );
     Ok(())
@@ -310,9 +328,14 @@ fn pacing(args: &Args, threads: usize) -> Result<String, Error> {
     for &seed in &seeds {
         let world_seed = soulgen_core::seed::WorldSeed::new(seed);
         let model = std::sync::Arc::new(soulgen_world::model::Model::new(&config, world_seed)?);
-        let sites =
+        let wonders = std::sync::Arc::new(wonders(args, &model, seed)?);
+        let mut sites =
             soulgen_world::nature::Sites::new(&nature, world_seed.derive("nature"), model.clone());
         let mut sights: Vec<&dyn pacing::Sights> = Vec::new();
+        if wonders.any() {
+            sites = sites.keeping_off(wonders.clone());
+            sights.push(wonders.as_ref());
+        }
         if nature.enabled && sites.any() {
             sights.push(&sites);
         }
@@ -357,6 +380,7 @@ fn pacing(args: &Args, threads: usize) -> Result<String, Error> {
 /// The `fields` command: maps of the world model; returns the folder written.
 fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
     let (model, seed) = model(args)?;
+    let model = std::sync::Arc::new(model);
     let table = table(args)?;
     let area = args
         .area()?
@@ -364,6 +388,11 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
     let longest = area.width.max(area.depth);
     let blocks_per_pixel = args.scale.unwrap_or_else(|| longest.div_ceil(2048)).max(1);
     let maps = fields::parse_maps(args.only.as_deref())?;
+    let wonders = if maps.contains(&fields::Map::Wonders) {
+        Some(wonders(args, &model, seed)?)
+    } else {
+        None
+    };
     let request = fields::Request {
         area,
         blocks_per_pixel,
@@ -378,9 +407,10 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
             if blocks_per_pixel == 1 { "" } else { "S" }
         ),
         table: table.as_ref(),
+        wonders: wonders.as_ref(),
     };
     let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
-    fields::render(&model, &request, &dir)?;
+    fields::render(model.as_ref(), &request, &dir)?;
     if let (Some(from), Some(to)) = (args.from, args.to) {
         let cut = section::Cut {
             from,
@@ -389,7 +419,7 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
             ymax: args.ymax,
             zoom: args.zoom.unwrap_or(1),
         };
-        fields::section(&model, cut, &dir.join("section.png"))?;
+        fields::section(model.as_ref(), cut, &dir.join("section.png"))?;
     }
     Ok(dir.display().to_string())
 }

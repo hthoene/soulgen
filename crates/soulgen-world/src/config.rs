@@ -8,6 +8,7 @@ use soulgen_config::{DEFAULT_PRESET, Schema};
 
 use crate::climate::ClimateConfig;
 use crate::continents::ContinentsConfig;
+use crate::fantasy::FantasyConfig;
 use crate::flora::TreesConfig;
 use crate::hydrology::RiversConfig;
 use crate::landforms::LandformsConfig;
@@ -27,6 +28,7 @@ pub fn schema() -> Schema {
         .section::<LandformsConfig>()
         .section::<RiversConfig>()
         .section::<SitesConfig>()
+        .section::<FantasyConfig>()
         .section::<WondersConfig>()
         .section::<SurfaceConfig>()
         .section::<SpawnConfig>()
@@ -36,8 +38,11 @@ pub fn schema() -> Schema {
         .section::<BoostsConfig>()
         .section::<FeaturesConfig>()
         .preset(DEFAULT_PRESET, "")
-        .preset("calm", include_str!("presets/calm.toml"))
+        .preset(CALM_PRESET, include_str!("presets/calm.toml"))
 }
+
+/// The preset of the realistic look (`plugin:soulgen:calm`).
+pub const CALM_PRESET: &str = "calm";
 
 #[cfg(test)]
 mod tests {
@@ -67,5 +72,15 @@ mod tests {
         for preset in schema.presets() {
             schema.resolve(preset, None).unwrap();
         }
+    }
+
+    #[test]
+    fn calm_switches_fantasy_off_and_keeps_natural_wonders() {
+        let calm = schema().resolve(CALM_PRESET, None).unwrap();
+        let fantasy = calm.section::<FantasyConfig>().unwrap();
+        assert!(!fantasy.enabled);
+        let wonders = calm.section::<WondersConfig>().unwrap();
+        assert!(wonders.enabled);
+        assert!(wonders.highlight.fill < WondersConfig::default().highlight.fill);
     }
 }

@@ -1,11 +1,12 @@
-//! Field maps: pictures of SoulGen's world model (height, water, climate, landforms) straight
-//! from the generator, without a server or a world folder: previews of terrain before any chunk
-//! is generated.
+//! Field maps: pictures of SoulGen's world model (height, water, climate, landforms, wonders)
+//! straight from the generator, without a server or a world folder: previews of terrain before
+//! any chunk is generated.
 
 use std::path::Path;
 
 use soulgen_core::field::{ColumnSample, Field, FieldMaps, FieldSet, Grid, WorldModel};
-use soulgen_core::role::{Bounds, WaterBodies};
+use soulgen_core::role::{Bounds, WaterBodies, WonderTier};
+use soulgen_world::wonders::Wonders;
 
 use crate::biome;
 use crate::canvas::{BACKGROUND, Canvas};
@@ -46,6 +47,8 @@ pub(crate) enum Map {
     Biomes,
     /// The river network over the height: reaches by width and order, lakes, waterfalls.
     Rivers,
+    /// The wonders over the height: footprints by kind, the wonder grid's candidates.
+    Wonders,
     /// One field on a colour scale.
     Scalar(Field),
 }
@@ -58,6 +61,7 @@ impl Map {
             Self::Landform => "landform",
             Self::Biomes => "biomes",
             Self::Rivers => "rivers",
+            Self::Wonders => "wonders",
             Self::Scalar(field) => field.name(),
         }
     }
@@ -70,7 +74,7 @@ impl Map {
             Self::Water => base.with(Field::WaterLevel).with(Field::River),
             Self::Landform => base.with(Field::Landform),
             Self::Biomes => base.union(FieldSet::of(&BIOME_INPUTS)),
-            Self::Rivers => base.with(Field::WaterLevel),
+            Self::Rivers | Self::Wonders => base.with(Field::WaterLevel),
             Self::Scalar(field) => base.with(field),
         }
     }
@@ -86,7 +90,7 @@ pub(crate) const BIOME_INPUTS: [Field; 5] = [
 ];
 
 /// The maps named in `only` (comma-separated: `height`, `water`, `landform`, `biomes`,
-/// `rivers`, `climate` or any field name), the default set if `None`.
+/// `rivers`, `wonders`, `climate` or any field name), the default set if `None`.
 pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
     let mut maps = Vec::new();
     for name in only.unwrap_or(DEFAULT_MAPS).split(',').map(str::trim) {
@@ -96,6 +100,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
             "landform" => vec![Map::Landform],
             "biomes" => vec![Map::Biomes],
             "rivers" => vec![Map::Rivers],
+            "wonders" => vec![Map::Wonders],
             "climate" => vec![
                 Map::Scalar(Field::Temperature),
                 Map::Scalar(Field::Humidity),
@@ -107,7 +112,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
                 let field = Field::from_name(other).ok_or_else(|| {
                     let fields: Vec<&str> = Field::ALL.iter().map(|f| f.name()).collect();
                     format!(
-                        "unknown field map {other} (height, water, landform, biomes, rivers, climate, {})",
+                        "unknown field map {other} (height, water, landform, biomes, rivers, wonders, climate, {})",
                         fields.join(", ")
                     )
                 })?;
@@ -134,6 +139,8 @@ pub(crate) struct Request<'a> {
     pub(crate) caption: String,
     /// Vanilla's biome table, for the biome map.
     pub(crate) table: Option<&'a BiomeTable>,
+    /// The world's wonders, for the wonder map.
+    pub(crate) wonders: Option<&'a Wonders>,
 }
 
 /// Samples the fields of `request` from `model` and writes one PNG per map into `out_dir`.
@@ -167,6 +174,13 @@ pub(crate) fn render(
                 request.table.ok_or("the biome map needs --vanilla DIR")?,
             ),
             Map::Rivers => rivers(&fields, model, request),
+            Map::Wonders => wonders(
+                &fields,
+                request,
+                request
+                    .wonders
+                    .ok_or("the wonder map needs the world's wonders")?,
+            ),
             Map::Scalar(field) => scalar(&fields, *field),
         };
         with_footer(&picture, &request.caption)
@@ -455,6 +469,119 @@ fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> 
     with_legend(&map, &rows)
 }
 
+/// Distinct colours of wonder kinds, by kind index.
+const KIND_COLORS: [Rgb; 16] = [
+    [230, 50, 50],
+    [250, 150, 30],
+    [245, 225, 40],
+    [50, 180, 70],
+    [40, 205, 225],
+    [50, 90, 240],
+    [160, 70, 230],
+    [240, 90, 190],
+    [130, 60, 30],
+    [255, 255, 255],
+    [150, 230, 60],
+    [255, 140, 120],
+    [0, 120, 110],
+    [120, 0, 60],
+    [100, 100, 255],
+    [0, 0, 0],
+];
+const CANDIDATE: Rgb = [70, 70, 70];
+const OUTLINE: Rgb = [20, 20, 20];
+
+/// The wonders over the shaded height and water: each footprint tinted in its kind's colour
+/// with a dot at its centre (legendary wonders larger, ringed), and every candidate of the
+/// wonder grid as a small grey dot, whether a wonder stands there or not.
+fn wonders(fields: &FieldMaps, request: &Request<'_>, wonders: &Wonders) -> Canvas {
+    let area = request.area;
+    let mut map = draw(fields, 0.6, |i, j| {
+        let ground = fields.get(Field::Height, i, j);
+        let depth = fields.get(Field::WaterLevel, i, j) - ground;
+        if depth > 0.0 {
+            mix(SHALLOW, DEEP, depth / DEEPEST)
+        } else {
+            mix(ramp(ground), [236, 236, 236], 0.55)
+        }
+    });
+    let blocks = [area.x0, area.z0, area.x1(), area.z1()];
+    let s = f64::from(request.blocks_per_pixel.max(1));
+    let pixel = |x: i32, z: i32| {
+        (
+            (f64::from(x) - f64::from(area.x0)) / s,
+            (f64::from(z) - f64::from(area.z0)) / s,
+        )
+    };
+    let mut candidates = Vec::new();
+    wonders.candidates(blocks, &mut candidates);
+    for c in &candidates {
+        let p = pixel(c.x, c.z);
+        stroke(&mut map, p, p, 2.0, CANDIDATE);
+    }
+    let mut found = Vec::new();
+    wonders.around(blocks, &mut found);
+    let color = |kind: u16| KIND_COLORS[usize::from(kind) % KIND_COLORS.len()];
+    for w in &found {
+        tint(
+            &mut map,
+            pixel(w.x, w.z),
+            f64::from(w.radius) / s,
+            color(w.kind),
+        );
+    }
+    let mut counts: Vec<(u16, usize)> = Vec::new();
+    for w in &found {
+        let legendary = wonders
+            .kind(w.kind)
+            .is_some_and(|k| k.tier() == WonderTier::Legendary);
+        let p = pixel(w.x, w.z);
+        let r = if legendary { 6.0 } else { 3.5 };
+        stroke(&mut map, p, p, r + 1.2, OUTLINE);
+        stroke(&mut map, p, p, r, color(w.kind));
+        match counts.iter_mut().find(|(k, _)| *k == w.kind) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((w.kind, 1)),
+        }
+    }
+    counts.sort_unstable();
+    let mut rows: Vec<(Rgb, String)> = counts
+        .iter()
+        .map(|&(kind, n)| {
+            let name = wonders.kind(kind).map_or("?", |k| k.name());
+            (color(kind), format!("{name} {n}"))
+        })
+        .collect();
+    rows.push((CANDIDATE, format!("grid candidates {}", candidates.len())));
+    with_legend(&map, &rows)
+}
+
+/// Blends `color` into the disc of `radius` pixels around `centre`, with a darker rim.
+fn tint(map: &mut Canvas, centre: (f64, f64), radius: f64, color: Rgb) {
+    let reach = radius.ceil() + 1.0;
+    let mut dy = -reach;
+    while dy <= reach {
+        let mut dx = -reach;
+        while dx <= reach {
+            let (x, y) = ((centre.0 + dx).floor(), (centre.1 + dy).floor());
+            let d = (x + 0.5 - centre.0).hypot(y + 0.5 - centre.1);
+            if d <= radius
+                && let (Ok(x), Ok(y)) = (usize::try_from(to_i64(x)), usize::try_from(to_i64(y)))
+            {
+                let rim = d > radius - 1.5;
+                map.blend(
+                    x,
+                    y,
+                    if rim { scale(color, 0.6) } else { color },
+                    if rim { 0.9 } else { 0.35 },
+                );
+            }
+            dx += 1.0;
+        }
+        dy += 1.0;
+    }
+}
+
 /// A line from `a` to `b` (pixels) as wide as `2 radius`, with round ends.
 fn stroke(map: &mut Canvas, a: (f64, f64), b: (f64, f64), radius: f64, color: Rgb) {
     let length = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
@@ -607,6 +734,7 @@ mod tests {
             [Map::Water, Map::Scalar(Field::Erosion)]
         );
         assert_eq!(parse_maps(Some("climate")).unwrap().len(), 5);
+        assert_eq!(parse_maps(Some("wonders")).unwrap(), [Map::Wonders]);
         assert!(parse_maps(Some("lava")).is_err());
     }
 }

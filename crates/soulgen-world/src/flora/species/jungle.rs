@@ -86,7 +86,7 @@ impl TreeSpecies for Jungle {
             self.bush(c, at, &mut rng);
             return;
         }
-        let mut crown = Crown::default();
+        let mut crown = Crown::new();
         let (width, trunk_top) = if tree.form == Form::Giant || tree.size > 0.78 {
             let extra = if tree.form == Form::Giant {
                 rng.int(10, 16)

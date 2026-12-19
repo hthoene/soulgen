@@ -183,17 +183,22 @@ impl Section for NatureConfig {
 pub type Built = (Option<Box<dyn Hook>>, Option<Arc<dyn Clearings>>);
 
 /// The natural features of a world as a populate hook, and the clearings trees keep for its
-/// rock features; `None` for what is switched off.
+/// rock features; `None` for what is switched off. Rocks and the forest floor keep off
+/// `keep_off` (the wonders' footprints).
 pub fn build(
     config: &NatureConfig,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
+    keep_off: Option<Arc<dyn Clearings>>,
 ) -> soulgen_core::Result<Built> {
     if !config.enabled {
         return Ok((None, None));
     }
-    let sites = Sites::new(config, seed.derive("nature"), model);
+    let mut sites = Sites::new(config, seed.derive("nature"), model);
+    if let Some(keep_off) = &keep_off {
+        sites = sites.keeping_off(keep_off.clone());
+    }
     let sites = sites.any().then(|| Arc::new(sites));
     let floor = config
         .forest_floor
@@ -209,6 +214,7 @@ pub fn build(
         palettes: palette::Palettes::new(resolver)?,
         sites: sites.clone(),
         floor,
+        keep_off,
         cliffs,
     };
     let clearings = sites.map(|s| s as Arc<dyn Clearings>);
@@ -216,8 +222,8 @@ pub fn build(
 }
 
 /// The most clearings around one chunk: the 48-block cells and the chunks of gardens reaching
-/// near it.
-const MAX_DISCS: usize = 40;
+/// near it and the wonders' footprints.
+const MAX_DISCS: usize = 47;
 /// How far the forest floor of a chunk reaches beyond it, with its distance to clearings.
 const FLOOR_REACH: i32 = floor::REACH + 2;
 
@@ -228,6 +234,8 @@ struct Nature {
     palettes: palette::Palettes,
     sites: Option<Arc<Sites>>,
     floor: Option<floor::Floor>,
+    /// Ground the forest floor keeps off besides the rocks: the wonders' footprints.
+    keep_off: Option<Arc<dyn Clearings>>,
     cliffs: Option<cliffs::Cliffs>,
 }
 
@@ -239,11 +247,14 @@ impl Hook for Nature {
     fn run(&self, chunk: &mut ChunkData<'_>) {
         let (cx, cz) = (chunk.pos.x, chunk.pos.z);
         let mut discs = [Disc::default(); MAX_DISCS];
-        let n = self.sites.as_ref().map_or(0, |s| {
-            let (x0, z0) = (cx * 16 - FLOOR_REACH, cz * 16 - FLOOR_REACH);
-            let (x1, z1) = (x0 + 15 + 2 * FLOOR_REACH, z0 + 15 + 2 * FLOOR_REACH);
-            s.discs([x0, z0, x1, z1], &mut discs)
-        });
+        let (x0, z0) = (cx * 16 - FLOOR_REACH, cz * 16 - FLOOR_REACH);
+        let area = [x0, z0, x0 + 15 + 2 * FLOOR_REACH, z0 + 15 + 2 * FLOOR_REACH];
+        let mut n = self.sites.as_ref().map_or(0, |s| s.discs(area, &mut discs));
+        if let Some(keep_off) = &self.keep_off
+            && let Some(rest) = discs.get_mut(n..)
+        {
+            n += keep_off.discs(area, rest);
+        }
         let discs = discs.get(..n).unwrap_or(&[]);
         let mut canvas = Canvas::new(chunk, &self.kinds).with_clearings(discs);
         if let Some(sites) = &self.sites

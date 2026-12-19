@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_default();
         let mut natural = Pipeline::default();
         let (hook, clearings) =
-            soulgen_world::nature::build(&nature_config, seed, &bare.names, model.clone())?;
+            soulgen_world::nature::build(&nature_config, seed, &bare.names, model.clone(), None)?;
         if let Some(hook) = hook {
             natural.add_hook(hook);
         }

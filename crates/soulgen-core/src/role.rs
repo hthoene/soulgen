@@ -4,11 +4,12 @@
 //!
 //! A role sees the outputs of the roles before it (continents, then climate, then landforms,
 //! then hydrology) through [`ColumnContext`] and the ground height, never their internals.
+//! Wonder kinds ([`WonderKind`]) come after them all and see the finished column.
 //! Roles are called per column, from many threads at once, and allocate nothing.
 
 use std::fmt;
 
-use crate::field::ClimateSample;
+use crate::field::{ClimateSample, ColumnSample};
 
 /// What the continents module says about a column.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -184,4 +185,52 @@ pub trait Hydrology: Send + Sync + fmt::Debug {
 
     /// Adds the rivers and lakes of `land` reaching into `area` to `out`, in a fixed order.
     fn water_bodies(&self, area: Bounds, land: &dyn Land, out: &mut WaterBodies);
+}
+
+/// The tier of a wonder: how rare and how big (`docs/design/fantasy-nature.md`, section 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WonderTier {
+    /// About one per square kilometre: floating islands, volcanoes, giant arches.
+    Highlight,
+    /// About one per 64 km², worth an expedition: a world tree, a floating archipelago.
+    Legendary,
+}
+
+/// The ground a wonder kind stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WonderGround {
+    /// Dry land out of rivers, most of its footprint dry.
+    Land,
+    /// Shallow sea off a coast, with land within its footprint and no deep water.
+    Coast,
+    /// A lake above sea level: the wonder moves onto the nearest lake in reach.
+    Lake,
+}
+
+/// One kind of wonder (floating islands, volcanoes, ...): where it fits and how much ground it
+/// takes. The wonders module sites wonders of every kind of a world; the parts that shape them
+/// (landforms, sculpts, surface materials, populate objects) ask it for the wonders of their kind.
+pub trait WonderKind: Send + Sync + fmt::Debug {
+    /// The kind's name in maps and the configuration (`floating_islands`).
+    fn name(&self) -> &str;
+    /// The tier whose cells it stands in.
+    fn tier(&self) -> WonderTier;
+    /// Whether it is a fantasy element, scaled by the fantasy intensity and switched off with
+    /// it, or a natural one, which the calm preset keeps.
+    fn fantasy(&self) -> bool;
+    /// The ground it stands on.
+    fn ground(&self) -> WonderGround;
+    /// The smallest and largest size it may have, in blocks (what is measured depends on the
+    /// kind).
+    fn sizes(&self) -> (i32, i32);
+    /// How well it fits at a candidate whose centre column is `column` on landform `landform`,
+    /// `0..=1`: `0` never there, `1` where it fits best.
+    fn weight(&self, column: &ColumnSample, landform: Option<&str>) -> f64;
+    /// The radius of the ground a wonder of `size` blocks takes, its footprint: structure sites
+    /// keep their clearance from it.
+    fn radius(&self, size: i32) -> i32;
+    /// Whether trees and natural features keep off its footprint.
+    fn clears(&self) -> bool {
+        true
+    }
 }

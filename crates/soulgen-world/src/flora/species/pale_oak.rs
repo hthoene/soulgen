@@ -61,7 +61,7 @@ impl TreeSpecies for PaleOak {
         let (x, y, z) = (tree.x, tree.y, tree.z);
         let heart = rng.chance(0.1);
         let (hx, hy, hz) = (x + rng.int(0, 1), y + rng.int(1, 3), z + rng.int(0, 1));
-        let mut crown = Crown::default();
+        let mut crown = Crown::new();
         self.dome.grow(tree, c, (&mut rng, &mut crown), h, giant);
         if heart {
             c.place(hx, hy, hz, self.heart, Layer::Core);

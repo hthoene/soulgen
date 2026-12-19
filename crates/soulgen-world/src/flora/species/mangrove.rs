@@ -69,7 +69,7 @@ impl TreeSpecies for Mangrove {
         let (x, z) = (tree.x, tree.z);
         let base = tree.y + rng.int(1, 3) + i32::from(giant);
         let roots = if giant { rng.int(7, 10) } else { rng.int(4, 7) };
-        let mut crown = Crown::default();
+        let mut crown = Crown::new();
         self.prop_roots(c, tree, (base, roots), &mut rng);
         let top = base + h - 1;
         for ty in base..=top {

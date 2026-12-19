@@ -58,7 +58,7 @@ impl TreeSpecies for DarkOak {
             height(tree, min, max)
         };
         self.dome
-            .grow(tree, c, (&mut rng, &mut Crown::default()), h, giant);
+            .grow(tree, c, (&mut rng, &mut Crown::new()), h, giant);
         litter(c, &self.decor, [tree.x, tree.y, tree.z], 6.0, 24, &mut rng);
     }
 }

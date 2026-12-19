@@ -178,6 +178,8 @@ pub struct Sites {
     sizes: [(i32, i32); 7],
     /// The site of each cell asked for lately: every chunk around a cell asks for it.
     cache: Cache<(i32, i32), Option<Site>>,
+    /// Ground no feature stands on: the wonders' footprints.
+    keep_off: Option<Arc<dyn Clearings>>,
     /// Rock gardens, whose members take the place of the sites of their cells.
     gardens: Option<Gardens>,
 }
@@ -230,7 +232,17 @@ impl Sites {
             most,
             sizes: features.map(|(_, o)| (o.min_size, o.max_size)),
             cache: Cache::new(CACHE_CAPACITY),
+            keep_off: None,
             gardens,
+        }
+    }
+
+    /// The sites, none of them on `ground` (the wonders' footprints).
+    #[must_use]
+    pub fn keeping_off(self, ground: Arc<dyn Clearings>) -> Self {
+        Self {
+            keep_off: Some(ground),
+            ..self
         }
     }
 
@@ -309,7 +321,7 @@ impl Sites {
         #[expect(clippy::cast_possible_truncation, reason = "sizes stay below 33")]
         let size = (size.floor() as i32).clamp(low, high);
         let r = kind.radius(size, false);
-        if self.on_structure_site(x, z, r + SITE_MARGIN) {
+        if self.kept_off(x, z, r) || self.on_structure_site(x, z, r + SITE_MARGIN) {
             return None;
         }
         Some(Site {
@@ -321,6 +333,19 @@ impl Sites {
             blocky: blocky(factor),
             slender: false,
             seed: mix64(h ^ 0x0b0d),
+        })
+    }
+
+    /// Whether a feature of radius `r` at `(x, z)` would reach ground it keeps off.
+    fn kept_off(&self, x: i32, z: i32, r: i32) -> bool {
+        self.keep_off.as_ref().is_some_and(|ground| {
+            let mut discs = [Disc::default(); 4];
+            let n = ground.discs([x - r, z - r, x + r, z + r], &mut discs);
+            discs
+                .get(..n)
+                .unwrap_or(&[])
+                .iter()
+                .any(|d| d.near(x, z, r))
         })
     }
 
@@ -347,6 +372,7 @@ impl Sites {
             if column.river > 0.0
                 || column.water_level > column.height - 1.0
                 || column.site > 0.0
+                || self.kept_off(m.x, m.z, m.r)
                 || self.on_structure_site(m.x, m.z, m.r + SITE_MARGIN)
             {
                 return None;

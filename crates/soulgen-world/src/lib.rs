@@ -4,7 +4,8 @@
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
 //! [`terrain`] → [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in
-//! features, [`spawn`] picks where a new world's spawn search starts. [`model`] composes the
+//! features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
+//! of every fantasy element. [`model`] composes the
 //! first ones into the world model's 2D fields, which tools sample without a server.
 //! [`config::schema`] lists the modules' configuration sections.
 
@@ -14,6 +15,7 @@ pub mod climate;
 pub mod config;
 pub mod continents;
 pub mod depth;
+pub mod fantasy;
 pub mod flora;
 pub mod hydrology;
 pub mod landforms;
@@ -34,11 +36,14 @@ use soulgen_core::field::WorldModel;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
+use soulgen_core::tree::{Clearings, Disc};
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the plants of the surface's patches,
-/// the ores' feature rules and its spawn finder.
+/// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms of the
+/// wonders, the plants of the surface's patches,
+/// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
+/// footprints, the spawn keeps away from them.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -51,6 +56,18 @@ pub fn build(
         .section::<surface::SurfaceConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
+    let wonders = wonders::Wonders::new(
+        &config
+            .section::<wonders::WondersConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
+        &config
+            .section::<fantasy::FantasyConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
+        seed,
+        model.clone(),
+    );
+    let wonders = wonders.any().then(|| Arc::new(wonders));
+    let footprints = wonders.clone().map(|w| w as Arc<dyn Clearings>);
     let owner = ColumnOwner::unique();
     let mut pipeline = Pipeline::default();
     for density in terrain::densities(&model, owner) {
@@ -73,10 +90,14 @@ pub fn build(
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let (hook, clearings) = nature::build(&nature, seed, resolver, model.clone())?;
+    let (hook, rocks) = nature::build(&nature, seed, resolver, model.clone(), footprints.clone())?;
     if let Some(hook) = hook {
         pipeline.add_hook(hook);
     }
+    let clearings = match (footprints, rocks) {
+        (Some(a), Some(b)) => Some(Arc::new(Joined([a, b])) as Arc<dyn Clearings>),
+        (a, b) => a.or(b),
+    };
     let trees = config
         .section::<flora::TreesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -93,12 +114,33 @@ pub fn build(
             }
         }
     }
+    if trees.enabled
+        && let Some(hook) = flora::giants::build(wonders.as_ref(), resolver, model.clone())?
+    {
+        pipeline.add_hook(hook);
+    }
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
-    pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
+    pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));
     Ok(pipeline)
+}
+
+/// The clearings of two sources: the wonders' footprints first, then the rock features.
+#[derive(Debug)]
+struct Joined([Arc<dyn Clearings>; 2]);
+
+impl Clearings for Joined {
+    fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize {
+        let mut n = 0;
+        for clearings in &self.0 {
+            if let Some(rest) = out.get_mut(n..) {
+                n += clearings.discs(area, rest);
+            }
+        }
+        n
+    }
 }
 
 /// A noise value or block count as stored in fields (`f32`): fields need no more precision.

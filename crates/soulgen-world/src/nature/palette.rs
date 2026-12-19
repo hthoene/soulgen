@@ -82,7 +82,7 @@ const AGES: [&str; 26] = [
 ];
 
 /// What trees and rock features see, with the ground and vegetation trees do not know.
-pub(super) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
+pub(crate) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
     let mut kinds = tree_kinds(resolver)?;
     for name in MORE_GROUND {
         let (name, properties) = name

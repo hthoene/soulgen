@@ -1615,7 +1615,8 @@ Type `i32`, default `200`, range `1..=4096`.
 ### `wonders.crystal_fields`
 
 Crystal fields (fantasy, highlight): hollows with amethyst spires on calcite and
-tuff in hills and mountains; size: the width of the hollow.
+tuff, geodes cut open and a crystal grotto in the hillside beside them, in hills and
+mountains; size: the width of the hollow.
 
 Table (`KindOptions`).
 
@@ -1623,7 +1624,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.crystal_fields.frequency`
 
@@ -1646,8 +1647,9 @@ Type `i32`, default `60`, range `1..=4096`.
 
 ### `wonders.glowing_lakes`
 
-Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
-width of the glowing part.
+Glowing lakes (fantasy, highlight): lakes of humid land glowing at night with sea
+pickles and glow lichen on their bed and shroomlight in their banks; size: the width
+of the glowing part.
 
 Table (`KindOptions`).
 
@@ -1655,7 +1657,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.glowing_lakes.frequency`
 
@@ -1835,6 +1837,39 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.dripstone_grottos`
+
+Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
+mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
+far it runs into the slope.
+
+Table (`KindOptions`).
+
+### `wonders.dripstone_grottos.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.dripstone_grottos.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.dripstone_grottos.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `12`, range `1..=4096`.
+
+### `wonders.dripstone_grottos.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `24`, range `1..=4096`.
 
 ## `[surface]`
 

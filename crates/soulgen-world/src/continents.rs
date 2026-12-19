@@ -21,6 +21,7 @@ use soulgen_config::{Problems, Section};
 use soulgen_core::role::{Bounds, ContinentSample, Continents};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::hash::{mix64, unit};
+use soulgen_noise::outline::Lobes;
 use soulgen_noise::{Cells, Fractal, FractalParams, Warp, cell::EXACT_JITTER};
 
 /// Continentalness of mushroom islands and the sea around them: Vanilla's table picks mushroom
@@ -69,6 +70,17 @@ const MUSHROOM_CELL_BLOCKS: f64 = 4096.0;
 /// Jitter of the seamount and mushroom island cells: points stay at least half a cell apart, so
 /// a spot reaching less than a quarter cell never crosses its cell's border.
 const SPOT_JITTER: f64 = 0.5;
+/// How much the rims of seamounts and islands bulge and dent in lobes, and fray, as shares
+/// of their radius, and the most both reach together.
+const RIM_LOBES: f64 = 0.25;
+/// See [`RIM_LOBES`].
+const RIM_FRAY: f64 = 0.12;
+/// See [`RIM_LOBES`].
+const RIM_SWING: f64 = RIM_LOBES + RIM_FRAY;
+/// Size of the fray of their rims, blocks.
+const RIM_BLOCKS: f64 = 160.0;
+/// Salt of the lobes of their rims.
+const RIM_SALT: u64 = 0x6c0b_e5a1;
 /// Land continentalness by coast distance (blocks inland): coast, near, mid and far inland.
 const LAND_CONTINENTALNESS: [(f64, f64); 5] = [
     (0.0, -0.19),
@@ -177,6 +189,8 @@ pub(crate) struct CellContinents {
     trench_mask: Fractal,
     seamounts: Cells,
     mushrooms: Cells,
+    /// Frays the outlines of seamounts and islands.
+    rims: Fractal,
 }
 
 /// A cell's land at a column, before the deep sea's features.
@@ -253,6 +267,7 @@ impl CellContinents {
             trench_mask: fractal(8, 2, 4096.0),
             seamounts: Cells::new(part(9), SPOT_JITTER),
             mushrooms: Cells::new(part(10), SPOT_JITTER),
+            rims: fractal(12, 3, RIM_BLOCKS),
         }
     }
 
@@ -354,7 +369,16 @@ impl CellContinents {
             return None;
         }
         let radius = 0.12 + 0.12 * unit(h);
-        let f = 1.0 - spot.f1 / radius;
+        if spot.f1 >= radius * (1.0 + RIM_SWING) {
+            return None;
+        }
+        let (dx, dz) = (
+            x / SEAMOUNT_CELL_BLOCKS - spot.point.0,
+            z / SEAMOUNT_CELL_BLOCKS - spot.point.1,
+        );
+        // Under a quarter cell, so no seamount reaches over its cell's border.
+        let reach = (radius * self.rim(h, x, z, dx, dz)).min(0.249);
+        let f = 1.0 - spot.f1 / reach;
         if f <= 0.0 {
             return None;
         }
@@ -366,7 +390,7 @@ impl CellContinents {
         };
         let rise = (peak + self.deep_depth) * deep;
         let ground = ground + rise * f * f;
-        let steepness = 2.0 * rise * f / (radius * SEAMOUNT_CELL_BLOCKS);
+        let steepness = 2.0 * rise * f / (reach * SEAMOUNT_CELL_BLOCKS);
         Some(Rise {
             ground,
             coast: if steepness > 0.0 {
@@ -388,7 +412,15 @@ impl CellContinents {
         }
         let h = mix64(spot.id);
         let radius = MUSHROOM_CELL_BLOCKS * (0.05 + 0.04 * unit(h));
-        let distance = spot.f1 * MUSHROOM_CELL_BLOCKS;
+        if spot.f1 * MUSHROOM_CELL_BLOCKS >= 1.6 * radius * (1.0 + RIM_SWING) {
+            return None;
+        }
+        let (dx, dz) = (
+            x / MUSHROOM_CELL_BLOCKS - spot.point.0,
+            z / MUSHROOM_CELL_BLOCKS - spot.point.1,
+        );
+        // Measured against a lobed, frayed rim instead of a circle.
+        let distance = spot.f1 * MUSHROOM_CELL_BLOCKS / self.rim(h, x, z, dx, dz);
         if distance >= 1.6 * radius {
             return None;
         }
@@ -409,6 +441,13 @@ impl CellContinents {
             coast: 0.75 * radius - distance,
         };
         Some((rise, smoothstep(1.6 * radius, 1.2 * radius, distance)))
+    }
+
+    /// How far the rim of the round feature drawn from `h` reaches towards `(dx, dz)` from its
+    /// middle, at `(x, z)`, as a share of its radius: lobes around it and a frayed edge.
+    fn rim(&self, h: u64, x: f64, z: f64, dx: f64, dz: f64) -> f64 {
+        let lobes = Lobes::new(mix64(h ^ RIM_SALT), 1, 4).towards(dx, dz);
+        1.0 + RIM_LOBES * lobes + RIM_FRAY * stretched(&self.rims, x, z)
     }
 }
 

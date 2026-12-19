@@ -9,6 +9,7 @@
 use soulgen_core::block::Resolver;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::gradient::gradient2;
+use soulgen_noise::hash::{at2, unit};
 
 soulgen_config::options! {
     /// One kind of patch.
@@ -259,6 +260,10 @@ const CORE: f64 = 0.15;
 /// How much the heights alpine meadows and highland snow begin at vary, blocks, and over how
 /// many blocks.
 const ALPINE_VARIATION: (f64, f64) = (12.0, 160.0);
+/// How much those heights vary besides, blocks, over how many blocks, and how many blocks
+/// each column's start is moved at random: tongues and gaps along a ragged line instead of a
+/// contour drawn with a level.
+const ALPINE_FRAY: (f64, f64, f64) = (5.0, 24.0, 3.0);
 
 /// The noise threshold above which a share `cover` of the ground lies.
 pub(super) fn threshold(cover: f64) -> f64 {
@@ -403,7 +408,11 @@ impl Patches {
             };
             if let Some((y, seed)) = line {
                 let s = 1.0 / ALPINE_VARIATION.1;
-                let start = y + ALPINE_VARIATION.0 * gradient2(seed, fx * s, fz * s);
+                let (fray, size, dither) = ALPINE_FRAY;
+                let start = y
+                    + ALPINE_VARIATION.0 * gradient2(seed, fx * s, fz * s)
+                    + fray * gradient2(!seed, fx / size, fz / size)
+                    + dither * (unit(at2(seed, x, z)) - 0.5);
                 if f64::from(top) < start {
                     continue;
                 }

@@ -740,8 +740,7 @@ impl Siting {
         None
     }
 
-    /// The wonder of `member` for candidate `c` at `(x, z)`, if its ground is there and no
-    /// structure site is in reach of its site radius.
+    /// The wonder of `member` for candidate `c` at `(x, z)`, if its ground and room are there.
     fn fit(
         &self,
         model: &dyn WorldModel,

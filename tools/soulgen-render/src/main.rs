@@ -4,7 +4,7 @@
 //! soulgen-render maps    <world> [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only surface,biomes,height] [--out DIR]
 //! soulgen-render section <world> --from X,Z --to X,Z [--ymin Y] [--ymax Y] [--zoom N] [--out FILE]
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
-//! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--out DIR]
+//! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--out DIR]
 //! ```
 #![forbid(unsafe_code)]
 
@@ -42,12 +42,13 @@ USAGE:
       Isometric 3D view (default centre 0,0, size 256, 4 pixels per block edge, seen from
       the south-east; --rotate turns the view by quarter turns; FILE iso.png).
   soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
-                         [--scale N] [--only MAPS] [--out DIR]
+                         [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]] [--out DIR]
       Maps of SoulGen's world model, no server or world needed: DIR/<map>.png. MAPS: height,
       water, landform, climate (= temperature, humidity, continentalness, erosion, ridges) or
       any field (river, water_level, ...); default height,water,temperature,humidity,landform.
       Default seed 0, configuration the defaults, area 8192 blocks around 0,0, scale fits into
-      2048 pixels.
+      2048 pixels. With --from and --to also DIR/section.png: a cut through the model's ground
+      and water along that line (default zoom 1 pixel per block).
 
   --threads N   worker threads (default: all cores)
 ";
@@ -161,5 +162,15 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::err
     };
     let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
     fields::render(&model, &request, &dir)?;
+    if let (Some(from), Some(to)) = (args.from, args.to) {
+        let cut = section::Cut {
+            from,
+            to,
+            ymin: args.ymin,
+            ymax: args.ymax,
+            zoom: args.zoom.unwrap_or(1),
+        };
+        fields::section(&model, cut, &dir.join("section.png"))?;
+    }
     Ok(dir.display().to_string())
 }

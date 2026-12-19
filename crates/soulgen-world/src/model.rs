@@ -6,10 +6,11 @@
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::role::{Climate, ColumnContext, Continents, Hydrology, Landform};
+use soulgen_core::role::{Climate, ColumnContext, Continents, Hydrology};
 use soulgen_core::seed::WorldSeed;
 
-use crate::{climate, continents, hydrology, landform};
+use crate::landforms::{Landforms, LandformsConfig};
+use crate::{climate, continents, hydrology};
 
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
 pub const SEA_LEVEL: i32 = 63;
@@ -28,7 +29,7 @@ pub struct Model {
     sea_level: i32,
     continents: Box<dyn Continents>,
     climate: Box<dyn Climate>,
-    landforms: Vec<Box<dyn Landform>>,
+    landforms: Landforms,
     hydrology: Box<dyn Hydrology>,
 }
 
@@ -37,6 +38,9 @@ impl Model {
     pub fn new(config: &Config, seed: WorldSeed) -> soulgen_core::Result<Self> {
         let continents = config
             .section::<continents::ContinentsConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let landforms = config
+            .section::<LandformsConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
@@ -47,10 +51,7 @@ impl Model {
                 sea_level,
             )),
             climate: Box::new(climate::NoiseClimate::new(seed)),
-            landforms: vec![
-                Box::new(landform::Plains::new(seed)),
-                Box::new(landform::Mountains::new(seed)),
-            ],
+            landforms: Landforms::new(&landforms, seed),
             hydrology: Box::new(hydrology::SeaOnly::new(sea_level)),
         })
     }
@@ -72,19 +73,8 @@ impl Model {
             continent,
             climate,
         };
-        let (mut total, mut shape, mut strongest) = (0.0, 0.0, 0.0);
-        for (index, landform) in self.landforms.iter().enumerate() {
-            let weight = landform.weight(&at).max(0.0);
-            if weight > 0.0 {
-                total += weight;
-                shape += weight * landform.height(&at);
-            }
-            if weight > strongest {
-                strongest = weight;
-                out.landform = u16::try_from(index).unwrap_or(u16::MAX);
-            }
-        }
-        let ground = continent.base_height + if total > 0.0 { shape / total } else { 0.0 };
+        let (ground, landform) = self.landforms.ground(&at);
+        out.landform = landform;
         let water = self.hydrology.sample(&at, ground);
         out.height = ground - water.carve.max(0.0);
         out.water_level = water.level;
@@ -99,7 +89,7 @@ impl WorldModel for Model {
     }
 
     fn landform_name(&self, index: u16) -> Option<&str> {
-        self.landforms.get(usize::from(index)).map(|l| l.name())
+        self.landforms.name(index)
     }
 
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]) {

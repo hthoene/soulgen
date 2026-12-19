@@ -210,7 +210,7 @@ Oceans are what lies between continents, so they are large by construction.
   server's preset file. Every value has a compiled-in default; a file names only what it
   changes.
 - **Schema**: one typed struct per module section (`[continents]`, `[rivers]`, `[oceans]`,
-  `[[landforms]]`, `[trees.*]`, `[ores]`, ...), declared next to its module with
+  `[landforms.*]`, `[trees.*]`, `[ores]`, ...), declared next to its module with
   `soulgen_config::options!` (doc comment, default and range per field in one place;
   `deny_unknown_fields`) and `Section` (its key, cross-field rules), and registered with one
   line in `soulgen_world::config::schema`. A format `version` at the top. Modules read their

@@ -20,6 +20,9 @@ pub(crate) struct Cut {
 }
 
 const SEA_LEVEL: i32 = 63;
+/// The lowest and highest block y of the Overworld.
+pub(crate) const WORLD_MIN: i32 = -64;
+pub(crate) const WORLD_MAX: i32 = 319;
 const CAVE_AIR: Rgb = [22, 22, 26];
 
 /// The block columns along the line from `a` to `b` (Bresenham), both ends included.
@@ -56,7 +59,7 @@ pub(crate) fn render(
     let mut loader = Loader::default();
     let points = line(cut.from, cut.to);
     // Each point's column from the top of the world down, in block ids.
-    let (world_min, world_max) = (-64, 319);
+    let (world_min, world_max) = (WORLD_MIN, WORLD_MAX);
     let mut columns: Vec<Option<Vec<Id>>> = Vec::with_capacity(points.len());
     let mut current: Option<ChunkIds> = None;
     for &(x, z) in &points {
@@ -80,7 +83,18 @@ pub(crate) fn render(
                 .collect(),
         ));
     }
-    let materials = registry.materials();
+    save_columns(&columns, &registry.materials(), cut, out)
+}
+
+/// Draws `columns` (material ids from the top of the world down, one per point of the cut; `None`
+/// where nothing is known) to a PNG file.
+pub(crate) fn save_columns(
+    columns: &[Option<Vec<Id>>],
+    materials: &[Material],
+    cut: Cut,
+    out: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (world_min, world_max) = (WORLD_MIN, WORLD_MAX);
     let top_used = columns
         .iter()
         .flatten()
@@ -92,7 +106,7 @@ pub(crate) fn render(
         .map_or(world_max, |i| world_max - i32::try_from(i).unwrap_or(0));
     let ymax = cut.ymax.unwrap_or((top_used + 8).min(world_max));
     let ymin = cut.ymin.unwrap_or(world_min).max(world_min);
-    let canvas = draw(&columns, &materials, (world_max, ymin, ymax), cut);
+    let canvas = draw(columns, materials, (world_max, ymin, ymax), cut);
     canvas.save(out)
 }
 

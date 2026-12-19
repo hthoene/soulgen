@@ -4,12 +4,13 @@
 
 use std::path::Path;
 
-use soulgen_core::field::{Field, FieldMaps, FieldSet, Grid, WorldModel};
+use soulgen_core::field::{ColumnSample, Field, FieldMaps, FieldSet, Grid, WorldModel};
 
 use crate::canvas::{BACKGROUND, Canvas};
 use crate::maps::{contour_band, ramp, share, with_footer, with_legend};
 use crate::material::{Rgb, as_f32, mix, scale};
-use crate::world::Area;
+use crate::section::{Cut, WORLD_MAX, WORLD_MIN, line, save_columns};
+use crate::world::{Area, Id, Registry, Resolver};
 
 /// The maps drawn when `--only` is not given.
 const DEFAULT_MAPS: &str = "height,water,temperature,humidity,landform";
@@ -142,6 +143,138 @@ pub(crate) fn render(
             .save(&out_dir.join(format!("{}.png", map.name())))?;
     }
     Ok(())
+}
+
+/// Blocks of the field cross-section, resolved once.
+struct Blocks {
+    air: Id,
+    water: Id,
+    grass: Id,
+    dirt: Id,
+    stone: Id,
+    snow: Id,
+    sand: Id,
+    gravel: Id,
+    red_sand: Id,
+    deepslate: Id,
+    bedrock: Id,
+    /// Badlands bands, by height.
+    bands: [Id; 6],
+}
+
+impl Blocks {
+    fn new(resolver: &mut Resolver<'_>) -> Self {
+        let mut block = |name: &str| resolver.block(name, "minecraft:plains");
+        Self {
+            air: block("minecraft:air"),
+            water: block("minecraft:water"),
+            grass: block("minecraft:grass_block"),
+            dirt: block("minecraft:dirt"),
+            stone: block("minecraft:stone"),
+            snow: block("minecraft:snow_block"),
+            sand: block("minecraft:sand"),
+            gravel: block("minecraft:gravel"),
+            red_sand: block("minecraft:red_sand"),
+            deepslate: block("minecraft:deepslate"),
+            bedrock: block("minecraft:bedrock"),
+            bands: [
+                "terracotta",
+                "orange_terracotta",
+                "terracotta",
+                "yellow_terracotta",
+                "white_terracotta",
+                "red_terracotta",
+            ]
+            .map(|name| block(&format!("minecraft:{name}"))),
+        }
+    }
+}
+
+/// Lowest ground y covered with snow in the field cross-section.
+const SNOW_LINE: i32 = 200;
+/// Height difference between neighbouring columns (blocks) above which the ground is bare rock.
+const STEEP: f32 = 3.0;
+
+/// Draws a vertical cut along `cut` through the ground and water of the world model to `out`:
+/// stone, soil and water from the fields, the surface chosen from the landform and slope (badlands
+/// bands for mesas and canyons, snow on high peaks). A preview of shapes, not of surface rules.
+pub(crate) fn section(
+    model: &dyn WorldModel,
+    cut: Cut,
+    out: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let points = line(cut.from, cut.to);
+    let positions: Vec<[i32; 2]> = points.iter().map(|&(x, z)| [x, z]).collect();
+    let mut samples = vec![ColumnSample::default(); positions.len()];
+    let fields = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::Landform]);
+    model.sample(&positions, fields, &mut samples);
+    let registry = Registry::default();
+    let blocks = Blocks::new(&mut Resolver::new(&registry));
+    let columns: Vec<Option<Vec<Id>>> = (0..samples.len())
+        .map(|i| {
+            let before = samples[i.saturating_sub(1)].height;
+            let after = samples.get(i + 1).map_or(before, |s| s.height);
+            let steep = (after - before).abs() > 2.0 * STEEP;
+            Some(field_column(model, &samples[i], steep, &blocks))
+        })
+        .collect();
+    save_columns(&columns, &registry.materials(), cut, out)
+}
+
+/// The blocks of one column of the field cross-section, from the top of the world down.
+fn field_column(model: &dyn WorldModel, sample: &ColumnSample, steep: bool, b: &Blocks) -> Vec<Id> {
+    let ground = to_block(sample.height);
+    let water = to_block(sample.water_level);
+    let badlands = matches!(
+        model.landform_name(sample.landform),
+        Some("mesas" | "canyons")
+    );
+    let band = |y: i32| b.bands[usize::try_from((y / 3).rem_euclid(6)).unwrap_or(0)];
+    (WORLD_MIN..=WORLD_MAX)
+        .rev()
+        .map(|y| {
+            let depth = ground - y;
+            match depth {
+                d if d < 0 => {
+                    if y < water {
+                        b.water
+                    } else {
+                        b.air
+                    }
+                }
+                _ if y == WORLD_MIN => b.bedrock,
+                _ if y < 0 => b.deepslate,
+                0 if ground < water => {
+                    if water - ground > 8 {
+                        b.gravel
+                    } else {
+                        b.sand
+                    }
+                }
+                0 if ground >= SNOW_LINE => b.snow,
+                _ if badlands && depth < 40 => {
+                    if depth == 0 && !steep {
+                        b.red_sand
+                    } else {
+                        band(y)
+                    }
+                }
+                _ if steep && depth < 4 => b.stone,
+                0 => b.grass,
+                1..=3 => b.dirt,
+                _ => b.stone,
+            }
+        })
+        .collect()
+}
+
+/// The block y of a field height (the surface lies in the block below it).
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights stay within the world's y range"
+)]
+fn to_block(height: f32) -> i32 {
+    height.floor().clamp(-1e6, 1e6) as i32
 }
 
 /// Brightness from the slope of the ground at pixel `(i, j)` (light from the north-west).

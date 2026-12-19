@@ -270,6 +270,11 @@ impl<'r> Resolver<'r> {
         self.resolve("minecraft:air", false, "")
     }
 
+    /// The id of block `name` (no properties) in `biome`.
+    pub(crate) fn block(&mut self, name: &str, biome: &str) -> Id {
+        self.resolve(name, false, biome)
+    }
+
     /// The id of a block state in a biome.
     fn resolve(&mut self, name: &str, waterlogged: bool, biome: &str) -> Id {
         let base = material::material(name);

@@ -237,6 +237,22 @@ impl ChunkGenerator for SoulGenGenerator {
             .collect()
     }
 
+    fn feature_rules(&self) -> Vec<(String, f32)> {
+        self.world
+            .pipeline
+            .feature_rules()
+            .iter()
+            .map(|rule| (rule.feature.clone(), rule.scale))
+            .collect()
+    }
+
+    fn spawn(&self) -> Option<BlockPos> {
+        self.world
+            .pipeline
+            .spawn()
+            .map(|[x, y, z]| BlockPos { x, y, z })
+    }
+
     fn step(&self, step: u32, chunks: &mut [GenChunkView<'_>]) -> Result<()> {
         let Some(&(step, _)) = STEPS.iter().find(|(_, flag)| *flag == step) else {
             return Ok(());

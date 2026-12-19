@@ -404,3 +404,1615 @@ Type `f64`, default `230.0`, range `64.0..=300.0`.
 Distance between neighbouring summits, in blocks.
 
 Type `f64`, default `1100.0`, range `256.0..=4096.0`.
+
+## `[rivers]`
+
+Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys
+cut into the land, and which depressions hold lakes. Every river flows downhill into the
+sea or a lake.
+
+### `rivers.enabled`
+
+Whether rivers and lakes are generated; without them water stands at sea level only.
+
+Type `bool`, default `true`.
+
+### `rivers.lattice_spacing_blocks`
+
+Spacing of the drainage lattice, in blocks: smaller lets river courses follow the land
+more closely and costs memory and time per continent (with its square).
+
+Type `u32`, default `64`, range `32..=256`.
+
+### `rivers.source_area_km2`
+
+Catchment at which streams begin, in km² (1 km² = 1 000 000 square blocks) at average
+rainfall: smaller gives more and longer streams. Wet climates need less, dry ones more.
+
+Type `f64`, default `0.15`, range `0.02..=50.0`.
+
+### `rivers.big_river_area_km2`
+
+Catchment at which a river reaches its full width and depth, in km².
+
+Type `f64`, default `6.0`, range `0.1..=1000.0`.
+
+### `rivers.min_width_blocks`
+
+Width of a stream where it begins, in blocks.
+
+Type `f64`, default `2.0`, range `1.0..=16.0`.
+
+### `rivers.max_width_blocks`
+
+Width of a big river, in blocks.
+
+Type `f64`, default `40.0`, range `2.0..=60.0`.
+
+### `rivers.min_depth_blocks`
+
+Depth of a stream where it begins, in blocks.
+
+Type `f64`, default `2.0`, range `1.0..=8.0`.
+
+### `rivers.max_depth_blocks`
+
+Depth of a big river's middle, in blocks.
+
+Type `f64`, default `12.0`, range `1.0..=24.0`.
+
+### `rivers.erosion`
+
+How strongly rivers cut into the land: 0 lets them run on the surface, 2 carves deep
+valleys far inland.
+
+Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+### `rivers.max_incision_blocks`
+
+The deepest a river valley cuts into the land, in blocks.
+
+Type `f64`, default `40.0`, range `0.0..=120.0`.
+
+### `rivers.valley_slope`
+
+Steepness of valley walls: blocks they rise per block away from the river. Big rivers
+get a flat floodplain as wide as the river on each side first.
+
+Type `f64`, default `0.8`, range `0.1..=4.0`.
+
+### `rivers.valley_width_blocks`
+
+The farthest a valley reaches from its river, in blocks; beyond it the land is
+untouched, so deep valleys in high land get steeper walls near this distance.
+
+Type `f64`, default `160.0`, range `16.0..=384.0`.
+
+### `rivers.waterfall_drop_blocks`
+
+Drop of the water along one reach of the river lattice above which it falls as a
+waterfall, in blocks.
+
+Type `f64`, default `6.0`, range `1.0..=64.0`.
+
+### `rivers.plunge_pool_depth_blocks`
+
+How deep the plunge pool below a waterfall gets at most, blocks below the river's
+bed: 40 % of the fall's height, at least 2.
+
+Type `f64`, default `8.0`, range `0.0..=24.0`.
+
+### `rivers.meander`
+
+How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
+sideways by up to twice their width (a quarter of a lattice spacing at most).
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `rivers.estuary_widening`
+
+How much wider a river gets where it meets the sea, as a share of its width: its
+estuary.
+
+Type `f64`, default `1.5`, range `0.0..=4.0`.
+
+### `rivers.min_lake_depth_blocks`
+
+Shallowest lake, in blocks: shallower depressions are cut open and drain.
+
+Type `f64`, default `5.0`, range `0.0..=16.0`.
+
+### `rivers.min_lake_area_km2`
+
+Smallest lake, in km²: smaller depressions are cut open and drain.
+
+Type `f64`, default `0.2`, range `0.0..=100.0`.
+
+### `rivers.max_breach_blocks`
+
+The deepest cut that opens a depression, in blocks: deeper ones stay lakes however
+small they are.
+
+Type `f64`, default `24.0`, range `0.0..=120.0`.
+
+### `rivers.cached_plans`
+
+Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for a
+default continent).
+
+Type `u32`, default `8`, range `1..=64`.
+
+## `[sites]`
+
+Structure sites: level building ground where Vanilla's surface structures may start
+(villages, outposts, mansions, temples, igloos, swamp huts, camps), blended into the
+land.
+
+### `sites.enabled`
+
+Whether sites are shaped at all; without them structures sit on the bare terrain
+as in Vanilla.
+
+Type `bool`, default `true`.
+
+### `sites.flatness`
+
+How level a site's ground becomes: 0 leaves it as it is, 1 makes it flat; 0.9
+keeps a gentle tenth of the land's ups and downs.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `sites.max_relief_blocks`
+
+Height difference within a site, in blocks, up to which it is levelled fully;
+above it levelling fades out and stops at twice this, so mountains stay rugged.
+
+Type `f64`, default `40.0`, range `1.0..=256.0`.
+
+### `sites.villages`
+
+Villages (`minecraft:villages`): a town of up to about 80 blocks around its centre.
+
+Table (`SiteOptions`).
+
+### `sites.villages.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.villages.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `34`, range `2..=4096`.
+
+### `sites.villages.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.villages.salt`
+
+The set's `salt`.
+
+Type `i32`, default `10387312`.
+
+### `sites.villages.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.villages.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.villages.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.villages.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `48.0`, range `0.0..=128.0`.
+
+### `sites.villages.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `40.0`, range `4.0..=128.0`.
+
+### `sites.pillager_outposts`
+
+Pillager outposts (`minecraft:pillager_outposts`): a tower with its camp.
+
+Table (`SiteOptions`).
+
+### `sites.pillager_outposts.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.pillager_outposts.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.pillager_outposts.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.pillager_outposts.salt`
+
+The set's `salt`.
+
+Type `i32`, default `165745296`.
+
+### `sites.pillager_outposts.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.pillager_outposts.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `sites.pillager_outposts.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"legacy_type_1"`.
+
+### `sites.pillager_outposts.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `24.0`, range `0.0..=128.0`.
+
+### `sites.pillager_outposts.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `32.0`, range `4.0..=128.0`.
+
+### `sites.woodland_mansions`
+
+Woodland mansions (`minecraft:woodland_mansions`).
+
+Table (`SiteOptions`).
+
+### `sites.woodland_mansions.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.woodland_mansions.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `80`, range `2..=4096`.
+
+### `sites.woodland_mansions.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `20`, range `0..=4095`.
+
+### `sites.woodland_mansions.salt`
+
+The set's `salt`.
+
+Type `i32`, default `10387319`.
+
+### `sites.woodland_mansions.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `true`.
+
+### `sites.woodland_mansions.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.woodland_mansions.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.woodland_mansions.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `40.0`, range `0.0..=128.0`.
+
+### `sites.woodland_mansions.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `48.0`, range `4.0..=128.0`.
+
+### `sites.desert_pyramids`
+
+Desert pyramids (`minecraft:desert_pyramids`).
+
+Table (`SiteOptions`).
+
+### `sites.desert_pyramids.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.desert_pyramids.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.desert_pyramids.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.desert_pyramids.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357617`.
+
+### `sites.desert_pyramids.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.desert_pyramids.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.desert_pyramids.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.desert_pyramids.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `20.0`, range `0.0..=128.0`.
+
+### `sites.desert_pyramids.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `24.0`, range `4.0..=128.0`.
+
+### `sites.jungle_temples`
+
+Jungle temples (`minecraft:jungle_temples`).
+
+Table (`SiteOptions`).
+
+### `sites.jungle_temples.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.jungle_temples.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.jungle_temples.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.jungle_temples.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357619`.
+
+### `sites.jungle_temples.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.jungle_temples.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.jungle_temples.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.jungle_temples.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `16.0`, range `0.0..=128.0`.
+
+### `sites.jungle_temples.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `24.0`, range `4.0..=128.0`.
+
+### `sites.igloos`
+
+Igloos (`minecraft:igloos`).
+
+Table (`SiteOptions`).
+
+### `sites.igloos.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.igloos.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.igloos.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.igloos.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357618`.
+
+### `sites.igloos.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.igloos.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.igloos.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.igloos.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `10.0`, range `0.0..=128.0`.
+
+### `sites.igloos.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `16.0`, range `4.0..=128.0`.
+
+### `sites.swamp_huts`
+
+Swamp huts (`minecraft:swamp_huts`).
+
+Table (`SiteOptions`).
+
+### `sites.swamp_huts.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.swamp_huts.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.swamp_huts.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.swamp_huts.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357620`.
+
+### `sites.swamp_huts.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.swamp_huts.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.swamp_huts.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.swamp_huts.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `10.0`, range `0.0..=128.0`.
+
+### `sites.swamp_huts.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `16.0`, range `4.0..=128.0`.
+
+### `sites.abandoned_camps`
+
+Abandoned camps (`minecraft:abandoned_camp`): a tent with its campfire.
+
+Table (`SiteOptions`).
+
+### `sites.abandoned_camps.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.abandoned_camps.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `37`, range `2..=4096`.
+
+### `sites.abandoned_camps.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.abandoned_camps.salt`
+
+The set's `salt`.
+
+Type `i32`, default `91231127`.
+
+### `sites.abandoned_camps.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.abandoned_camps.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.abandoned_camps.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.abandoned_camps.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `12.0`, range `0.0..=128.0`.
+
+### `sites.abandoned_camps.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `20.0`, range `4.0..=128.0`.
+
+## `[spawn]`
+
+The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat
+land out of rivers near 0, 0; the server then puts the spawn on a block of that area a
+player can stand on.
+
+### `spawn.max_distance_blocks`
+
+How far from 0, 0 the spawn may lie, in blocks. Without fitting land in reach the
+server searches around 0, 0 itself.
+
+Type `u32`, default `4096`, range `256..=32768`.
+
+### `spawn.max_relief_blocks`
+
+How many blocks the ground may rise or fall within 16 blocks of the spawn.
+
+Type `u32`, default `6`, range `1..=64`.
+
+### `spawn.temperate`
+
+Whether the spawn prefers a temperate climate (plains, forests, taiga) to cold,
+hot or very wet land, even somewhat farther from 0, 0.
+
+Type `bool`, default `true`.
+
+## `[nature]`
+
+Nature: boulders, erratics, tors, spires, arches, scree and the forest floor.
+
+### `nature.enabled`
+
+Whether SoulGen places natural features at all.
+
+Type `bool`, default `true`.
+
+### `nature.boulders`
+
+Boulders: groups of half-sunk rocks; size: diameter of the largest one.
+
+Table (`FeatureOptions`).
+
+### `nature.boulders.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.boulders.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `2.5`, range `0.0..=11.0`.
+
+### `nature.boulders.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `3`, range `1..=24`.
+
+### `nature.boulders.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `7`, range `1..=24`.
+
+### `nature.erratics`
+
+Erratics: lone big boulders on plains; size: diameter.
+
+Table (`FeatureOptions`).
+
+### `nature.erratics.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.erratics.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.6`, range `0.0..=11.0`.
+
+### `nature.erratics.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `5`, range `1..=24`.
+
+### `nature.erratics.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.tors`
+
+Tors: stacked rock slabs on hills and plateaus; size: height.
+
+Table (`FeatureOptions`).
+
+### `nature.tors.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.tors.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.8`, range `0.0..=11.0`.
+
+### `nature.tors.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `5`, range `1..=24`.
+
+### `nature.tors.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.spires`
+
+Spires: rock needles and hoodoos; size: height.
+
+Table (`FeatureOptions`).
+
+### `nature.spires.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.spires.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.7`, range `0.0..=11.0`.
+
+### `nature.spires.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `9`, range `1..=24`.
+
+### `nature.spires.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `22`, range `1..=24`.
+
+### `nature.arches`
+
+Arches: natural rock arches; size: span between the feet.
+
+Table (`FeatureOptions`).
+
+### `nature.arches.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.arches.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `0.35`, range `0.0..=11.0`.
+
+### `nature.arches.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `10`, range `1..=24`.
+
+### `nature.arches.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `18`, range `1..=24`.
+
+### `nature.scree`
+
+Scree: gravel and broken rock below cliffs; size: length of the fan.
+
+Table (`FeatureOptions`).
+
+### `nature.scree.enabled`
+
+Whether the feature appears at all.
+
+Type `bool`, default `true`.
+
+### `nature.scree.frequency`
+
+Features per 100 chunks (16 × 16 blocks each) on the landform that suits it best;
+fewer on others. All rock features together stand at most once per 9 chunks.
+
+Type `f64`, default `3.0`, range `0.0..=11.0`.
+
+### `nature.scree.min_size`
+
+Smallest size, in blocks (what is measured depends on the feature).
+
+Type `i32`, default `6`, range `1..=24`.
+
+### `nature.scree.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `11`, range `1..=24`.
+
+### `nature.forest_floor`
+
+The forest floor: stumps and mossy patches.
+
+Table (`ForestFloorOptions`).
+
+### `nature.forest_floor.enabled`
+
+Whether forests get stumps and moss.
+
+Type `bool`, default `true`.
+
+### `nature.forest_floor.stumps`
+
+Stumps per chunk in forests.
+
+Type `f64`, default `0.25`, range `0.0..=4.0`.
+
+### `nature.forest_floor.moss`
+
+Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
+jungle, pale garden).
+
+Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+## `[trees]`
+
+Trees: SoulGen's own trees of every Vanilla tree type, in place of Vanilla's.
+
+### `trees.enabled`
+
+Whether SoulGen grows its trees. Off: Vanilla's trees grow as usual.
+
+Type `bool`, default `true`.
+
+### `trees.vanilla`
+
+Whether Vanilla's trees grow as well (`false`: SoulGen's trees replace them).
+
+Type `bool`, default `false`.
+
+### `trees.density`
+
+Factor on every species' density: 0.5 halves every forest, 2 doubles it.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `trees.giants`
+
+Share of tree sites that are giant sites: an exceptional giant, or an old tree, in a
+small clearing (no other tree within about 4 blocks).
+
+Type `f64`, default `0.035`, range `0.0..=0.5`.
+
+### `trees.max_slope`
+
+Steepest ground a tree stands on: the largest height difference, in blocks, between
+the ground at the trunk and 2 blocks beside it.
+
+Type `i32`, default `3`, range `0..=16`.
+
+### `trees.oak`
+
+Oaks: round crowns on spreading branches, broad old giants; fallen trunks.
+
+Table (`SpeciesOptions`).
+
+### `trees.oak.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.oak.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:plains", trees_per_chunk = 0.15 }, { biome = "minecraft:sunflower_plains", trees_per_chunk = 0.15 }, { biome = "minecraft:meadow", trees_per_chunk = 0.12 }, { biome = "minecraft:forest", trees_per_chunk = 5.0 }, { biome = "minecraft:flower_forest", trees_per_chunk = 3.0 }, { biome = "minecraft:dark_forest", trees_per_chunk = 1.5 }, { biome = "minecraft:windswept_hills", trees_per_chunk = 0.4 }, { biome = "minecraft:windswept_forest", trees_per_chunk = 2.5 }, { biome = "minecraft:savanna", trees_per_chunk = 0.25 }, { biome = "minecraft:wooded_badlands", trees_per_chunk = 4.0 }, { biome = "minecraft:swamp", trees_per_chunk = 2.5 }, { biome = "minecraft:jungle", trees_per_chunk = 1.0 }, { biome = "minecraft:sparse_jungle", trees_per_chunk = 0.5 }, { biome = "minecraft:bamboo_jungle", trees_per_chunk = 0.4 }, { biome = "minecraft:river", trees_per_chunk = 0.06 }, { biome = "minecraft:frozen_river", trees_per_chunk = 0.04 }, { biome = "minecraft:ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:deep_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:warm_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:lukewarm_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:deep_lukewarm_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:cold_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:deep_cold_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:frozen_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:deep_frozen_ocean", trees_per_chunk = 0.08 }, { biome = "minecraft:dripstone_caves", trees_per_chunk = 0.15 }, { biome = "minecraft:deep_dark", trees_per_chunk = 0.15 }]`.
+
+### `trees.oak.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.oak.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.oak.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `5`, range `2..=48`.
+
+### `trees.oak.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `14`, range `2..=48`.
+
+### `trees.oak.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.oak.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.03`, range `0.0..=1.0`.
+
+### `trees.birch`
+
+Birches: slender white trunks with narrow, airy crowns.
+
+Table (`SpeciesOptions`).
+
+### `trees.birch.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.birch.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:forest", trees_per_chunk = 2.5 }, { biome = "minecraft:flower_forest", trees_per_chunk = 2.0 }, { biome = "minecraft:birch_forest", trees_per_chunk = 7.0 }, { biome = "minecraft:old_growth_birch_forest", trees_per_chunk = 7.0 }, { biome = "minecraft:meadow", trees_per_chunk = 0.12 }, { biome = "minecraft:dark_forest", trees_per_chunk = 1.0 }]`.
+
+### `trees.birch.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.birch.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.birch.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `7`, range `2..=48`.
+
+### `trees.birch.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `15`, range `2..=48`.
+
+### `trees.birch.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.birch.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.03`, range `0.0..=1.0`.
+
+### `trees.spruce`
+
+Spruces and pines: conical crowns in tiers, bare-trunked pines, 2×2 giants.
+
+Table (`SpeciesOptions`).
+
+### `trees.spruce.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.spruce.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:snowy_taiga", trees_per_chunk = 6.0 }, { biome = "minecraft:old_growth_pine_taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:old_growth_spruce_taiga", trees_per_chunk = 7.0 }, { biome = "minecraft:grove", trees_per_chunk = 5.0 }, { biome = "minecraft:snowy_plains", trees_per_chunk = 0.12 }, { biome = "minecraft:ice_spikes", trees_per_chunk = 0.08 }, { biome = "minecraft:windswept_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_gravelly_hills", trees_per_chunk = 0.5 }, { biome = "minecraft:windswept_forest", trees_per_chunk = 4.0 }, { biome = "minecraft:dappled_forest", trees_per_chunk = 0.8 }]`.
+
+### `trees.spruce.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.spruce.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.spruce.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `7`, range `2..=48`.
+
+### `trees.spruce.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `18`, range `2..=48`.
+
+### `trees.spruce.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.7`, range `0.0..=1.0`.
+
+### `trees.spruce.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.03`, range `0.0..=1.0`.
+
+### `trees.jungle`
+
+Jungle trees: emergent 2×2 giants with buttresses and long vines, crowns with cocoa,
+bushes in the understory.
+
+Table (`SpeciesOptions`).
+
+### `trees.jungle.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.jungle.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:jungle", trees_per_chunk = 12.0 }, { biome = "minecraft:sparse_jungle", trees_per_chunk = 2.5 }, { biome = "minecraft:bamboo_jungle", trees_per_chunk = 4.0 }]`.
+
+### `trees.jungle.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.jungle.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.jungle.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `8`, range `2..=48`.
+
+### `trees.jungle.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `16`, range `2..=48`.
+
+### `trees.jungle.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `trees.jungle.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.02`, range `0.0..=1.0`.
+
+### `trees.acacia`
+
+Acacias: leaning, forking trunks with flat umbrella crowns.
+
+Table (`SpeciesOptions`).
+
+### `trees.acacia.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.acacia.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:savanna", trees_per_chunk = 1.2 }, { biome = "minecraft:savanna_plateau", trees_per_chunk = 1.5 }, { biome = "minecraft:windswept_savanna", trees_per_chunk = 1.5 }]`.
+
+### `trees.acacia.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.acacia.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.acacia.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `6`, range `2..=48`.
+
+### `trees.acacia.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `10`, range `2..=48`.
+
+### `trees.acacia.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.acacia.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.dark_oak`
+
+Dark oaks: thick, low trunks under dense domed crowns.
+
+Table (`SpeciesOptions`).
+
+### `trees.dark_oak.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.dark_oak.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:dark_forest", trees_per_chunk = 8.0 }]`.
+
+### `trees.dark_oak.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.dark_oak.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.dark_oak.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `6`, range `2..=48`.
+
+### `trees.dark_oak.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `11`, range `2..=48`.
+
+### `trees.dark_oak.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.dark_oak.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.mangrove`
+
+Mangroves: arching prop roots in mud and water, hanging propagules, moss.
+
+Table (`SpeciesOptions`).
+
+### `trees.mangrove.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.mangrove.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:mangrove_swamp", trees_per_chunk = 9.0 }]`.
+
+### `trees.mangrove.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.mangrove.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.mangrove.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `6`, range `2..=48`.
+
+### `trees.mangrove.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `11`, range `2..=48`.
+
+### `trees.mangrove.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.mangrove.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.cherry`
+
+Cherries: curving branches with wide pink crowns.
+
+Table (`SpeciesOptions`).
+
+### `trees.cherry.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.cherry.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:cherry_grove", trees_per_chunk = 5.0 }]`.
+
+### `trees.cherry.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.cherry.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.cherry.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `7`, range `2..=48`.
+
+### `trees.cherry.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `11`, range `2..=48`.
+
+### `trees.cherry.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.cherry.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.pale_oak`
+
+Pale oaks: gnarled trunks hung with pale moss, now and then a creaking heart.
+
+Table (`SpeciesOptions`).
+
+### `trees.pale_oak.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.pale_oak.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:pale_garden", trees_per_chunk = 9.0 }]`.
+
+### `trees.pale_oak.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.pale_oak.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.pale_oak.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `7`, range `2..=48`.
+
+### `trees.pale_oak.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `13`, range `2..=48`.
+
+### `trees.pale_oak.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.pale_oak.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.azalea`
+
+Azaleas: small bent trees above lush caves, their roots reaching down into the cave.
+
+Table (`SpeciesOptions`).
+
+### `trees.azalea.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.azalea.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:lush_caves", trees_per_chunk = 1.2 }]`.
+
+### `trees.azalea.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.azalea.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.azalea.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `4`, range `2..=48`.
+
+### `trees.azalea.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `7`, range `2..=48`.
+
+### `trees.azalea.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.azalea.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `trees.poplar`
+
+Poplars: tall columns of yellow, orange or red leaves with shelf mushrooms.
+
+Table (`SpeciesOptions`).
+
+### `trees.poplar.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.poplar.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:dappled_forest", trees_per_chunk = 7.0 }]`.
+
+### `trees.poplar.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.poplar.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.poplar.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `11`, range `2..=48`.
+
+### `trees.poplar.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `19`, range `2..=48`.
+
+### `trees.poplar.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.poplar.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `trees.huge_mushroom`
+
+Huge mushrooms: red domes and brown flat caps in dark forests.
+
+Table (`SpeciesOptions`).
+
+### `trees.huge_mushroom.enabled`
+
+Whether the species grows at all.
+
+Type `bool`, default `true`.
+
+### `trees.huge_mushroom.biomes`
+
+The biomes it grows in, with their densities.
+
+Type `Vec<BiomeDensity>`, default `[{ biome = "minecraft:dark_forest", trees_per_chunk = 0.6 }]`.
+
+### `trees.huge_mushroom.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`. A cave biome (`minecraft:lush_caves`) counts for
+the ground above it.
+
+Type `String`, default `""`.
+
+### `trees.huge_mushroom.biomes[].trees_per_chunk`
+
+Trees of the species per chunk (16 × 16 blocks) in that biome where the ground lets
+them grow. All species of a biome together grow at most 16 per chunk.
+
+Type `f64`, default `1.0`, range `0.0..=16.0`.
+
+### `trees.huge_mushroom.min_height`
+
+Height of the youngest trees, in blocks (trunk and crown).
+
+Type `i32`, default `5`, range `2..=48`.
+
+### `trees.huge_mushroom.max_height`
+
+Height of the oldest ordinary trees, in blocks; giants grow beyond it.
+
+Type `i32`, default `8`, range `2..=48`.
+
+### `trees.huge_mushroom.giant`
+
+Chance that a giant site ([`TreesConfig::giants`]) in its biomes holds a giant of
+this species instead of an ordinary old tree, `0..=1`.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `trees.huge_mushroom.fallen`
+
+Share of its trees lying fallen on the ground, `0..=1`.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.

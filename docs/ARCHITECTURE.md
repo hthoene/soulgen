@@ -100,7 +100,7 @@ A module owns one concern of the world. The built-in ones, in dependency order:
 
 ```mermaid
 flowchart LR
-    C[continents] --> CL[climate] --> H[hydrology] --> LF[landforms] --> T[terrain] --> SU[surface] --> FL[flora]
+    C[continents] --> CL[climate] --> H[hydrology] --> LF[landforms] --> SI[sites] --> T[terrain] --> SU[surface] --> FL[flora]
     C --> H
     C --> T
     H --> T & SU & FL
@@ -116,6 +116,7 @@ flowchart LR
 | `terrain` | the density functions (continents + landforms + valleys) and the noise hook (water) |
 | `surface` | the surface hook (riverbeds, banks, paths, cliffs) |
 | `flora` | trees and vegetation (populate hook), jungle path network |
+| `sites` | level building ground, blended into the land, where Vanilla's surface structures may start (villages, outposts, mansions, temples, igloos, swamp huts, camps): the same `random_spread` candidates as the host's placement; rugged or flooded sites stay untouched |
 | `tuning` | the feature rules for the built-in features (trees off, ores scaled) |
 
 Rules:
@@ -150,10 +151,10 @@ The drainage of a continent is then computed from its cell alone, once, on a coa
 
 ```mermaid
 flowchart TB
-    A[Continent cell: coarse lattice<br/>64-block spacing, height from continents + landforms] --> B[Priority flood from the coast:<br/>fills depressions into lakes, one downhill receiver per node]
+    A[Continent cell: coarse lattice<br/>64-block spacing, height from continents + landforms] --> B[Priority flood from the coast:<br/>one downhill receiver per node; large, deep depressions<br/>stay lakes, the others are cut open]
     B --> C[Flow accumulation with rainfall from climate]
     C --> D[Light stream-power erosion on the lattice:<br/>dendritic valleys]
-    D --> E[River graph: nodes over a discharge threshold,<br/>Strahler order gives width and depth]
+    D --> E[River graph: nodes over a catchment threshold,<br/>width and depth from the flow, Strahler order]
     E --> F[Water level per node: never rising downstream,<br/>sea level at the mouth; drops over a limit become waterfalls]
     F --> G[Per 256-block tile: curves through the nodes with meanders,<br/>a pure function of each edge: seamless between tiles]
     G --> H[Density: valley profile around the curve]
@@ -161,18 +162,37 @@ flowchart TB
     G --> J[Surface hook: gravel, sand, clay, mud beds and banks]
 ```
 
-- **Depth and width**: from the river's order: small streams 2–4 blocks wide and 2–3 deep,
-  big rivers 20–40 wide and 8–12 deep in a wider valley. Configurable per order.
+- **Depth and width**: from the river's flow (its catchment, weighted by rainfall), growing
+  with its square root: small streams 2–4 blocks wide and 2–3 deep, big rivers 20–40 wide and
+  8–12 deep in a wider valley with a floodplain. Configurable in `[rivers]`.
+- **Courses**: river nodes wander sideways with a slow noise and are smoothed along the river
+  (upstream: the tributary with the most flow), so courses lose the lattice's steps. Each reach
+  is a Hermite curve whose tangents are shared at the nodes (Catmull-Rom: from the main
+  tributary to the receiver), swung by a meander that vanishes at both ends: wide on flat
+  land, none on steep land, never tighter than the river is wide (`soulgen_core::course`).
 - **Water levels**: Minecraft water is flat. A river is a chain of flat reaches; gentle slopes
   become one-block steps (small rapids), drops above the waterfall threshold become waterfalls
-  with a plunge pool. Below sea level the built-in aquifer fills the channel with the sea.
-- **Lakes**: depressions the flood fills; their level is the outlet's height, their shoreline
-  follows the terrain.
-- **Mouths**: the river widens into an estuary at the coast; deltas are a later option.
+  with a plunge pool: the level holds until the fall and drops at once, the valley walls step
+  down with it. Below sea level the built-in aquifer fills the channel with the sea.
+- **Water**: the noise hook cuts each channel to its bed along the exact course (the terrain's
+  4-block lattice only hints at narrow streams), fills it to the river's level, fills lakes and
+  channel edges where the terrain lies below the water, and marks water above a step in the
+  level for post-processing (S3), so rapids and waterfalls flow when the chunk is full.
+- **Lakes**: depressions the flood fills that are large and deep enough (smaller ones are cut
+  open and drain as rivers); their level is the outlet's height, lowered to the land sampled
+  along their shore, and their shoreline follows the terrain. River levels are likewise kept
+  below the land sampled along each reach, so water stands above the ground nowhere.
+- **Mouths**: the river widens into an estuary at the coast (`rivers.estuary_widening`).
+  Where its level is near the sea's, neither banks nor channel floors raise the ground, so
+  the mouth opens into the sea instead of behind thin dams; deltas are a later option.
+- **Valley shapes** of neighbouring reaches meet in a smooth minimum, and floodplains bend
+  into their walls, so valleys have no creases or sharp edges.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
   chooses `river` / `frozen_river` there.
-- **Cost**: a continent plan is about 16k lattice nodes (8192-block cell): well under 1 MiB and
-  about 100 ms, computed once by the first thread that needs it.
+- **Cost**: a default continent plan has about 30k lattice nodes (12 bytes each, about
+  360 KiB) and takes 30–50 ms, computed once by the first thread that needs it.
+- **Queries**: `WorldModel::water_bodies` lists the river reaches and lakes of an area, for
+  tools and for siting structures and paths beside the water.
 
 ## 6. Oceans
 
@@ -197,7 +217,7 @@ Oceans are what lies between continents, so they are large by construction.
 |---|---|---|
 | Every Vanilla biome exists | Vanilla's biome table chooses; SoulGen's climate inputs must cover its whole parameter space, including cave biomes (lush, dripstone, sulfur, ice caves, deep dark), peaks and mushroom fields | biome census of a large area per default seed (`soulgen-render census`; on a pregenerated world: ROADMAP W6) |
 | Every block of each biome appears in it | surface rules, features, ore veins stay Vanilla's; what SoulGen replaces (trees) uses at least the same blocks (logs, leaves, vines, cocoa, bee nests, mangrove roots, propagules, moss, ...) | coverage checker (#5) on a generated test world against the Vanilla inventory |
-| Every structure, sitting correctly | built-in structures with SoulGen's biomes, heights and beards (section 1) | `/locate` of every structure on a test world |
+| Every structure, sitting correctly | built-in structures with SoulGen's biomes, heights and beards (section 1); the `sites` module levels the ground where surface structures may start, so they sit neither across cliffs nor on steep slopes | `/locate` of every structure on a test world |
 | Wealth not easy | Vanilla ore features scaled by the feature rules: diamonds 0.5× by default, every ore configurable; ore veins and loot unchanged | ore counts per volume against a Vanilla world |
 
 ## 8. Configuration
@@ -252,7 +272,9 @@ How:
 - **Levels of caching**, each bounded and safe to evict (recomputing gives the same result):
   1. noise: pure functions, no cache;
   2. columns: per thread, the 2D values (height, water level, river distance, climate) of the
-     chunk in hand, reused by every density batch and hook for that chunk;
+     chunk in hand, reused by every density batch and hook for that chunk; density functions
+     read them on a 4-block lattice, cached per lattice point (batches reach into neighbouring
+     chunks: a per-chunk cache filled a whole chunk for one column);
   3. region tiles: shared, sharded LRU of `Arc<Tile>`; a per-key `OnceLock` computes each
      tile once outside the lock while other threads wait for it;
   4. continent plans: the same pattern, few entries.

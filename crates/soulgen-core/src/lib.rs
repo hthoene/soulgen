@@ -4,14 +4,16 @@
 //! - [`density`]: density functions, the way SoulGen's terrain and climate reach Soulshale's
 //!   built-in noise step (`docs/ARCHITECTURE.md`, "Who does what").
 //! - [`chunk`] and [`hook`]: SoulGen's own parts of a step on a chunk's blocks.
-//! - [`pipeline`]: one world's density functions and hooks, shared by every generation thread.
+//! - [`pipeline`]: one world's density functions, hooks, feature rules and spawn finder, shared by every
+//!   generation thread.
 //! - [`block`]: block and biome ids resolved once, by name, from whoever hosts the pipeline.
 //! - [`field`] and [`role`]: the world model's 2D fields (height, water, rivers, climate,
 //!   landform), sampled per column and per area without a server, and the roles of the modules
-//!   that make them.
+//!   that make them; [`course`] the shape of a river along a reach.
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
+//! - [`tree`]: the tree species role and the canvas trees grow on in the populate step.
 //! - [`testing`]: golden and determinism test helpers.
 //!
 //! The crate knows nothing of Soulshale: the plugin adapts it, the tools run it directly.
@@ -21,6 +23,7 @@
 pub mod block;
 pub mod cache;
 pub mod chunk;
+pub mod course;
 pub mod density;
 pub mod error;
 pub mod field;
@@ -32,5 +35,6 @@ pub mod role;
 pub mod scratch;
 pub mod seed;
 pub mod testing;
+pub mod tree;
 
 pub use error::{Error, Result};

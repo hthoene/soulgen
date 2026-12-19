@@ -1,5 +1,4 @@
-//! Golden and determinism tests of the world model's fields. The placeholder modules
-//! (hydrology) change these goldens when they are replaced.
+//! Golden and determinism tests of the world model's fields.
 
 use soulgen_config::Config;
 use soulgen_core::field::{Field, FieldMaps, FieldSet, Grid, WorldModel};
@@ -13,8 +12,9 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0x3b60_cc11_7283_f795),
-        (Field::WaterLevel, 0x6305_c991_37d8_bf52),
+        (Field::Height, 0x352f_65dc_2afa_4cd1),
+        (Field::WaterLevel, 0xd53f_0cdf_929f_faf3),
+        (Field::River, 0xb8ff_d35d_a3bf_5ac7),
         (Field::Temperature, 0x3cfc_b8c7_7f42_a9c1),
         (Field::Landform, 0x5635_bbcb_b894_1435),
     ] {
@@ -58,9 +58,18 @@ fn columns_do_not_depend_on_order_threads_or_batches() {
     );
 }
 
+/// The default model without rivers, for tests of climate and landforms over areas so wide
+/// that planning their drainage would take minutes.
+fn without_rivers() -> Model {
+    let config = soulgen_world::config::schema()
+        .load("test", "[rivers]\nenabled = false\n")
+        .unwrap();
+    Model::new(&config, SEED).unwrap()
+}
+
 #[test]
 fn the_world_has_land_and_ocean_and_every_landform() {
-    let model = Model::new(&Config::default(), SEED).unwrap();
+    let model = without_rivers();
     let (mut land, mut ocean) = (0, 0);
     let mut landforms = [0; 8];
     // Regions are as large as the default biome scale makes them.
@@ -86,7 +95,7 @@ fn the_world_has_land_and_ocean_and_every_landform() {
 /// the ground under the peaks' inputs is mountainous.
 #[test]
 fn peak_and_badlands_inputs_occur_on_fitting_ground() {
-    let model = Model::new(&Config::default(), SEED).unwrap();
+    let model = without_rivers();
     let (mut peaks, mut land, mut badlands, mut wooded) = (Vec::new(), Vec::new(), 0, 0);
     for z in (-24_576..24_576).step_by(96) {
         for x in (-24_576..24_576).step_by(96) {

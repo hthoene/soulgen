@@ -18,7 +18,7 @@
 //! (mushroom fields).
 
 use soulgen_config::{Problems, Section};
-use soulgen_core::role::{ContinentSample, Continents};
+use soulgen_core::role::{Bounds, ContinentSample, Continents};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::hash::{mix64, unit};
 use soulgen_noise::{Cells, Fractal, FractalParams, Warp, cell::EXACT_JITTER};
@@ -44,6 +44,11 @@ const COAST_SHIFT: (f64, f64) = (0.22, 0.06);
 const REACH: f64 = 0.72;
 /// See [`REACH`].
 const REACH_SOFTNESS: f64 = 0.12;
+/// How far a cell's land may lie from its point, in cells: the farthest a position of the cell
+/// is from its point (jittered grid) plus the warp's reach.
+const LAND_REACH_CELLS: f64 = 1.8;
+/// Step of the scan for a cell's land, in blocks.
+const LAND_SCAN_BLOCKS: f64 = 256.0;
 /// How much a continent's size varies from cell to cell around
 /// [`ContinentsConfig::continent_size`], in `t`.
 const SIZE_SPREAD: f64 = 0.1;
@@ -181,6 +186,8 @@ struct Coast {
     distance: f64,
     /// The shelf's width here, blocks (0 on land).
     shelf: f64,
+    /// The continent cell.
+    cell: [i32; 2],
 }
 
 /// A feature rising from the deep ocean floor at a column.
@@ -264,18 +271,18 @@ impl CellContinents {
         let span = cell.f2 * self.cell_blocks;
         let pull = MARGIN_PULL * smoothstep(MARGIN.0, MARGIN.1, t);
         let kind = unit(cell.id);
-        let distance = if kind < self.continent_share {
+        let distance = if !self.has_land(kind) {
+            -FAR_BLOCKS
+        } else if kind < self.continent_share {
             let size = self.continent_size + SIZE_SPREAD * (2.0 * unit(mix64(cell.id)) - 1.0);
             let outline = COAST_SHIFT.0 * self.coast_roughness * stretched(&self.outline, wx, wz);
             let detail = COAST_SHIFT.1 * self.coast_roughness * stretched(&self.coast, x, z);
             (smooth_min(size + outline, REACH, REACH_SOFTNESS) + detail - t - pull) * span
-        } else if kind < self.continent_share + self.archipelago_share {
+        } else {
             let rough = 0.1 * self.coast_roughness * stretched(&self.coast, x, z);
             let land = stretched(&self.islands, x, z) + rough;
             // Islands thin out towards the cell's border, where the sea is deep before the margin.
             (land + 0.1 - 2.6 * t * t - pull) * ISLAND_SPAN_BLOCKS
-        } else {
-            -FAR_BLOCKS
         };
         let edge = smoothstep(EDGE.0, EDGE.1, t);
         let distance = (distance - (FAR_BLOCKS + distance) * edge).clamp(-FAR_BLOCKS, FAR_BLOCKS);
@@ -287,7 +294,16 @@ impl CellContinents {
         } else {
             0.3 * self.shelf_width * (1.0 + 0.5 * stretched(&self.shelf, x, z))
         };
-        Coast { distance, shelf }
+        Coast {
+            distance,
+            shelf,
+            cell: [cell.cell.0, cell.cell.1],
+        }
+    }
+
+    /// Whether a cell of `kind` (`unit` of its id) holds a continent or an archipelago.
+    fn has_land(&self, kind: f64) -> bool {
+        kind < self.continent_share + self.archipelago_share
     }
 
     /// Ground above sea level by the coast distance: the rise inland, shelf, slope, deep floor.
@@ -428,7 +444,52 @@ impl Continents for CellContinents {
             continentalness: crate::to_f32(continentalness),
             base_height: crate::to_f32(self.sea_level + ground),
             coast_distance: crate::to_f32(coast.clamp(-FAR_BLOCKS, FAR_BLOCKS)),
+            cell: main.cell,
         }
+    }
+
+    fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds> {
+        let [cx, cz] = cell;
+        if !self.has_land(unit(self.cells.id(cx, cz))) {
+            return None;
+        }
+        let (px, pz) = self.cells.point(cx, cz);
+        let reach = LAND_REACH_CELLS * self.cell_blocks;
+        let steps = (2.0 * reach / LAND_SCAN_BLOCKS).ceil();
+        let mut found: Option<Bounds> = None;
+        let mut j = 0.0;
+        while j <= steps {
+            let z = pz * self.cell_blocks - reach + j * LAND_SCAN_BLOCKS;
+            let mut i = 0.0;
+            while i <= steps {
+                let x = px * self.cell_blocks - reach + i * LAND_SCAN_BLOCKS;
+                let coast = self.mainland(x, z);
+                // Near a coast: land narrower than a step between the scan's columns is found too.
+                if coast.cell == cell && coast.distance > -LAND_SCAN_BLOCKS {
+                    let b = found.get_or_insert(Bounds {
+                        x0: x,
+                        z0: z,
+                        x1: x,
+                        z1: z,
+                    });
+                    *b = Bounds {
+                        x0: b.x0.min(x),
+                        z0: b.z0.min(z),
+                        x1: b.x1.max(x),
+                        z1: b.z1.max(z),
+                    };
+                }
+                i += 1.0;
+            }
+            j += 1.0;
+        }
+        let pad = LAND_SCAN_BLOCKS;
+        found.map(|b| Bounds {
+            x0: b.x0 - pad,
+            z0: b.z0 - pad,
+            x1: b.x1 + pad,
+            z1: b.z1 + pad,
+        })
     }
 }
 
@@ -557,6 +618,39 @@ mod tests {
                 assert!((a - b).abs() < 0.5, "{x} {z}: {a} -> {b}");
             }
         }
+    }
+
+    /// The land of each cell lies in its bounds; open ocean cells have none.
+    #[test]
+    fn land_lies_in_its_cells_bounds() {
+        let continents = continents();
+        let mut cells: Vec<([i32; 2], Option<Bounds>)> = Vec::new();
+        let (mut land, mut outside) = (0, 0);
+        for z in (-24_576..24_576).step_by(200) {
+            for x in (-24_576..24_576).step_by(200) {
+                let (x, z) = (f64::from(x), f64::from(z));
+                let coast = continents.mainland(x, z);
+                if coast.distance <= 0.0 {
+                    continue;
+                }
+                let bounds = if let Some((_, b)) = cells.iter().find(|(c, _)| *c == coast.cell) {
+                    *b
+                } else {
+                    let b = continents.land_bounds(coast.cell);
+                    cells.push((coast.cell, b));
+                    b
+                };
+                land += 1;
+                outside += usize::from(!bounds.is_some_and(|b| b.contains(x, z)));
+            }
+        }
+        assert!(land > 10_000, "{land}");
+        assert_eq!(outside, 0);
+        let ocean = (-20..20)
+            .flat_map(|cz| (-20..20).map(move |cx| [cx, cz]))
+            .find(|&[cx, cz]| !continents.has_land(unit(continents.cells.id(cx, cz))))
+            .unwrap();
+        assert_eq!(continents.land_bounds(ocean), None);
     }
 
     #[test]

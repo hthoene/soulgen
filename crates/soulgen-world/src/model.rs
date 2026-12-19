@@ -2,16 +2,21 @@
 //! ([`soulgen_core::field`]). Tools sample it without a server; the terrain reads it per chunk.
 //!
 //! Per column: continents give continentalness and the base height, climate the biome inputs,
-//! the landforms add their blended shapes, hydrology sets the water level, carves valleys and
+//! the landforms add their blended shapes, structure sites level the ground where Vanilla's
+//! surface structures may start, hydrology sets the water level, carves valleys and
 //! lowers the ridges input along rivers.
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::role::{Climate, ColumnContext, Continents, Hydrology};
+use soulgen_core::role::{
+    Bounds, Climate, ColumnContext, Continents, Hydrology, Land, WaterBodies,
+};
 use soulgen_core::seed::WorldSeed;
 
+use crate::hydrology::{Drainage, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
-use crate::{climate, continents, hydrology};
+use crate::sites::{Near, Sites, SitesConfig};
+use crate::{climate, continents};
 
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
 pub const SEA_LEVEL: i32 = 63;
@@ -26,6 +31,10 @@ const SHAPED: FieldSet = FieldSet::of(&[
     Field::Ridges,
 ]);
 
+/// Blocks a site's ground counts higher for the drainage, which then routes rivers around
+/// structure sites (a river whose valley a site blocks still breaks through).
+const SITE_OBSTACLE_BLOCKS: f32 = 24.0;
+
 /// The world model of one world: immutable, shared by every thread.
 #[derive(Debug)]
 pub struct Model {
@@ -33,6 +42,7 @@ pub struct Model {
     continents: Box<dyn Continents>,
     climate: Box<dyn Climate>,
     landforms: Landforms,
+    sites: Sites,
     hydrology: Box<dyn Hydrology>,
 }
 
@@ -48,6 +58,12 @@ impl Model {
         let landforms = config
             .section::<LandformsConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let rivers = config
+            .section::<RiversConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let sites = config
+            .section::<SitesConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
             sea_level,
@@ -58,31 +74,25 @@ impl Model {
             )),
             climate: Box::new(climate::ZonedClimate::new(&climate, seed)),
             landforms: Landforms::new(&landforms, seed),
-            hydrology: Box::new(hydrology::SeaOnly::new(sea_level)),
+            sites: Sites::new(&sites, seed, sea_level),
+            hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
         })
     }
 
-    fn column_at(&self, x: i32, z: i32, fields: FieldSet) -> ColumnSample {
-        let (x, z) = (f64::from(x), f64::from(z));
-        let continent = self.continents.sample(x, z);
-        let climate = self.climate.sample(x, z, &continent);
+    fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
+        let at = self.context(f64::from(x), f64::from(z));
         let mut out = ColumnSample {
-            climate,
+            climate: at.climate,
             ..ColumnSample::default()
         };
         if !fields.contains_any(SHAPED) {
             return out;
         }
-        let at = ColumnContext {
-            x,
-            z,
-            continent,
-            climate,
-        };
         let (ground, landform) = self.landforms.ground(&at);
         out.landform = landform;
-        let water = self.hydrology.sample(&at, ground);
-        out.height = ground - water.carve.max(0.0);
+        let ground = self.sites.shape(x, z, ground, near);
+        let water = self.hydrology.sample(&at, ground, self);
+        out.height = ground - water.carve;
         out.water_level = water.level;
         out.river = water.river;
         out.climate.ridges = climate::along_river(out.climate.ridges, water.river);
@@ -90,7 +100,54 @@ impl Model {
     }
 }
 
+impl Model {
+    /// What continents and climate say about the column at `(x, z)`.
+    fn context(&self, x: f64, z: f64) -> ColumnContext {
+        let continent = self.continents.sample(x, z);
+        ColumnContext {
+            x,
+            z,
+            continent,
+            climate: self.climate.sample(x, z, &continent),
+        }
+    }
+
+    /// The sites that reach chunk (`cx`, `cz`).
+    fn near(&self, cx: i32, cz: i32) -> Near {
+        self.sites
+            .near(cx, cz, &|x, z| self.landforms.ground(&self.context(x, z)).0)
+    }
+}
+
+impl Land for Model {
+    fn column(&self, x: f64, z: f64) -> (ColumnContext, f32) {
+        let at = self.context(x, z);
+        let ground = self.landforms.ground(&at).0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "lattice positions are block coordinates of the world"
+        )]
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let near = self.near(bx >> 4, bz >> 4);
+        let shaped = self.sites.shape(bx, bz, ground, &near);
+        let obstacle = self.sites.weight(bx, bz, &near) * SITE_OBSTACLE_BLOCKS;
+        (at, shaped + obstacle)
+    }
+
+    fn cell(&self, x: f64, z: f64) -> [i32; 2] {
+        self.continents.sample(x, z).cell
+    }
+
+    fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds> {
+        self.continents.land_bounds(cell)
+    }
+}
+
 impl WorldModel for Model {
+    fn water_bodies(&self, area: Bounds, out: &mut WaterBodies) {
+        self.hydrology.water_bodies(area, self, out);
+    }
+
     fn sea_level(&self) -> i32 {
         self.sea_level
     }
@@ -100,8 +157,15 @@ impl WorldModel for Model {
     }
 
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]) {
+        let shaped = fields.contains_any(SHAPED);
+        let (mut near, mut near_chunk) = (Near::default(), None);
         for ([x, z], o) in positions.iter().zip(out) {
-            *o = self.column_at(*x, *z, fields);
+            let chunk = (x >> 4, z >> 4);
+            if shaped && near_chunk != Some(chunk) {
+                near = self.near(chunk.0, chunk.1);
+                near_chunk = Some(chunk);
+            }
+            *o = self.column_at(*x, *z, fields, &near);
         }
     }
 }

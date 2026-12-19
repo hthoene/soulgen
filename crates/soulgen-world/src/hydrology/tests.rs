@@ -1,0 +1,134 @@
+use soulgen_config::Config;
+
+use super::*;
+use crate::model::Model;
+
+const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
+
+/// The model (as the land) and the continent cell of a column well inland.
+fn continent() -> (Model, [i32; 2]) {
+    let model = Model::new(&Config::default(), SEED).unwrap();
+    let cell = (0..200)
+        .map(|i| f64::from(i * 512 - 50_000))
+        .map(|x| model.column(x, 0.0).0.continent)
+        .find(|c| c.coast_distance > 1500.0)
+        .unwrap()
+        .cell;
+    (model, cell)
+}
+
+fn settings() -> Settings {
+    Drainage::new(&RiversConfig::default(), SEED, 63).settings
+}
+
+#[test]
+fn defaults_are_valid_and_every_bad_value_is_reported() {
+    let schema = crate::config::schema();
+    assert_eq!(
+        schema
+            .resolve("default", None)
+            .unwrap()
+            .section::<RiversConfig>()
+            .unwrap(),
+        RiversConfig::default()
+    );
+    let file = "[rivers]\nlattice_spacing_blocks = 8\nmin_width_blocks = 12.0\n\
+                max_width_blocks = 10.0\nsource_area_km2 = 20.0\nbig_river_area_km2 = 5.0\n";
+    let problems = schema
+        .resolve("default", Some(("test.toml", file)))
+        .unwrap_err()
+        .0;
+    assert_eq!(
+        problems,
+        [
+            "rivers.lattice_spacing_blocks: 8 is below 32",
+            "rivers.min_width_blocks: is more than rivers.max_width_blocks",
+            "rivers.source_area_km2: is not less than rivers.big_river_area_km2",
+        ]
+    );
+}
+
+/// Every river flows to the sea or a lake, its water never rising on the way; big rivers of
+/// high order form; the plan stays small and is the same every time.
+#[test]
+fn rivers_flow_downhill_into_the_sea_or_a_lake() {
+    let (model, cell) = continent();
+    let plan = Plan::compute(cell, &model, &settings()).unwrap();
+    let (width, depth) = plan.size();
+    let (mut rivers, mut lakes, mut top_order, mut widest) = (0, 0, 0, 0.0_f32);
+    for k in 0..width * depth {
+        let node = plan.node_at(k).unwrap();
+        lakes += usize::from(node.kind == Kind::Lake);
+        if node.kind != Kind::River {
+            continue;
+        }
+        rivers += 1;
+        top_order = top_order.max(node.order);
+        widest = widest.max(node.width());
+        let (mut at, mut level) = (k, node.level);
+        for step in 0.. {
+            assert!(step < width * depth, "river from {k} loops");
+            let (next, next_level) = plan.receiver(at).unwrap();
+            assert!(next_level <= level, "river from {k} rises at {next}");
+            let kind = plan.node_at(next).unwrap().kind;
+            if matches!(kind, Kind::Sea | Kind::Lake) {
+                break;
+            }
+            assert_eq!(kind, Kind::River);
+            (at, level) = (next, next_level);
+        }
+    }
+    assert!(rivers > 500, "{rivers} river nodes");
+    assert!(lakes > 0, "no lake");
+    assert!(top_order >= 3, "highest order {top_order}");
+    assert!(widest >= 20.0, "widest {widest}");
+    assert!(plan.memory() < 1 << 20, "{} bytes", plan.memory());
+
+    let again = Plan::compute(cell, &model, &settings()).unwrap();
+    let area = Bounds {
+        x0: -1e9,
+        z0: -1e9,
+        x1: 1e9,
+        z1: 1e9,
+    };
+    let (mut a, mut b) = (WaterBodies::default(), WaterBodies::default());
+    plan.water_bodies(area, &mut a);
+    again.water_bodies(area, &mut b);
+    assert_eq!(a, b);
+    assert_eq!(a.reaches.len(), rivers);
+}
+
+/// In the middle of a reach's course the ground lies in the channel below the river's water, and its
+/// banks hold the water.
+#[test]
+fn columns_carve_channels_below_the_water() {
+    let (model, cell) = continent();
+    let drainage = Drainage::new(&RiversConfig::default(), SEED, 63);
+    let mut bodies = WaterBodies::default();
+    let Some(plan) = &*drainage.plan(cell, &model) else {
+        panic!("no plan");
+    };
+    plan.water_bodies(
+        Bounds {
+            x0: -1e9,
+            z0: -1e9,
+            x1: 1e9,
+            z1: 1e9,
+        },
+        &mut bodies,
+    );
+    let mut checked = 0;
+    for reach in bodies.reaches.iter().filter(|r| r.order >= 2).take(300) {
+        let [x, z] = reach.point(0.5);
+        let (at, ground) = model.column(x, z);
+        if at.continent.cell != cell {
+            continue;
+        }
+        let water = drainage.sample(&at, ground, &model);
+        let height = ground - water.carve;
+        assert!(height < water.level, "{x} {z}: {height} {water:?}");
+        assert_eq!(water.river, 1.0);
+        checked += 1;
+    }
+    assert!(checked > 100, "{checked}");
+}

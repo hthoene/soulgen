@@ -1,0 +1,367 @@
+use std::collections::BTreeSet;
+
+use soulgen_config::{Options, Problems, Schema};
+use soulgen_core::headless::Names;
+use soulgen_core::testing::FieldHash;
+
+use super::plot::{Ground, Plot};
+use super::*;
+
+const SEED: WorldSeed = WorldSeed::new(2026);
+/// Plots are `PLOT × PLOT` chunks.
+const PLOT: i32 = 8;
+
+fn plot(config: &TreesConfig, biome: &str, ground: Ground) -> Plot {
+    Plot::new(config, SEED, (PLOT, biome), ground).unwrap()
+}
+
+impl Plot {
+    /// The names (without properties) of every block in the plot.
+    fn blocks(&self) -> BTreeSet<String> {
+        let ids: BTreeSet<u32> = self
+            .chunks
+            .values()
+            .flat_map(|c| c.blocks.iter().copied())
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| self.names.block_name(id))
+            .map(|n| {
+                n.trim_start_matches("minecraft:")
+                    .split('[')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    fn hash(&self) -> u64 {
+        let mut hash = FieldHash::new();
+        for chunk in self.chunks.values() {
+            for &b in &chunk.blocks {
+                hash.add_u32(b);
+            }
+        }
+        hash.finish()
+    }
+}
+
+/// The default configuration with only `name` enabled, at four times the density.
+fn only(name: &str) -> TreesConfig {
+    let mut config = TreesConfig {
+        density: 4.0,
+        ..TreesConfig::default()
+    };
+    assert!(config.only(name));
+    config
+}
+
+/// Each species on a plot of a biome it grows in, with the blocks of its Vanilla counterpart.
+const CASES: [(&str, &str, Ground, &[&str]); 13] = [
+    (
+        "oak",
+        "forest",
+        Ground::Grass,
+        &[
+            "oak_log",
+            "oak_leaves",
+            "leaf_litter",
+            "bee_nest",
+            "red_mushroom",
+            "brown_mushroom",
+        ],
+    ),
+    (
+        "oak",
+        "swamp",
+        Ground::Grass,
+        &["oak_log", "oak_leaves", "vine"],
+    ),
+    (
+        "birch",
+        "birch_forest",
+        Ground::Grass,
+        &["birch_log", "birch_leaves", "bee_nest"],
+    ),
+    (
+        "spruce",
+        "old_growth_spruce_taiga",
+        Ground::Grass,
+        &["spruce_log", "spruce_leaves", "podzol"],
+    ),
+    (
+        "jungle",
+        "jungle",
+        Ground::Grass,
+        &["jungle_log", "jungle_leaves", "oak_leaves", "cocoa", "vine"],
+    ),
+    (
+        "acacia",
+        "savanna",
+        Ground::Grass,
+        &["acacia_log", "acacia_leaves"],
+    ),
+    (
+        "dark_oak",
+        "dark_forest",
+        Ground::Grass,
+        &["dark_oak_log", "dark_oak_leaves", "leaf_litter"],
+    ),
+    (
+        "huge_mushroom",
+        "dark_forest",
+        Ground::Grass,
+        &[
+            "mushroom_stem",
+            "red_mushroom_block",
+            "brown_mushroom_block",
+        ],
+    ),
+    (
+        "mangrove",
+        "mangrove_swamp",
+        Ground::Swamp,
+        &[
+            "mangrove_log",
+            "mangrove_leaves",
+            "mangrove_roots",
+            "muddy_mangrove_roots",
+            "mangrove_propagule",
+            "moss_carpet",
+            "vine",
+        ],
+    ),
+    (
+        "cherry",
+        "cherry_grove",
+        Ground::Grass,
+        &["cherry_log", "cherry_leaves", "bee_nest"],
+    ),
+    (
+        "pale_oak",
+        "pale_garden",
+        Ground::Grass,
+        &[
+            "pale_oak_log",
+            "pale_oak_leaves",
+            "pale_hanging_moss",
+            "pale_moss_carpet",
+            "creaking_heart",
+        ],
+    ),
+    (
+        "azalea",
+        "meadow",
+        Ground::LushCave,
+        &[
+            "oak_log",
+            "azalea_leaves",
+            "flowering_azalea_leaves",
+            "rooted_dirt",
+            "hanging_roots",
+        ],
+    ),
+    (
+        "poplar",
+        "dappled_forest",
+        Ground::Grass,
+        &[
+            "poplar_log",
+            "yellow_poplar_leaves",
+            "orange_poplar_leaves",
+            "red_poplar_leaves",
+            "shelf_mushroom",
+            "leaf_litter",
+        ],
+    ),
+];
+
+#[test]
+fn every_species_places_the_blocks_of_its_vanilla_counterpart() {
+    for (species, biome, terrain, required) in CASES {
+        let blocks = plot(&only(species), biome, terrain).blocks();
+        for block in required {
+            assert!(
+                blocks.contains(*block),
+                "{species} in {biome}: no {block} in {blocks:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn trees_do_not_depend_on_the_order_chunks_are_populated() {
+    let config = TreesConfig {
+        density: 2.0,
+        ..TreesConfig::default()
+    };
+    for biome in ["jungle", "dark_forest", "old_growth_pine_taiga"] {
+        let forward = plot(&config, biome, Ground::Grass);
+        let mut backward = Plot::bare(PLOT, biome, Ground::Grass);
+        let pipeline = backward.pipeline(&config, SEED).unwrap();
+        backward.populate(&pipeline, backward.inner().into_iter().rev());
+        assert_eq!(forward.hash(), backward.hash(), "{biome}");
+    }
+}
+
+#[test]
+fn no_trees_where_none_grow_or_when_switched_off() {
+    let blocks = plot(&TreesConfig::default(), "desert", Ground::Grass).blocks();
+    assert!(!blocks.iter().any(|b| b.ends_with("_log")), "{blocks:?}");
+    let off = TreesConfig {
+        enabled: false,
+        ..TreesConfig::default()
+    };
+    assert!(
+        build(&off, SEED, &Names::default(), None)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn options_are_validated_with_their_paths() {
+    let mut config = TreesConfig::default();
+    let mut problems = Problems::new();
+    config.check(TreesConfig::NAME, &mut problems);
+    config.rules(&mut problems);
+    assert!(problems.is_empty(), "{:?}", problems.into_result());
+
+    config.oak.min_height = 20;
+    config.birch.biomes[0].biome = "forest".to_owned();
+    config.spruce.biomes[0].trees_per_chunk = 40.0;
+    let mut problems = Problems::new();
+    config.check(TreesConfig::NAME, &mut problems);
+    config.rules(&mut problems);
+    let message = problems.into_result().unwrap_err().to_string();
+    assert!(
+        message.contains("trees.oak: min_height 20 is above max_height 14"),
+        "{message}"
+    );
+    assert!(message.contains("trees.birch.biomes[0].biome"), "{message}");
+    assert!(
+        message.contains("trees.spruce.biomes[0].trees_per_chunk"),
+        "{message}"
+    );
+
+    let schema = Schema::new().section::<TreesConfig>();
+    let file = "[trees.oak]\nbiomes = [{ biome = \"minecraft:plains\", trees_per_chunk = 2.0 }]\n";
+    let loaded = schema.load("test.toml", file).unwrap();
+    let trees = loaded.section::<TreesConfig>().unwrap();
+    assert_eq!(trees.oak.biomes.len(), 1);
+    assert_eq!(trees.birch, TreesConfig::default().birch);
+}
+
+/// What a block is to [`Plot::floating`]: part of a tree's body (what must hang together from
+/// the ground up), free space, or anything else (ground, decorations).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Body,
+    Open,
+    Other,
+}
+
+fn part(name: &str) -> Part {
+    let name = name.trim_start_matches("minecraft:");
+    let name = name.split('[').next().unwrap();
+    if name.ends_with("_log")
+        || name.ends_with("_wood")
+        || name.ends_with("_leaves")
+        || name.ends_with("_mushroom_block")
+        || matches!(name, "mushroom_stem" | "mangrove_roots" | "creaking_heart")
+    {
+        Part::Body
+    } else if matches!(name, "air" | "cave_air" | "water") {
+        Part::Open
+    } else {
+        Part::Other
+    }
+}
+
+impl Plot {
+    /// Tree body blocks not connected (across faces, edges and corners) to a body block resting
+    /// on the ground, or reaching into it, at the plot's surface.
+    fn floating(&self) -> Vec<[usize; 3]> {
+        let parts: Vec<Part> = (0..)
+            .map_while(|id| self.names.block_name(id))
+            .map(|n| part(&n))
+            .collect();
+        let span = usize::try_from(self.size).unwrap() * 16;
+        let h = plot::HEIGHT as usize;
+        let index = |[x, y, z]: [usize; 3]| (y * span + z) * span + x;
+        let mut grid = vec![Part::Open; span * span * h];
+        for (pos, chunk) in &self.chunks {
+            let (x0, z0) = (
+                usize::try_from(pos.x).unwrap() * 16,
+                usize::try_from(pos.z).unwrap() * 16,
+            );
+            for (i, &b) in chunk.blocks.iter().enumerate() {
+                let p = [x0 + i % 16, i / 256, z0 + i / 16 % 16];
+                grid[index(p)] = parts[b as usize];
+            }
+        }
+        let at = |[x, y, z]: [usize; 3], [dx, dy, dz]: [isize; 3]| -> Option<[usize; 3]> {
+            let q = [
+                x.checked_add_signed(dx)?,
+                y.checked_add_signed(dy)?,
+                z.checked_add_signed(dz)?,
+            ];
+            (q[0] < span && q[1] < h && q[2] < span).then_some(q)
+        };
+        let surface = usize::try_from(plot::SURFACE).unwrap();
+        let mut seen = vec![false; grid.len()];
+        let mut stack = Vec::new();
+        for y in 0..=surface + 1 {
+            for z in 0..span {
+                for x in 0..span {
+                    let p = [x, y, z];
+                    let resting = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+                        .into_iter()
+                        .any(|d| at(p, d).is_some_and(|q| grid[index(q)] == Part::Other));
+                    if grid[index(p)] == Part::Body && resting {
+                        seen[index(p)] = true;
+                        stack.push(p);
+                    }
+                }
+            }
+        }
+        while let Some(p) = stack.pop() {
+            for d in (0..27).map(|i: isize| [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1]) {
+                if let Some(q) = at(p, d)
+                    && grid[index(q)] == Part::Body
+                    && !seen[index(q)]
+                {
+                    seen[index(q)] = true;
+                    stack.push(q);
+                }
+            }
+        }
+        (0..grid.len())
+            .filter(|&i| grid[i] == Part::Body && !seen[i])
+            .map(|i| [i % span, i / (span * span), i / span % span])
+            .collect()
+    }
+}
+
+#[test]
+fn no_tree_part_floats() {
+    let mut cases: Vec<(&str, TreesConfig, &str, Ground)> = CASES
+        .iter()
+        .map(|&(species, biome, ground, _)| (species, only(species), biome, ground))
+        .collect();
+    for biome in ["dark_forest", "jungle"] {
+        cases.push(("all", TreesConfig::default(), biome, Ground::Grass));
+    }
+    let mut problems = Vec::new();
+    for (species, config, biome, ground) in &cases {
+        let floating = plot(config, biome, *ground).floating();
+        if !floating.is_empty() {
+            problems.push(format!(
+                "{species} in {biome}: {} floating blocks, e.g. {:?}",
+                floating.len(),
+                &floating[..floating.len().min(4)]
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}

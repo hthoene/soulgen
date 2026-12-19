@@ -21,12 +21,45 @@ pub struct ContinentSample {
     /// About how far the nearest coast is, in blocks: positive inland, negative at sea. Far
     /// from every coast it stays at a module-defined limit.
     pub coast_distance: f32,
+    /// The continent cell the column lies in: the land of one cell drains on its own
+    /// ([`Continents::land_bounds`]).
+    pub cell: [i32; 2],
+}
+
+/// A rectangle of columns, in blocks: `x0..x1` by `z0..z1`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Bounds {
+    /// Lowest X.
+    pub x0: f64,
+    /// Lowest Z.
+    pub z0: f64,
+    /// Highest X.
+    pub x1: f64,
+    /// Highest Z.
+    pub z1: f64,
+}
+
+impl Bounds {
+    /// Whether the two rectangles overlap.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.x0 <= other.x1 && other.x0 <= self.x1 && self.z0 <= other.z1 && other.z0 <= self.z1
+    }
+
+    /// Whether `(x, z)` lies inside.
+    pub fn contains(&self, x: f64, z: f64) -> bool {
+        (self.x0..=self.x1).contains(&x) && (self.z0..=self.z1).contains(&z)
+    }
 }
 
 /// Where land and ocean are and how high land rises at large scale.
 pub trait Continents: Send + Sync + fmt::Debug {
     /// The column at block `(x, z)`.
     fn sample(&self, x: f64, z: f64) -> ContinentSample;
+
+    /// A rectangle holding the land of continent cell `cell` that drains as one continent, or
+    /// `None` if the cell has none (open ocean). Small islands far out at sea may lie outside.
+    /// Computed on demand: callers cache what they derive from it.
+    fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds>;
 }
 
 /// The climate: the inputs of Vanilla's biome table.
@@ -60,6 +93,17 @@ pub trait Landform: Send + Sync + fmt::Debug {
     fn height(&self, at: &ColumnContext) -> f32;
 }
 
+/// The land as continents, climate and landforms make it: what hydrology computes the
+/// drainage of a continent on, far from the column in hand.
+pub trait Land: Sync {
+    /// The column at block `(x, z)` and its ground height (continents and landforms).
+    fn column(&self, x: f64, z: f64) -> (ColumnContext, f32);
+    /// The continent cell of block `(x, z)` ([`ContinentSample::cell`]), cheaply.
+    fn cell(&self, x: f64, z: f64) -> [i32; 2];
+    /// See [`Continents::land_bounds`].
+    fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds>;
+}
+
 /// What the hydrology module says about a column.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct WaterSample {
@@ -67,12 +111,77 @@ pub struct WaterSample {
     pub level: f32,
     /// See [`crate::field::Field::River`].
     pub river: f32,
-    /// Blocks the river valley lowers the ground by, `>= 0`.
+    /// Blocks the river valley lowers the ground by; negative where banks are raised to hold
+    /// the river's water.
     pub carve: f32,
+}
+
+/// A piece of a river between two nodes of its continent's drainage lattice; the water flows
+/// from `from` to `to` along a curved course ([`crate::course`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Reach {
+    /// Upstream end, block `[x, z]`.
+    pub from: [f64; 2],
+    /// Downstream end, block `[x, z]`.
+    pub to: [f64; 2],
+    /// The course's direction at `from` and at `to` (Hermite tangents, blocks per whole
+    /// reach). Reaches meeting at a node share its tangent, so a river bends smoothly.
+    pub tangent: [[f64; 2]; 2],
+    /// How far the course swings sideways from its smooth line, blocks: to the left of the flow
+    /// where positive. The swing vanishes towards both ends.
+    pub meander: f32,
+    /// Whether the course swings to both sides in turn (an S) instead of once.
+    pub s_bend: bool,
+    /// Water level (Y of the surface) at `from` and at `to`; never rising downstream.
+    pub level: [f32; 2],
+    /// Width of the channel at `from` and at `to`, blocks: wider at a mouth (an estuary).
+    pub width: [f32; 2],
+    /// Depth of the channel's middle below the water level, blocks.
+    pub depth: f32,
+    /// Strahler order: 1 for streams without tributaries, rising where two of the same order
+    /// meet.
+    pub order: u8,
+    /// Where along the course (`0..1`) the water falls from `level[0]` to `level[1]` at once as
+    /// a waterfall; `None` where it descends evenly (in one-block steps: small rapids).
+    pub fall: Option<f32>,
+    /// How much deeper than the channel the plunge pool below a waterfall is, blocks.
+    pub pool: f32,
+}
+
+/// A lake: where the drainage fills a depression up to its outlet.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Lake {
+    /// A rectangle holding the lake's water.
+    pub bounds: Bounds,
+    /// Y of its surface: the height of its outlet.
+    pub level: f32,
+    /// About how much water surface it has, square blocks.
+    pub area_blocks: f32,
+}
+
+/// Rivers and lakes of an area ([`Hydrology::water_bodies`]): for tools, and for placing
+/// structures and paths where they fit the water.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WaterBodies {
+    /// River reaches.
+    pub reaches: Vec<Reach>,
+    /// Lakes.
+    pub lakes: Vec<Lake>,
+}
+
+impl WaterBodies {
+    /// Removes every water body, keeping the memory.
+    pub fn clear(&mut self) {
+        self.reaches.clear();
+        self.lakes.clear();
+    }
 }
 
 /// Rivers and lakes: water levels and the valleys they carve.
 pub trait Hydrology: Send + Sync + fmt::Debug {
-    /// The column at `at` whose ground (continents and landforms) is at `ground`.
-    fn sample(&self, at: &ColumnContext, ground: f32) -> WaterSample;
+    /// The column at `at` whose ground (continents and landforms) is at `ground`, on `land`.
+    fn sample(&self, at: &ColumnContext, ground: f32, land: &dyn Land) -> WaterSample;
+
+    /// Adds the rivers and lakes of `land` reaching into `area` to `out`, in a fixed order.
+    fn water_bodies(&self, area: Bounds, land: &dyn Land, out: &mut WaterBodies);
 }

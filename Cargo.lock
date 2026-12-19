@@ -314,6 +314,7 @@ dependencies = [
 name = "soulgen-core"
 version = "0.1.0"
 dependencies = [
+ "rustc-hash",
  "soulgen-noise",
 ]
 
@@ -371,17 +372,17 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.34"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#1efc40ba4b9fb3a36c1712b6974e4ea2af5899e0"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#d5788f3b978134ffed2e382d56531b3f4cfc8095"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#1efc40ba4b9fb3a36c1712b6974e4ea2af5899e0"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#d5788f3b978134ffed2e382d56531b3f4cfc8095"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#1efc40ba4b9fb3a36c1712b6974e4ea2af5899e0"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#d5788f3b978134ffed2e382d56531b3f4cfc8095"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

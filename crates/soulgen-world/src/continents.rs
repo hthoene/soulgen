@@ -511,6 +511,12 @@ fn smooth_min(a: f64, b: f64, softness: f64) -> f64 {
     a.min(b) - h * h * softness * 0.25
 }
 
+/// How far inland a column of land lies, in blocks, by its continentalness: the inverse of
+/// [`LAND_CONTINENTALNESS`] (0 at the coast and at sea).
+pub(crate) fn coast_blocks(continentalness: f64) -> f64 {
+    interpolate(&LAND_CONTINENTALNESS.map(|(d, c)| (c, d)), continentalness)
+}
+
 /// `table` (rising first values) at `v`, linear between its points, flat beyond its ends.
 pub(crate) fn interpolate(table: &[(f64, f64)], v: f64) -> f64 {
     let i = table
@@ -658,6 +664,8 @@ mod tests {
         let table = [(0.0, 1.0), (10.0, 3.0), (20.0, -1.0)];
         assert_eq!(interpolate(&table, 5.0), 2.0);
         assert_eq!(interpolate(&table, 15.0), 1.0);
+        assert!((coast_blocks(-0.15) - 24.0).abs() < 1e-9);
+        assert_eq!(coast_blocks(-0.5), 0.0);
         assert_eq!(interpolate(&table, -4.0), 1.0);
         assert_eq!(interpolate(&table, 40.0), -1.0);
     }

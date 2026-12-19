@@ -1049,6 +1049,58 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
 
+## `[surface]`
+
+The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and
+banks of rivers and lakes. SoulGen paints them over the biomes' own surface, which
+stays everywhere else.
+
+### `surface.beaches`
+
+Whether coasts get beaches: sand, gravel in cold climates, where the land meets the
+sea low and gently.
+
+Type `bool`, default `true`.
+
+### `surface.beach_width_blocks`
+
+How far beaches reach inland at most, in blocks; it varies along the coast.
+
+Type `u32`, default `32`, range `4..=96`.
+
+### `surface.beach_height_blocks`
+
+How high above the sea beaches reach at most, in blocks: steeper coasts get
+narrower beaches, and none where they would be thinner than 3 blocks.
+
+Type `u32`, default `3`, range `1..=8`.
+
+### `surface.rock_slope`
+
+The slope from which the ground shows bare rock instead of soil, in blocks of rise
+per block (1 is 45°, 1.7 is 60°); it varies a little, so rock fades in patches.
+
+Type `f64`, default `1.2`, range `0.5..=4.0`.
+
+### `surface.strata`
+
+Whether bare rock shows natural layers (andesite, tuff, diorite, granite; calcite
+and packed ice where cold, sandstone in deserts) rather than plain stone.
+
+Type `bool`, default `true`.
+
+### `surface.beds`
+
+Whether the beds of rivers and lakes get gravel, sand, clay or mud.
+
+Type `bool`, default `true`.
+
+### `surface.banks`
+
+Whether river banks get patches of sand, gravel or mud by the water.
+
+Type `bool`, default `true`.
+
 ## `[spawn]`
 
 The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat

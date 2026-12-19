@@ -2,12 +2,12 @@
 
 <p align="center">
   <b>Breathtaking overworlds for Soulshale.</b><br>
-  A native Rust plugin for <a href="https://github.com/hthoene/soulshale">Soulshale</a> that generates big, beautiful
-  landscapes, made to be the world generator of survival servers.
+  A native Rust world generator for <a href="https://github.com/hthoene/soulshale">Soulshale</a>: big, lively
+  fantasy landscapes that still play like Vanilla survival.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-early%20development-e2ac3f" alt="Status: early development">
+  <img src="https://img.shields.io/badge/status-in%20development-e2ac3f" alt="Status: in development">
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.99-dea584?logo=rust" alt="Rust 1.99"></a>
 </p>
@@ -17,28 +17,34 @@
 </p>
 
 <p align="center">
-  <a href="#goals">Goals</a> ·
+  <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
-  <a href="#previews">Previews</a> ·
-  <a href="#build">Build</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#building-from-source">Building</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
-> **Early development.** SoulGen does not generate playable terrain yet. The world model and its
-> previews exist; the connection to Soulshale's terrain is being built. See the
-> [roadmap](docs/ROADMAP.md).
+## Features
 
-## Goals
-
-- **Big landscapes.** Continents and wide oceans, mountains, plateaus and calm plains, inspired
-  by real nature and sometimes a little exaggerated.
-- **Big rivers.** Rivers carved several blocks deep into their valleys, lakes and waterfalls.
-- **Realistic trees.** Every Vanilla tree type, built to look real; dense jungle with natural paths.
+- **Fantasy nature.** Nature first, with much more going on: clearings, flower patches, groves
+  and ponds in every biome, and rare highlights all over the world: floating islands with
+  waterfalls, giant arches and overhangs, giant trees, giant mushroom forests, crystal fields,
+  glowing lakes and grottos, volcanoes and hot springs. Never on a grid: they come at random,
+  sometimes in clusters, sometimes after long quiet stretches.
+- **Big landscapes.** Continents and wide oceans with shelves, trenches and islands; mountains,
+  plateaus, mesas, canyons and calm plains; large, coherent biomes.
+- **Big rivers.** Rivers carved several blocks deep into their valleys, lakes, and waterfalls
+  where water really falls over an edge.
+- **Trees worth looking at.** Every Vanilla tree type, built with more shapes and sizes; dense
+  jungle with natural paths.
 - **Still Vanilla to play.** Every Vanilla biome, every block of each biome and every structure
-  stays. Wealth does not come easy: diamonds are rarer than in Vanilla by default.
-- **Light and fast.** Very little RAM and fast chunk generation, measured from the start.
+  stays, and structures sit naturally in the landscape. Wealth does not come easy: diamonds are
+  half as common as in Vanilla by default, and ores follow regional geology.
+- **Light and fast.** Generates chunks about as fast as Vanilla and needs no more memory,
+  measured with a repeatable pregeneration benchmark.
 - **Configurable.** Presets and options for almost everything, with a clear error for every
-  wrong value.
+  wrong value. Prefer it realistic? The `calm` preset turns the fantasy elements off.
 
 ## Screenshots
 
@@ -65,31 +71,55 @@
 </p>
 <p align="center"><sub>A giant tree · a giant mushroom forest at sunset · a grotto lit by glow berries</sub></p>
 
-## Previews
+## Installation
 
-<p align="center">
-  <img src="docs/images/preview-height.png" width="49%" alt="Preview: terrain height of an 8192 × 8192 block area">
-  <img src="docs/images/preview-water.png" width="49%" alt="Preview: oceans and water depth of the same area">
-</p>
+SoulGen is a native [Soulshale](https://github.com/hthoene/soulshale) plugin. There are no
+releases yet: [build it from source](#building-from-source).
 
-<p align="center"><sub><b>Preview</b> of the current placeholder world model (seed 1, 8192 × 8192 blocks):
-terrain height and water depth, drawn straight from the generator. The real terrain will look
-different.</sub></p>
+1. Put the plugin library (`libsoulgen_plugin.so` on Linux) into the server's `plugins/` folder.
+2. Choose SoulGen as the generator of a world in `soulshale.toml`:
 
-## Build
+   ```toml
+   [worlds."minecraft:overworld".generation]
+   generator = "plugin:soulgen"         # the default preset
+   # generator = "plugin:soulgen:calm"  # the calmer, realistic look
+   ```
+
+3. Start the server with a new world. The generator only matters when a world is created; an
+   existing world keeps the generator it was made with.
+
+## Configuration
+
+A world takes the built-in preset named in its generator (`default` or `calm`). To change it,
+put a file `plugins/soulgen/overworld/presets/<preset>.toml` on the server that names only
+what it changes:
+
+```toml
+[ores]
+diamond = 0.3        # diamonds: 0.3 × Vanilla instead of 0.5
+
+[fantasy]
+intensity = 0.5      # half as many fantasy highlights
+```
+
+Unknown keys and values out of range refuse the world with every problem listed. A new world
+pins its configuration to `plugins/soulgen/overworld/worlds/<world>.toml`, so later edits to a
+preset never cut seams into it. Every option: [configuration reference](docs/config-reference.md).
+
+## Building from source
 
 SoulGen is a [Rust](https://rustup.rs) workspace; the toolchain is pinned in
 `rust-toolchain.toml`.
 
 ```sh
-cargo build --release -p soulgen-plugin   # the Soulshale plugin (a shared library)
+cargo build --release -p soulgen-plugin   # the plugin: target/release/libsoulgen_plugin.so
 scripts/check.sh                          # formatting, clippy and tests
 ```
 
-Put the plugin library from `target/release/` into Soulshale's `plugins/` folder and choose it
-for a world with `generator = "plugin:soulgen"` (or `plugin:soulgen:<preset>`).
+SoulGen uses plugin API additions that are not in a Soulshale release yet.
+`scripts/build-soulshale.sh` builds a matching Soulshale server together with the plugin.
 
-Previews of the world model need no server:
+Maps of the world model need no server:
 
 ```sh
 cargo run --release -p soulgen-render -- fields --seed 1 --out previews
@@ -97,10 +127,16 @@ cargo run --release -p soulgen-render -- fields --seed 1 --out previews
 
 ## Documentation
 
+- [Configuration reference](docs/config-reference.md): every option and preset
 - [Architecture](docs/ARCHITECTURE.md): how SoulGen shapes Soulshale's generator
-- [Roadmap](docs/ROADMAP.md): what is built in which order
-- [Code guidelines](docs/CODE_GUIDELINES.md): how the code is written
+- [Fantasy nature](docs/design/fantasy-nature.md): the look, its highlights and their balance
+- [Ore provinces](docs/design/ore-provinces.md): how ores follow regional geology
 - [Vanilla inventory](docs/vanilla-inventory.md): the blocks every Vanilla biome must keep
+- [Roadmap](docs/ROADMAP.md) · [Code guidelines](docs/CODE_GUIDELINES.md)
+
+## License
+
+License: to be decided.
 
 ## Disclaimer
 

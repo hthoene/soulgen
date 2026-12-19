@@ -8,6 +8,11 @@
 //! steps down at rapids and waterfalls, a river meets a lake or the sea, the land falls
 //! away), it turns to rock: a lip the surface water flows over when the chunk becomes full,
 //! marked for post-processing. No water stands as a wall in the air.
+//!
+//! The built-in carvers cut their caves after the noise step and know only the aquifers'
+//! water: they would cut the stone under and beside a shallow river or lake to air.
+//! [`WaterSeal`] closes such water again right after them, as Vanilla's carvers stay clear of
+//! water: the cave's ceiling stays below the bed.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -51,6 +56,15 @@ thread_local! {
 pub(crate) struct WaterHook {
     model: Arc<Model>,
     owner: ColumnOwner,
+    sea_level: i32,
+    water: BlockId,
+    air: BlockId,
+    stone: BlockId,
+}
+
+/// Closes the water of rivers and lakes from the caves the built-in carvers cut below it.
+#[derive(Debug)]
+pub(crate) struct WaterSeal {
     sea_level: i32,
     water: BlockId,
     air: BlockId,
@@ -218,6 +232,95 @@ impl WaterHook {
     /// water as air: water beside solid ground turns to rock unseen, none is left open.
     fn ring_open(&self, column: Column, y: i32) -> bool {
         y >= self.sea_level && (column.top == DRY || y > column.top)
+    }
+}
+
+impl WaterSeal {
+    /// The seal of `model`'s water.
+    pub(crate) fn new(model: &Model, resolver: &dyn Resolver) -> soulgen_core::Result<Self> {
+        Ok(Self {
+            sea_level: model.sea_level(),
+            water: resolver.block("minecraft:water")?,
+            air: resolver.block("minecraft:air")?,
+            stone: resolver.block("minecraft:stone")?,
+        })
+    }
+
+    /// Turns the air beside the water at `(x, y, z)` of the chunk to stone.
+    fn seal_sides(&self, chunk: &mut ChunkData<'_>, x: usize, y: i32, z: usize) {
+        for (dx, dz) in SIDES {
+            let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
+            if let (Ok(nx), Ok(nz)) = (usize::try_from(nx), usize::try_from(nz))
+                && chunk.get(nx, y, nz) == Some(self.air)
+            {
+                chunk.set(nx, y, nz, self.stone);
+            }
+        }
+    }
+}
+
+impl Hook for WaterSeal {
+    fn step(&self) -> Step {
+        Step::Surface
+    }
+
+    /// Walks each column down from the sky to its first solid block, layer by layer: air right
+    /// below water above the sea turns to stone, and so does air beside it below its surface.
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        // Per column: Y of its water's surface, `DRY` while none was met, `DONE` once solid.
+        const DONE: i32 = i32::MAX;
+        if chunk.width() != 16 {
+            return;
+        }
+        let mut surface = [DRY; 256];
+        let mut left = surface.len();
+        let mut started = false;
+        let height = i32::try_from(chunk.height).unwrap_or(0);
+        for y in (chunk.min_y..chunk.min_y + height).rev() {
+            if !started {
+                // The sky's layers, skipped whole (`fold` without an early exit vectorizes).
+                let base = usize::try_from(y - chunk.min_y).unwrap_or(0) * 256;
+                let empty = chunk
+                    .blocks
+                    .get(base..base + 256)
+                    .is_some_and(|layer| layer.iter().fold(0, |a, &b| a | (b ^ self.air.0)) == 0);
+                if empty {
+                    continue;
+                }
+                started = true;
+            }
+            for (k, s) in surface.iter_mut().enumerate() {
+                if *s == DONE {
+                    continue;
+                }
+                let (x, z) = (k % 16, k / 16);
+                let block = chunk.get(x, y, z);
+                let done = if block == Some(self.water) {
+                    if *s == DRY {
+                        *s = y;
+                    }
+                    if y < *s {
+                        self.seal_sides(chunk, x, y, z);
+                    }
+                    // The sea's water is the aquifers'.
+                    *s < self.sea_level
+                } else if block == Some(self.air) {
+                    if *s != DRY {
+                        chunk.set(x, y, z, self.stone);
+                    }
+                    *s != DRY
+                } else {
+                    true
+                };
+                if done {
+                    *s = DONE;
+                    left -= 1;
+                }
+            }
+            if left == 0 {
+                break;
+            }
+        }
     }
 }
 
@@ -510,5 +613,75 @@ mod tests {
                 &bad[..bad.len().min(8)]
             );
         }
+    }
+
+    /// Where the built-in carvers cut a cave right under and beside a river's shallow bed
+    /// (only rock, never water, as they do), the seal closes the water again: no water above
+    /// air, none open beside below its surface.
+    #[test]
+    fn caves_stay_closed_under_water() {
+        let model = Arc::new(Model::new(&Config::default(), WorldSeed::new(7)).unwrap());
+        let hook = WaterHook::new(&model, ColumnOwner::unique(), &Ids).unwrap();
+        let seal = WaterSeal::new(&model, &Ids).unwrap();
+        let bodies = inland(&model);
+        let reach = bodies
+            .reaches
+            .iter()
+            .find(|r| r.order >= 2 && r.fall.is_none() && r.level[1] > 70.0 && r.width[0] > 4.0)
+            .unwrap();
+        let [px, pz] = reach.point(0.5).map(|v| to_i32_f(v.floor()));
+        let top = water_top(reach.level_at(0.5));
+        let pos = ChunkPos {
+            x: px >> 4,
+            z: pz >> 4,
+        };
+        let mut chunk = terrain(&hook, pos);
+        let mut data = chunk.data();
+        hook.run(&mut data);
+        // A cave of radius 10 around the river's middle from 6 blocks below its water's top.
+        let mut carved = 0;
+        for z in 0..16 {
+            for x in 0..16 {
+                let (dx, dz) = (pos.x * 16 + to_i32(x) - px, pos.z * 16 + to_i32(z) - pz);
+                if dx * dx + dz * dz > 100 {
+                    continue;
+                }
+                for y in top - 6..=top {
+                    if data.get(x, y, z) == Some(BlockId(STONE)) {
+                        data.set(x, y, z, BlockId(AIR));
+                        carved += 1;
+                    }
+                }
+            }
+        }
+        assert!(carved > 0);
+        seal.run(&mut data);
+        let mut bad = Vec::new();
+        for z in 0..16 {
+            for x in 0..16 {
+                let surface = (hook.sea_level..320)
+                    .rev()
+                    .find(|&y| data.get(x, y, z) == Some(BlockId(WATER)));
+                for y in hook.sea_level..=surface.unwrap_or(hook.sea_level) {
+                    if data.get(x, y, z) != Some(BlockId(WATER)) {
+                        continue;
+                    }
+                    let open = surface.is_some_and(|s| y < s)
+                        && SIDES.iter().any(|&(dx, dz)| {
+                            let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
+                            match (usize::try_from(nx), usize::try_from(nz)) {
+                                (Ok(nx), Ok(nz)) if nx < 16 && nz < 16 => {
+                                    data.get(nx, y, nz) == Some(BlockId(AIR))
+                                }
+                                _ => false,
+                            }
+                        });
+                    if open || data.get(x, y - 1, z) == Some(BlockId(AIR)) {
+                        bad.push([to_i32(x), y, to_i32(z)]);
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} open water blocks: {bad:?}", bad.len());
     }
 }

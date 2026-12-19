@@ -19,9 +19,10 @@ const CHUNK_VOLUME: f64 = 16.0 * 16.0 * 384.0;
 /// The diamond ore blocks, counted together for the diamond rule.
 const DIAMONDS: &[&str] = &["minecraft:diamond_ore", "minecraft:deepslate_diamond_ore"];
 
-/// The fewest blocks of an ore the Vanilla rate predicts for the world before its absence counts
-/// as missing; below, the world is too small to tell.
-const MIN_EXPECTED_ORES: f64 = 10.0;
+/// The fewest blocks of an ore, or of a natural block in a biome, the Vanilla rate predicts for
+/// the world before its absence counts as missing; below, the world is too small to tell
+/// (Vanilla itself lacks a block it should have 10 of in under 1 of 20000 such samples).
+const MIN_EXPECTED: f64 = 10.0;
 
 /// The rules for a world's ores against the Vanilla baseline.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -114,6 +115,9 @@ pub(crate) struct Totals {
     /// Natural inventory blocks not found in their biome although the Vanilla baseline has
     /// them there (all missing ones without a baseline).
     pub(crate) missing_blocks: usize,
+    /// Natural inventory blocks not found in their biome that the Vanilla baseline has there,
+    /// but too rarely to expect one in the world's volume of the biome.
+    pub(crate) unsampled: usize,
     /// Natural inventory blocks not found in their biome that the Vanilla baseline lacks too.
     pub(crate) missing_rare: usize,
     /// Blocks found in the world that no biome of the inventory has.
@@ -139,8 +143,12 @@ impl Totals {
 
 /// One biome's comparison.
 struct BiomeCheck<'a> {
-    /// Natural blocks not found that the baseline has in the biome.
-    missing: Vec<&'a str>,
+    /// Natural blocks not found that the baseline has in the biome, often enough to expect
+    /// [`MIN_EXPECTED`] in the world's volume of it, with the number expected.
+    missing: Vec<String>,
+    /// Natural blocks not found that the baseline has in the biome, too rarely to expect
+    /// [`MIN_EXPECTED`] in the world's volume of it.
+    unsampled: Vec<String>,
     /// Natural blocks not found that the baseline lacks in the biome too.
     rare: Vec<&'a str>,
     /// Blocks found that the biome's inventory lacks, with their counts.
@@ -158,11 +166,23 @@ fn check<'a>(
     // worlds would fail otherwise.
     let sample = baseline.and_then(|b| b.biomes.get(biome));
     let in_vanilla = |block: &str| sample.is_none_or(|counts| counts.blocks.contains_key(block));
-    let (missing, rare) = entry
+    let (in_sample, rare): (Vec<&String>, Vec<&String>) = entry
         .natural
         .keys()
         .filter(|block| !counts.blocks.contains_key(*block))
         .partition(|block| in_vanilla(block));
+    // What Vanilla's rate in the biome predicts for the world's volume of it (no sample: enough).
+    let chunks = ratio(counts.volume, 1) / CHUNK_VOLUME;
+    let expected = |block: &str| {
+        sample.map_or(f64::INFINITY, |s| {
+            ratio(s.blocks.get(block).copied().unwrap_or(0), 1) / s.chunks.max(f64::MIN_POSITIVE)
+                * chunks
+        })
+    };
+    let named = |block: &String| format!("{} ({:.1})", short(block), expected(block));
+    let (missing, unsampled): (Vec<&String>, Vec<&String>) = in_sample
+        .into_iter()
+        .partition(|block| expected(block) >= MIN_EXPECTED);
     let from_elsewhere = counts
         .blocks
         .iter()
@@ -175,11 +195,20 @@ fn check<'a>(
         .collect();
     let short_all = |blocks: Vec<&'a String>| blocks.into_iter().map(|b| short(b)).collect();
     BiomeCheck {
-        missing: short_all(missing),
+        missing: missing.into_iter().map(named).collect(),
+        unsampled: unsampled.into_iter().map(named).collect(),
         rare: short_all(rare),
         from_elsewhere,
     }
 }
+
+/// The head of the biome table.
+const BIOME_TABLE: &str = "## Biomes\n\n*Share*: of the world's volume. *Nearest*: blocks from spawn to the \
+     nearest chunk with the biome. *Missing*: not found although Vanilla's rate in the biome \
+     predicts at least 10 in its volume here (the number expected in brackets below). \
+     *Too little sampled*: Vanilla has it there, but too rarely to expect 10 in this volume.\n\n\
+     | Biome | Volume (chunks) | Share | Nearest | Natural found | Missing | Too little sampled \
+     | Missing, rare | From elsewhere |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n";
 
 /// Writes the report; returns it with its totals.
 pub(crate) fn render(
@@ -190,12 +219,7 @@ pub(crate) fn render(
     world: &str,
 ) -> (String, Totals) {
     let mut totals = Totals::default();
-    let mut table = String::from(
-        "## Biomes\n\n*Share*: of the world's volume. *Nearest*: blocks from spawn to the \
-         nearest chunk with the biome.\n\n\
-         | Biome | Volume (chunks) | Share | Nearest | Natural found | Missing | Missing, rare | \
-         From elsewhere |\n|---|---:|---:|---:|---:|---:|---:|---:|\n",
-    );
+    let mut table = String::from(BIOME_TABLE);
     let world_volume: u64 = scan.biomes.values().map(|counts| counts.volume).sum();
     let mut details = String::new();
     for (biome, entry) in &inventory.biomes {
@@ -203,33 +227,42 @@ pub(crate) fn render(
             totals.missing_biomes += 1;
             let _ = writeln!(
                 table,
-                "| {} | 0 | 0 % | – | – | not in world | – | – |",
+                "| {} | 0 | 0 % | – | – | not in world | – | – | – |",
                 short(biome)
             );
             continue;
         };
         let result = check(biome, entry, counts, baseline);
         totals.missing_blocks += result.missing.len();
+        totals.unsampled += result.unsampled.len();
         totals.missing_rare += result.rare.len();
-        let found = entry.natural.len() - result.missing.len() - result.rare.len();
+        let found =
+            entry.natural.len() - result.missing.len() - result.unsampled.len() - result.rare.len();
         let _ = writeln!(
             table,
-            "| {} | {:.1} | {:.2} % | {:.0} | {found}/{} | {} | {} | {} |",
+            "| {} | {:.1} | {:.2} % | {:.0} | {found}/{} | {} | {} | {} | {} |",
             short(biome),
             ratio(counts.volume, 1) / CHUNK_VOLUME,
             ratio(counts.volume, world_volume) * 100.0,
             counts.nearest(),
             entry.natural.len(),
             result.missing.len(),
+            result.unsampled.len(),
             result.rare.len(),
             result.from_elsewhere.len(),
         );
         if !(result.missing.is_empty()
+            && result.unsampled.is_empty()
             && result.rare.is_empty()
             && result.from_elsewhere.is_empty())
         {
             let _ = writeln!(details, "### {}\n", short(biome));
-            list(&mut details, "Missing", &result.missing);
+            list(&mut details, "Missing (expected)", &result.missing);
+            list(
+                &mut details,
+                "Too little sampled (expected)",
+                &result.unsampled,
+            );
             list(&mut details, "Missing, rare", &result.rare);
             list(&mut details, "From elsewhere", &result.from_elsewhere);
             details.push('\n');
@@ -237,7 +270,7 @@ pub(crate) fn render(
     }
     for biome in scan.biomes.keys() {
         if !inventory.biomes.contains_key(biome) {
-            let _ = writeln!(table, "| {biome} (not in inventory) | | | | | | | |");
+            let _ = writeln!(table, "| {biome} (not in inventory) | | | | | | | | |");
         }
     }
     let unknown = unknown_blocks(scan, inventory);
@@ -262,13 +295,15 @@ pub(crate) fn render(
     let _ = write!(
         out,
         "**Summary:** {} of {} biomes in the world. Natural blocks not found in their biome: \
-         {} that Vanilla has there (*missing*), {} that the Vanilla sample lacks there too \
+         {} that Vanilla has there (*missing*), {} that Vanilla has there too rarely to expect \
+         here (*too little sampled*), {} that the Vanilla sample lacks there too \
          (*missing, rare*; see the baseline's volume of the biome). {} blocks of the world are in no biome of the inventory.\n\n\
          *From elsewhere*: found in a biome, neither natural nor from its structures there \
          (features and structures reaching over a biome border, or gaps of the inventory).\n\n",
         inventory.biomes.len() - totals.missing_biomes,
         inventory.biomes.len(),
         totals.missing_blocks,
+        totals.unsampled,
         totals.missing_rare,
         totals.unknown_blocks,
     );
@@ -305,8 +340,9 @@ fn checks(
         "Natural blocks per biome",
         totals.missing_blocks == 0,
         &format!(
-            "{} missing that Vanilla has there; {} more the Vanilla sample lacks too (not counted)",
-            totals.missing_blocks, totals.missing_rare
+            "{} missing that Vanilla has there; not counted: {} Vanilla has there too rarely to \
+             expect 10 in this world, {} the Vanilla sample lacks too",
+            totals.missing_blocks, totals.unsampled, totals.missing_rare
         ),
     );
     if let Some(baseline) = baseline {
@@ -396,7 +432,7 @@ fn ore_rules(
         {
             continue;
         }
-        if vanilla.per_chunk * chunks >= MIN_EXPECTED_ORES {
+        if vanilla.per_chunk * chunks >= MIN_EXPECTED {
             missing.push(short(block));
         } else {
             too_few_chunks.push(short(block));

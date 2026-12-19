@@ -16,7 +16,7 @@ then not match old ones).
 
 Top level: `version` (`u32`, default `1`): the format version; files may leave it out.
 
-Built-in presets: `default`.
+Built-in presets: `default`, `calm`.
 
 ## `[continents]`
 
@@ -116,6 +116,16 @@ biome of each kind is about this factor farther away than in Vanilla.
 
 Type `f64`, default `3.0`, range `0.5..=12.0`.
 
+### `climate.glades`
+
+Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
+300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
+forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds
+none where no glade fits inside one biome, away from its borders, or where its biome
+has no glades. 0 turns them off.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
 ## `[landforms]`
 
 Landforms: the shapes of land and how they merge. Where each one grows follows the
@@ -172,7 +182,14 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of the gentle swells, in blocks.
 
-Type `f64`, default `12.0`, range `0.0..=48.0`.
+Type `f64`, default `18.0`, range `0.0..=48.0`.
+
+### `landforms.plains.downs_blocks`
+
+Height of the rolling downs that break up the plains in places, in blocks; 0 keeps
+every plain gentle.
+
+Type `f64`, default `52.0`, range `0.0..=96.0`.
 
 ### `landforms.hills`
 
@@ -196,13 +213,13 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of the highest hills above their valleys, in blocks.
 
-Type `f64`, default `40.0`, range `4.0..=120.0`.
+Type `f64`, default `100.0`, range `4.0..=160.0`.
 
 ### `landforms.hills.size_blocks`
 
 Distance between neighbouring hilltops, in blocks.
 
-Type `f64`, default `280.0`, range `64.0..=2048.0`.
+Type `f64`, default `240.0`, range `64.0..=2048.0`.
 
 ### `landforms.mountains`
 
@@ -234,6 +251,13 @@ Distance between neighbouring ridges, in blocks.
 
 Type `f64`, default `760.0`, range `128.0..=4096.0`.
 
+### `landforms.mountains.aretes`
+
+How sharp the crests are: 0 rounds them off, 1 makes knife-edged arêtes with horns
+where two ridges meet.
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
 ### `landforms.plateaus`
 
 Plateaus: tablelands with flat tops and cliff edges, in steps.
@@ -256,7 +280,7 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of the highest tableland above the land around it, in blocks.
 
-Type `f64`, default `64.0`, range `8.0..=180.0`.
+Type `f64`, default `96.0`, range `8.0..=180.0`.
 
 ### `landforms.plateaus.steps`
 
@@ -292,7 +316,7 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of the highest mesas above the desert floor, in blocks.
 
-Type `f64`, default `60.0`, range `8.0..=160.0`.
+Type `f64`, default `84.0`, range `8.0..=160.0`.
 
 ### `landforms.mesas.terrace_blocks`
 
@@ -328,7 +352,7 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Depth of the main canyons below the table they cut, in blocks.
 
-Type `f64`, default `60.0`, range `8.0..=160.0`.
+Type `f64`, default `80.0`, range `8.0..=160.0`.
 
 ### `landforms.canyons.width_blocks`
 
@@ -359,7 +383,7 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of the tallest towers above the lowland, in blocks.
 
-Type `f64`, default `80.0`, range `16.0..=180.0`.
+Type `f64`, default `100.0`, range `16.0..=180.0`.
 
 ### `landforms.karst.spacing_blocks`
 
@@ -404,6 +428,107 @@ Type `f64`, default `230.0`, range `64.0..=300.0`.
 Distance between neighbouring summits, in blocks.
 
 Type `f64`, default `1100.0`, range `256.0..=4096.0`.
+
+### `landforms.escarpments`
+
+Escarpments: long cliff steps where plains meet hill country, the land rising gently
+behind each scarp.
+
+Table (`EscarpmentsOptions`).
+
+### `landforms.escarpments.enabled`
+
+Whether escarpments grow.
+
+Type `bool`, default `true`.
+
+### `landforms.escarpments.share`
+
+How much ground escarpments claim from plains and hills, as a factor on their weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.escarpments.step_blocks`
+
+Height of one step (a scarp and the rise behind it), in blocks.
+
+Type `f64`, default `40.0`, range `8.0..=96.0`.
+
+### `landforms.escarpments.scarp`
+
+Share of a step that is the steep scarp; the rest rises gently behind it.
+
+Type `f64`, default `0.7`, range `0.2..=1.0`.
+
+### `landforms.escarpments.size_blocks`
+
+Distance between neighbouring scarps, in blocks.
+
+Type `f64`, default `1400.0`, range `256.0..=4096.0`.
+
+### `landforms.tepuis`
+
+Tepuis: an exaggerated form of table mountains, sheer-walled and flat-topped,
+standing alone over the hills and plains of warm land (jungles, savannas).
+
+Table (`TepuisOptions`).
+
+### `landforms.tepuis.enabled`
+
+Whether tepuis grow.
+
+Type `bool`, default `true`.
+
+### `landforms.tepuis.height_blocks`
+
+Height of the tallest tepuis' tops above the land's base height (hills reach about
+half of it), in blocks.
+
+Type `f64`, default `140.0`, range `24.0..=220.0`.
+
+### `landforms.tepuis.spacing_blocks`
+
+Distance between neighbouring tepuis, in blocks.
+
+Type `f64`, default `800.0`, range `256.0..=4096.0`.
+
+### `landforms.tepuis.density`
+
+Share of places between 0 and 1 that hold a tepui.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `landforms.dunes`
+
+Dune seas: long sand dunes with steep slip faces, aligned by the wind, in the
+flat land of hot, dry deserts.
+
+Table (`DunesOptions`).
+
+### `landforms.dunes.enabled`
+
+Whether dune seas grow.
+
+Type `bool`, default `true`.
+
+### `landforms.dunes.share`
+
+How much ground dune seas claim from the plains of hot deserts, as a factor on their
+weight.
+
+Type `f64`, default `1.0`, range `0.0..=8.0`.
+
+### `landforms.dunes.height_blocks`
+
+Height of the tallest dunes above the corridors between them, in blocks.
+
+Type `f64`, default `30.0`, range `4.0..=64.0`.
+
+### `landforms.dunes.spacing_blocks`
+
+Distance between neighbouring dune crests, in blocks.
+
+Type `f64`, default `150.0`, range `32.0..=1024.0`.
 
 ## `[rivers]`
 
@@ -567,7 +692,7 @@ Type `f64`, default `0.9`, range `0.0..=1.0`.
 Height difference within a site, in blocks, up to which it is levelled fully;
 above it levelling fades out and stops at twice this, so mountains stay rugged.
 
-Type `f64`, default `40.0`, range `1.0..=256.0`.
+Type `f64`, default `48.0`, range `1.0..=256.0`.
 
 ### `sites.villages`
 
@@ -1048,6 +1173,116 @@ Type `f64`, default `12.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
+
+## `[wonders]`
+
+Wonders: the sited highlights of the landscape, by tier.
+
+### `wonders.highlight`
+
+Highlights: floating islands, volcanoes, giant arches, crystal fields; about one per
+square kilometre.
+
+Table (`TierOptions`).
+
+### `wonders.highlight.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `wonders.highlight.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `1024`, range `64..=65536`.
+
+### `wonders.highlight.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `wonders.highlight.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `wonders.highlight.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `5.0`, range `1.0..=64.0`.
+
+### `wonders.highlight.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `wonders.highlight.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `300`, range `16..=16384`.
+
+### `wonders.legendary`
+
+Legendary wonders: a floating archipelago, a world tree, a caldera lake; about one
+per 64 km².
+
+Table (`TierOptions`).
+
+### `wonders.legendary.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `wonders.legendary.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `8192`, range `64..=65536`.
+
+### `wonders.legendary.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `wonders.legendary.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `wonders.legendary.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `3.0`, range `1.0..=64.0`.
+
+### `wonders.legendary.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `wonders.legendary.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `1024`, range `16..=16384`.
 
 ## `[surface]`
 

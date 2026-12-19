@@ -57,7 +57,13 @@ fn only(name: &str) -> TreesConfig {
 }
 
 /// Each species on a plot of a biome it grows in, with the blocks of its Vanilla counterpart.
-const CASES: [(&str, &str, Ground, &[&str]); 13] = [
+const CASES: [(&str, &str, Ground, &[&str]); 14] = [
+    (
+        "oak",
+        "wooded_badlands",
+        Ground::Grass,
+        &["oak_log", "oak_leaves", "leaf_litter", "vine"],
+    ),
     (
         "oak",
         "forest",

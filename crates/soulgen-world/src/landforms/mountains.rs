@@ -19,6 +19,9 @@ soulgen_config::options! {
         pub height_blocks: f64 = 210.0, 16.0..=280.0;
         /// Distance between neighbouring ridges, in blocks.
         pub size_blocks: f64 = 760.0, 128.0..=4096.0;
+        /// How sharp the crests are: 0 rounds them off, 1 makes knife-edged arêtes with horns
+        /// where two ridges meet.
+        pub aretes: f64 = 0.8, 0.0..=1.0;
     }
 }
 
@@ -27,17 +30,21 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
     let size = options.size_blocks;
     Member::new(options.enabled, options.share, || Mountains {
         ridges: at.fractal("landform.mountains", 7, size),
+        cross_ridges: at.fractal("landform.mountains.cross", 4, size * 0.8),
         massifs: at.fractal("landform.mountains.massifs", 3, size * 3.0),
         foothills: at.fractal("landform.mountains.foothills", 4, size / 3.0),
         rough: at.fractal("landform.mountains.rough", 4, size / 12.0),
         warp: at.warp("landform.mountains.warp", size, 0.3),
         height: options.height_blocks,
+        aretes: options.aretes,
     })
 }
 
 #[derive(Debug)]
 struct Mountains {
     ridges: Fractal,
+    /// A second set of ridges: horns rise where it crosses the first.
+    cross_ridges: Fractal,
     /// Which parts of a range carry its highest summits.
     massifs: Fractal,
     /// Rough ground between the ridges.
@@ -46,7 +53,13 @@ struct Mountains {
     rough: Fractal,
     warp: Warp,
     height: f64,
+    aretes: f64,
 }
+
+/// Height of an arête's knife edge above the rounded crest, as a share of the range's height.
+const KNIFE: f64 = 0.25;
+/// Height of a horn above the crests it joins, as a share of the range's height.
+const HORN: f64 = 0.3;
 
 impl Landform for Mountains {
     fn name(&self) -> &'static str {
@@ -62,7 +75,13 @@ impl Landform for Mountains {
     fn height(&self, at: &ColumnContext) -> f32 {
         let site = Site::of(at);
         let (x, z) = self.warp.warp2(at.x, at.z);
-        let crest = smoothstep(0.3, 0.9, self.ridges.ridged2(x, z));
+        let ridge = self.ridges.ridged2(x, z);
+        let crest = smoothstep(0.3, 0.9, ridge);
+        // Arêtes: a knife edge on top of the rounded crests, following the ridged noise's own
+        // sharp crest line; horns where a second set of ridges crosses the first.
+        let knife = ((ridge - 0.65) / 0.35).max(0.0);
+        let cross = smoothstep(0.5, 1.0, self.cross_ridges.ridged2(x, z));
+        let aretes = self.aretes * (KNIFE * knife + HORN * (crest * cross).powi(3));
         let massif = (0.75 + 0.5 * stretched(&self.massifs, at.x, at.z)).clamp(0.35, 1.0);
         let foothills = 0.5 + 0.5 * stretched(&self.foothills, x, z);
         // Ranges rise gradually from the edge of their region towards the lowest erosion: no
@@ -75,8 +94,9 @@ impl Landform for Mountains {
             * (0.6 + 0.4 * site.inland);
         // The whole range stands raised; ridges and summits rise from that.
         let rough = stretched(&self.rough, x, z);
-        let shape =
-            massif * (0.25 + 0.75 * crest * crest) + 0.08 * foothills + 0.07 * crest * rough;
+        let shape = massif * (0.25 + 0.75 * crest * crest + aretes)
+            + 0.08 * foothills
+            + 0.07 * crest * rough;
         crate::to_f32(self.height * lift * shape)
     }
 }

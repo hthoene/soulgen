@@ -2,11 +2,11 @@
 //!
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
-//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`terrain`] →
-//! [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in features, [`spawn`]
-//! picks where a new world's spawn search starts. [`model`] composes the first ones into the
-//! world model's 2D fields, which tools sample without a server. [`config::schema`] lists the
-//! modules' configuration sections.
+//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
+//! [`terrain`] → [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in
+//! features, [`spawn`] picks where a new world's spawn search starts. [`model`] composes the
+//! first ones into the world model's 2D fields, which tools sample without a server.
+//! [`config::schema`] lists the modules' configuration sections.
 
 #![forbid(unsafe_code)]
 
@@ -23,6 +23,7 @@ pub mod spawn;
 pub mod surface;
 pub mod terrain;
 pub mod tuning;
+pub mod wonders;
 
 use std::sync::Arc;
 
@@ -55,6 +56,7 @@ pub fn build(
         pipeline.add_density(density);
     }
     pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    pipeline.add_hook(Box::new(terrain::WaterSeal::new(&model, resolver)?));
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     pipeline.add_hook(Box::new(surface::SurfaceHook::new(

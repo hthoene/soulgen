@@ -9,11 +9,14 @@
 
 use std::fmt::Debug;
 
-use soulgen_noise::hash::mix64;
+use soulgen_noise::hash::{self, mix64};
 
+use crate::block::BlockId;
 use crate::field::{ColumnSample, FieldSet, WorldModel};
+use crate::object::{Extent, Ground, LargeObject, OBJECT_PARAMS, Object};
 use crate::role::Bounds;
 use crate::sculpt::{Aabb, Blend, SCULPTURE_PARAMS, Sculpt, Sculpture};
+use crate::tree::{Canvas, Layer};
 
 /// A platform-independent hash of a sequence of values, by their bits.
 #[derive(Debug, Clone, Copy)]
@@ -145,6 +148,116 @@ impl Sculpt for Ball {
         let d = (0..3).map(|a| (pos[a] - s.params[a]).powi(2)).sum::<f32>();
         s.params[3] - d.sqrt()
     }
+}
+
+/// Large objects for tests and demos of [`crate::object`]: giant toadstools, a stem standing on
+/// the model's ground under a wavy domed cap, wider than the populate step reaches. Each
+/// object's `params` are the ground height at its centre and the radius of its cap.
+#[derive(Debug, Clone)]
+pub struct Toadstool {
+    /// The columns of the stems' centres.
+    pub at: Vec<[i32; 2]>,
+    /// The radius of the caps, in blocks (at least 4).
+    pub radius: i32,
+    /// The block of the stems.
+    pub stem: BlockId,
+    /// The block of the caps.
+    pub cap: BlockId,
+}
+
+impl Toadstool {
+    /// How far its stem reaches below the ground at its centre, at most: down a slope.
+    const ROOT: i32 = 16;
+}
+
+impl LargeObject for Toadstool {
+    fn name(&self) -> &'static str {
+        "toadstool"
+    }
+
+    fn objects(&self, area: [i32; 4], model: &dyn WorldModel, found: &mut dyn FnMut(Object)) {
+        let r = self.radius.max(4);
+        for &[x, z] in &self.at {
+            let reach = r + r / 4;
+            let near = Extent {
+                min: [x - reach, 0, z - reach],
+                max: [x + reach, 0, z + reach],
+            };
+            if !near.overlaps(area) {
+                continue;
+            }
+            let ground = model.column(x, z).height;
+            let base = block(ground);
+            let mut params = [0.0; OBJECT_PARAMS];
+            params[0] = ground;
+            params[1] = f32::from(i16::try_from(r).unwrap_or(i16::MAX));
+            found(Object {
+                extent: Extent {
+                    min: [near.min[0], base - Self::ROOT, near.min[2]],
+                    max: [near.max[0], base + 3 * r, near.max[2]],
+                },
+                seed: hash::at2(0x70ad, x, z),
+                params,
+            });
+        }
+    }
+
+    fn draw(&self, object: &Object, ground: &Ground<'_>, canvas: &mut Canvas<'_, '_>) {
+        let Some([x0, z0, x1, z1]) = object.extent.within(canvas.clip()) else {
+            return;
+        };
+        let e = &object.extent;
+        let (r, base) = (object.params[1], block(object.params[0]));
+        let (cx, cz) = (
+            i32::midpoint(e.min[0], e.max[0]),
+            i32::midpoint(e.min[2], e.max[2]),
+        );
+        let crown = base + 2 * block(r);
+        let phase = hash::unit(object.seed);
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let (dx, dz) = (f64::from(x - cx), f64::from(z - cz));
+                let d = dx.hypot(dz);
+                if d <= f64::from(r) / 4.0 {
+                    let floor = ground
+                        .height(x, z)
+                        .map_or(base, block)
+                        .max(base - Self::ROOT);
+                    for y in floor..crown {
+                        canvas.place(x, y, z, self.stem, Layer::Log);
+                    }
+                }
+                // The cap's rim waves around it: five lobes, turned by the object's seed.
+                let angle = dz.atan2(dx) + std::f64::consts::TAU * phase;
+                let rim = f64::from(r) * (1.0 + 0.2 * (5.0 * angle).sin());
+                if d <= rim {
+                    let top =
+                        crown + block32((1.0 - (d / rim).powi(2)).sqrt() * f64::from(r) * 0.7);
+                    for y in (top - 2).max(crown)..=top {
+                        canvas.place(x, y, z, self.cap, Layer::Log);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The block holding height `y`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights stay far inside i32"
+)]
+fn block(y: f32) -> i32 {
+    y.floor() as i32
+}
+
+/// The block holding `v`, from a 64-bit value.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights stay far inside i32"
+)]
+fn block32(v: f64) -> i32 {
+    v.floor() as i32
 }
 
 /// A world model whose ground lies flat at the given height, for tests that need one.

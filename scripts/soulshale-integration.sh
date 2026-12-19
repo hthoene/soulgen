@@ -12,11 +12,10 @@ set -euo pipefail
 # The open PR branches, in merge order. A merged PR's branch is removed from this list; when
 # none is left, the dependency goes back to crates.io.
 BRANCHES=(
-    plugin-density-functions
-    generator-feature-rules
     generator-spawn
     plugin-populate-dense-chunks
     generator-regional-feature-rules
+    populate-batches-apart
 )
 TARGET=soulgen-integration
 

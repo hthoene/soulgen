@@ -520,3 +520,510 @@ Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for
 default continent).
 
 Type `u32`, default `8`, range `1..=64`.
+
+## `[sites]`
+
+Structure sites: level building ground where Vanilla's surface structures may start
+(villages, outposts, mansions, temples, igloos, swamp huts, camps), blended into the
+land.
+
+### `sites.enabled`
+
+Whether sites are shaped at all; without them structures sit on the bare terrain
+as in Vanilla.
+
+Type `bool`, default `true`.
+
+### `sites.flatness`
+
+How level a site's ground becomes: 0 leaves it as it is, 1 makes it flat; 0.9
+keeps a gentle tenth of the land's ups and downs.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `sites.max_relief_blocks`
+
+Height difference within a site, in blocks, up to which it is levelled fully;
+above it levelling fades out and stops at twice this, so mountains stay rugged.
+
+Type `f64`, default `40.0`, range `1.0..=256.0`.
+
+### `sites.villages`
+
+Villages (`minecraft:villages`): a town of up to about 80 blocks around its centre.
+
+Table (`SiteOptions`).
+
+### `sites.villages.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.villages.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `34`, range `2..=4096`.
+
+### `sites.villages.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.villages.salt`
+
+The set's `salt`.
+
+Type `i32`, default `10387312`.
+
+### `sites.villages.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.villages.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.villages.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.villages.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `48.0`, range `0.0..=128.0`.
+
+### `sites.villages.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `40.0`, range `4.0..=128.0`.
+
+### `sites.pillager_outposts`
+
+Pillager outposts (`minecraft:pillager_outposts`): a tower with its camp.
+
+Table (`SiteOptions`).
+
+### `sites.pillager_outposts.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.pillager_outposts.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.pillager_outposts.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.pillager_outposts.salt`
+
+The set's `salt`.
+
+Type `i32`, default `165745296`.
+
+### `sites.pillager_outposts.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.pillager_outposts.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `sites.pillager_outposts.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"legacy_type_1"`.
+
+### `sites.pillager_outposts.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `24.0`, range `0.0..=128.0`.
+
+### `sites.pillager_outposts.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `32.0`, range `4.0..=128.0`.
+
+### `sites.woodland_mansions`
+
+Woodland mansions (`minecraft:woodland_mansions`).
+
+Table (`SiteOptions`).
+
+### `sites.woodland_mansions.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.woodland_mansions.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `80`, range `2..=4096`.
+
+### `sites.woodland_mansions.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `20`, range `0..=4095`.
+
+### `sites.woodland_mansions.salt`
+
+The set's `salt`.
+
+Type `i32`, default `10387319`.
+
+### `sites.woodland_mansions.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `true`.
+
+### `sites.woodland_mansions.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.woodland_mansions.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.woodland_mansions.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `40.0`, range `0.0..=128.0`.
+
+### `sites.woodland_mansions.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `48.0`, range `4.0..=128.0`.
+
+### `sites.desert_pyramids`
+
+Desert pyramids (`minecraft:desert_pyramids`).
+
+Table (`SiteOptions`).
+
+### `sites.desert_pyramids.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.desert_pyramids.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.desert_pyramids.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.desert_pyramids.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357617`.
+
+### `sites.desert_pyramids.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.desert_pyramids.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.desert_pyramids.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.desert_pyramids.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `20.0`, range `0.0..=128.0`.
+
+### `sites.desert_pyramids.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `24.0`, range `4.0..=128.0`.
+
+### `sites.jungle_temples`
+
+Jungle temples (`minecraft:jungle_temples`).
+
+Table (`SiteOptions`).
+
+### `sites.jungle_temples.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.jungle_temples.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.jungle_temples.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.jungle_temples.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357619`.
+
+### `sites.jungle_temples.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.jungle_temples.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.jungle_temples.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.jungle_temples.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `16.0`, range `0.0..=128.0`.
+
+### `sites.jungle_temples.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `24.0`, range `4.0..=128.0`.
+
+### `sites.igloos`
+
+Igloos (`minecraft:igloos`).
+
+Table (`SiteOptions`).
+
+### `sites.igloos.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.igloos.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.igloos.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.igloos.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357618`.
+
+### `sites.igloos.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.igloos.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.igloos.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.igloos.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `10.0`, range `0.0..=128.0`.
+
+### `sites.igloos.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `16.0`, range `4.0..=128.0`.
+
+### `sites.swamp_huts`
+
+Swamp huts (`minecraft:swamp_huts`).
+
+Table (`SiteOptions`).
+
+### `sites.swamp_huts.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.swamp_huts.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `32`, range `2..=4096`.
+
+### `sites.swamp_huts.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.swamp_huts.salt`
+
+The set's `salt`.
+
+Type `i32`, default `14357620`.
+
+### `sites.swamp_huts.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.swamp_huts.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.swamp_huts.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.swamp_huts.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `10.0`, range `0.0..=128.0`.
+
+### `sites.swamp_huts.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `16.0`, range `4.0..=128.0`.
+
+### `sites.abandoned_camps`
+
+Abandoned camps (`minecraft:abandoned_camp`): a tent with its campfire.
+
+Table (`SiteOptions`).
+
+### `sites.abandoned_camps.enabled`
+
+Whether sites are shaped for this structure set.
+
+Type `bool`, default `true`.
+
+### `sites.abandoned_camps.spacing_chunks`
+
+The set's `spacing`: one candidate per square of this many chunks.
+
+Type `i32`, default `37`, range `2..=4096`.
+
+### `sites.abandoned_camps.separation_chunks`
+
+The set's `separation`: candidates keep this many chunks from the square's far edges.
+
+Type `i32`, default `8`, range `0..=4095`.
+
+### `sites.abandoned_camps.salt`
+
+The set's `salt`.
+
+Type `i32`, default `91231127`.
+
+### `sites.abandoned_camps.triangular`
+
+Whether the set's `spread_type` is `triangular` (candidates gather in the middle).
+
+Type `bool`, default `false`.
+
+### `sites.abandoned_camps.frequency`
+
+The set's `frequency`: share of candidates that may hold a start.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `sites.abandoned_camps.frequency_reduction`
+
+The set's `frequency_reduction_method` (`default` or `legacy_type_1`).
+
+Type `FrequencyReduction`, default `"default"`.
+
+### `sites.abandoned_camps.radius_blocks`
+
+Radius of the level ground around the start, in blocks.
+
+Type `f64`, default `12.0`, range `0.0..=128.0`.
+
+### `sites.abandoned_camps.blend_blocks`
+
+Width of the ring over which the level ground blends back into the land, in blocks.
+
+Type `f64`, default `20.0`, range `4.0..=128.0`.

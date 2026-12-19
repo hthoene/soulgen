@@ -62,6 +62,11 @@ const DELTA_APEX: f64 = 0.3;
 const DELTA_LENGTH: f64 = 2.2;
 const DELTA_SPREAD: f64 = 0.65;
 const DELTA_EDGE: f64 = 16.0;
+/// How far below a river's water the land beside its channel may lie, blocks: lower, the river
+/// would run raised above the land between walls, so its water falls before.
+const PERCH_BLOCKS: f64 = 2.0;
+/// Spacing of the samples along a reach where the land beside it is checked, blocks.
+const PERCH_STEP_BLOCKS: f64 = 3.0;
 
 soulgen_config::options! {
     /// Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys
@@ -250,8 +255,11 @@ impl Drainage {
     }
 
     fn plan(&self, cell: [i32; 2], land: &dyn Land) -> Arc<Option<Plan>> {
-        self.plans
-            .get_or_compute(cell, || Plan::compute(cell, land, &self.settings))
+        self.plans.get_or_compute(cell, || {
+            let mut plan = Plan::compute(cell, land, &self.settings)?;
+            settle_falls(&mut plan, &self.shape, land);
+            Some(plan)
+        })
     }
 
     fn sea(&self) -> WaterSample {
@@ -427,6 +435,90 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     }
     out.carve = ground - crate::to_f32(height);
     out
+}
+
+/// Moves each waterfall of `plan` upstream to where the land beside its river, as the rivers
+/// around carve it, first drops below the water above the fall: into the valley of the river it
+/// joins (whose floodplain the plan only estimates), past a dip between the lattice's nodes. So
+/// no river runs raised above the land on walls of rock: its water falls over the edge where
+/// the land drops. A terraced cascade whose upper steps would still run raised drops in fewer
+/// falls.
+fn settle_falls(plan: &mut Plan, shape: &Shape, land: &dyn Land) {
+    let (width, depth) = plan.size();
+    let mut settled = Vec::new();
+    for j in (0..).take(depth) {
+        let (first, row) = plan.row(j, 0, i32::MAX);
+        for (i, node) in (0..).zip(row) {
+            if node.kind != Kind::River || node.fall().is_none() {
+                continue;
+            }
+            let Some(reach) = plan.reach_at(i, j, *node) else {
+                continue;
+            };
+            if let Some((at, steps)) = settled_fall(plan, shape, land, &reach) {
+                settled.push((first + usize::try_from(i).unwrap_or(width), at, steps));
+            }
+        }
+    }
+    for (k, at, steps) in settled {
+        plan.settle_fall(k, at, steps);
+    }
+}
+
+/// Where the first waterfall of `reach` in `plan` lies and in how many falls it drops, if it
+/// must move: see [`settle_falls`].
+fn settled_fall(plan: &Plan, shape: &Shape, land: &dyn Land, reach: &Reach) -> Option<(f32, u8)> {
+    let first = reach.fall?;
+    let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
+    let length = (dx * dx + dz * dz).sqrt();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a few dozen samples"
+    )]
+    let n = (length / PERCH_STEP_BLOCKS).ceil().clamp(4.0, 64.0) as u32;
+    let at = |s: u32| f64::from(s) / f64::from(n);
+    // Per sample, how high the land or water beside the channel holds the river's water: the
+    // lower of both sides.
+    let mut holds = [f64::INFINITY; 64];
+    for (s, hold) in (0..n).zip(holds.iter_mut()) {
+        let t = at(s);
+        let ([ax, az], [bx, bz]) = (reach.point((t - 0.01).max(0.0)), reach.point(t + 0.01));
+        let (tx, tz) = (bx - ax, bz - az);
+        let norm = (tx * tx + tz * tz).sqrt().max(1e-9);
+        let [px, pz] = reach.point(t);
+        let off = reach.width_at(t) * 0.5 + BANK_BLOCKS + 1.0;
+        for side in [-1.0, 1.0] {
+            let (x, z) = (px - tz / norm * off * side, pz + tx / norm * off * side);
+            let ground = land.column(x, z).1;
+            let beside = column(plan, shape, x, z, ground);
+            let height = f64::from(ground - beside.carve);
+            *hold = hold.min(height.max(f64::from(beside.level)));
+        }
+    }
+    let raised = |r: &Reach| {
+        (0..n)
+            .zip(holds)
+            .find(|&(s, hold)| hold < f64::from(r.level_at(at(s))) - PERCH_BLOCKS)
+    };
+    raised(reach)?;
+    // The water falls before the first sample where the land beside lies below its upper level.
+    let top = f64::from(reach.level[0]) - PERCH_BLOCKS;
+    let moved = (0..n)
+        .zip(holds)
+        .find(|&(_, hold)| hold < top)
+        .map_or(first, |(s, _)| {
+            crate::to_f32(at(s.saturating_sub(1))).min(first)
+        });
+    let mut settled = *reach;
+    settled.fall = Some(moved);
+    for steps in (1..=reach.steps).rev() {
+        settled.steps = steps;
+        if raised(&settled).is_none() {
+            break;
+        }
+    }
+    Some((moved, settled.steps))
 }
 
 /// The land beside oxbow `reach` at `(x, z)` with `ground`: lowered to a flat floodplain around

@@ -11,9 +11,11 @@
 //! sink into a hillside. The built-in beard still fits each piece to the last block.
 //!
 //! A site is skipped where the land is too rugged ([`SitesConfig::max_relief_blocks`]:
-//! mountains stay mountains) or mostly under water (the structure would not start there).
-//! Whether the biome lets the structure start is Vanilla's decision; a site without a
-//! structure is just a level patch of land.
+//! mountains stay mountains) or where it lies in the sea (the structure would not start
+//! there). A flooded site whose climate is land's (a basin below sea level, a lake) is raised
+//! out of the water instead: Vanilla starts the structure by its biome and would set it on the
+//! water ([`Sites::dry`]). Whether the biome lets the structure start is Vanilla's decision; a
+//! site without a structure is just a level patch of land.
 //!
 //! Not here: the structures themselves, underground and ocean structures (they follow the
 //! built-in terrain and need no site). The drainage routes rivers around sites through
@@ -21,6 +23,7 @@
 
 use soulgen_config::{Options, Problems, Section};
 use soulgen_core::cache::Cache;
+use soulgen_core::role::WaterSample;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::gradient2;
 use soulgen_noise::hash::{at2, derive};
@@ -53,6 +56,20 @@ const WOBBLE_SIZE_BLOCKS: f64 = 40.0;
 /// How far a site's level ground bulges beyond its radius in lobes, as a share of it: never
 /// less than the radius, so structures keep their ground.
 const PAD_LOBES: f32 = 0.3;
+
+/// Continentalness below which the biome table chooses oceans: no land structure starts.
+const OCEAN_CONTINENTALNESS: f32 = -0.19;
+
+/// Blocks above the water a site that needs dry land is raised to.
+const DRY_BLOCKS: f32 = 2.0;
+
+/// Share of a site's edge profile from which its ground stands fully out of the water: the
+/// shore lies in the outer part of the blend ring.
+const DRY_EDGE: f32 = 0.3;
+
+/// How far the shore of a raised site wanders, as a share of [`DRY_EDGE`], and the sizes of
+/// its lobes and of its bays and points in blocks: a raised site is no round island.
+const SHORE_WANDER: (f32, [f64; 2]) = (0.85, [48.0, 14.0]);
 
 /// How the frequency of a structure set's candidates is reduced (`frequency_reduction_method`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -89,6 +106,9 @@ soulgen_config::options! {
         pub radius_blocks: f64 = 16.0, 0.0..=128.0;
         /// Width of the ring over which the level ground blends back into the land, in blocks.
         pub blend_blocks: f64 = 24.0, 4.0..=128.0;
+        /// Whether the structure needs dry land: a site in a lake or in a basin below sea
+        /// level is raised out of the water instead of left alone (swamp huts stand in it).
+        pub dry_land: bool = true;
     }
 }
 
@@ -140,8 +160,11 @@ soulgen_config::options! {
         pub jungle_temples: SiteOptions = SiteOptions::set(32, 8, 14_357_619, 16.0, 24.0);
         /// Igloos (`minecraft:igloos`).
         pub igloos: SiteOptions = SiteOptions::set(32, 8, 14_357_618, 10.0, 16.0);
-        /// Swamp huts (`minecraft:swamp_huts`).
-        pub swamp_huts: SiteOptions = SiteOptions::set(32, 8, 14_357_620, 10.0, 16.0);
+        /// Swamp huts (`minecraft:swamp_huts`): they stand on stilts in the water.
+        pub swamp_huts: SiteOptions = SiteOptions {
+            dry_land: false,
+            ..SiteOptions::set(32, 8, 14_357_620, 10.0, 16.0)
+        };
         /// Abandoned camps (`minecraft:abandoned_camp`): a tent with its campfire.
         pub abandoned_camps: SiteOptions = SiteOptions::set(37, 8, 91_231_127, 12.0, 20.0);
     }
@@ -193,6 +216,8 @@ pub struct Pad {
     blend: f32,
     /// Share of the way to `height` the core's ground moves, `0..=1`.
     strength: f32,
+    /// Whether its ground is raised out of the water ([`SiteOptions::dry_land`]).
+    dry: bool,
     /// Draws the lobes of its outline.
     seed: u64,
 }
@@ -237,6 +262,7 @@ struct Kind {
     reduction: FrequencyReduction,
     radius: f32,
     blend: f32,
+    dry: bool,
 }
 
 /// The structure sites of a world: immutable apart from the shared cache of site heights.
@@ -246,6 +272,7 @@ pub struct Sites {
     /// Minecraft's world seed, as the structure placement uses it.
     seed: i64,
     wobble_seed: u64,
+    shore_seed: u64,
     flatness: f32,
     max_relief: f32,
     sea_level: f32,
@@ -269,12 +296,14 @@ impl Sites {
                 reduction: k.frequency_reduction,
                 radius: crate::to_f32(k.radius_blocks),
                 blend: crate::to_f32(k.blend_blocks),
+                dry: k.dry_land,
             })
             .collect();
         Self {
             kinds,
             seed: seed.value(),
             wobble_seed: derive(seed.derive("sites"), "wobble"),
+            shore_seed: derive(seed.derive("sites"), "shore"),
             flatness: crate::to_f32(config.flatness),
             max_relief: crate::to_f32(config.max_relief_blocks),
             sea_level: crate::as_f32(sea_level),
@@ -282,8 +311,9 @@ impl Sites {
         }
     }
 
-    /// The sites that reach chunk (`cx`, `cz`); `ground` gives the land's height before sites.
-    pub fn near(&self, cx: i32, cz: i32, ground: &impl Fn(f64, f64) -> f32) -> Near {
+    /// The sites that reach chunk (`cx`, `cz`); `ground` gives the land's height before sites
+    /// and the climate's continentalness.
+    pub fn near(&self, cx: i32, cz: i32, ground: &impl Fn(f64, f64) -> (f32, f32)) -> Near {
         let mut near = Near::default();
         for (index, kind) in self.kinds.iter().enumerate() {
             let reach = blocks_to_chunks(kind.radius * (1.0 + PAD_LOBES) + kind.blend);
@@ -319,8 +349,39 @@ impl Sites {
             .fold(0.0, |w: f32, pad| w.max(self.pad_weight(pad, x, z)))
     }
 
+    /// `height` of block (`x`, `z`) raised out of `water` where a site in `near` needs dry
+    /// land: fully over the site's core, fading out in its blend ring. River channels stay: a
+    /// river a site could not route away still flows through.
+    pub fn dry(&self, x: i32, z: i32, height: f32, water: &WaterSample, near: &Near) -> f32 {
+        let target = water.level + DRY_BLOCKS;
+        if height >= target {
+            return height;
+        }
+        let profile = near
+            .pads()
+            .iter()
+            .filter(|pad| pad.dry)
+            .fold(0.0, |p: f32, pad| p.max(self.profile(pad, x, z)));
+        if profile <= 0.0 {
+            return height;
+        }
+        let [lobes, bays] = SHORE_WANDER
+            .1
+            .map(|size| gradient2(self.shore_seed, f64::from(x) / size, f64::from(z) / size));
+        let wander = 0.6 * lobes + 0.4 * bays;
+        let edge = DRY_EDGE * (1.0 + SHORE_WANDER.0 * crate::to_f32(wander));
+        let lift = (profile / edge).min(1.0) * (1.0 - water.river.clamp(0.0, 1.0));
+        height + (target - height) * lift
+    }
+
     /// How strongly `pad` levels block (`x`, `z`), `0..=1`.
     fn pad_weight(&self, pad: &Pad, x: i32, z: i32) -> f32 {
+        self.profile(pad, x, z) * pad.strength
+    }
+
+    /// The edge profile of `pad` at block (`x`, `z`): 1 in its core, falling to 0 across its
+    /// blend ring.
+    fn profile(&self, pad: &Pad, x: i32, z: i32) -> f32 {
         let (dx, dz) = (crate::as_f32(x) - pad.x, crate::as_f32(z) - pad.z);
         let most = pad.radius * (1.0 + PAD_LOBES) + pad.blend;
         let squared = dx * dx + dz * dz;
@@ -336,7 +397,7 @@ impl Sites {
         );
         let distance = squared.sqrt() + crate::to_f32(wobble) * 0.3 * pad.blend;
         let t = ((reach - distance) / pad.blend).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t) * pad.strength
+        t * t * (3.0 - 2.0 * t)
     }
 
     /// The site of `kind` in region (`rx`, `rz`), if it is shaped.
@@ -345,25 +406,26 @@ impl Sites {
         kind: &Kind,
         rx: i32,
         rz: i32,
-        ground: &impl Fn(f64, f64) -> f32,
+        ground: &impl Fn(f64, f64) -> (f32, f32),
     ) -> Option<Pad> {
         let (cx, cz) = self.candidate(kind, rx, rz)?;
         let (x, z) = (cx * 16 + 8, cz * 16 + 8);
         let (fx, fz) = (crate::as_f32(x), crate::as_f32(z));
         let mut heights = [0.0_f32; 1 + 2 * RING.len()];
-        if let Some(centre) = heights.first_mut() {
-            *centre = ground(f64::from(x), f64::from(z));
+        let (centre, continentalness) = ground(f64::from(x), f64::from(z));
+        if let Some(first) = heights.first_mut() {
+            *first = centre;
         }
         let rings = [kind.radius * 0.5, kind.radius.max(4.0)];
         let samples = rings
             .iter()
             .flat_map(|r| RING.iter().map(move |(ux, uz)| (ux * r, uz * r)));
         for ((dx, dz), h) in samples.zip(heights.iter_mut().skip(1)) {
-            *h = ground(f64::from(fx + dx), f64::from(fz + dz));
+            *h = ground(f64::from(fx + dx), f64::from(fz + dz)).0;
         }
-        let centre = heights.first().copied().unwrap_or_default();
         let wet = heights.iter().filter(|h| **h < self.sea_level).count();
-        if centre < self.sea_level + 1.0 || wet * 3 > heights.len() {
+        let flooded = centre < self.sea_level + 1.0 || wet * 3 > heights.len();
+        if flooded && (!kind.dry || continentalness < OCEAN_CONTINENTALNESS) {
             return None;
         }
         let (min, max, sum) = heights
@@ -383,6 +445,7 @@ impl Sites {
             radius: kind.radius,
             blend: kind.blend,
             strength,
+            dry: kind.dry,
             seed: at2(self.wobble_seed, x, z),
         })
     }
@@ -557,7 +620,7 @@ mod tests {
     #[test]
     fn sites_level_gentle_land_only() {
         let sites = sites(&SitesConfig::default());
-        let hills = |x: f64, z: f64| 80.0 + crate::to_f32((x * 0.05).sin() * 8.0 + z * 0.02);
+        let hills = |x: f64, z: f64| (80.0 + crate::to_f32((x * 0.05).sin() * 8.0 + z * 0.02), 0.3);
         let kind = sites.kinds[0];
         let (rx, rz) = (3, 5);
         let pad = sites.site(&kind, rx, rz, &hills).unwrap();
@@ -568,7 +631,7 @@ mod tests {
         #[expect(clippy::cast_possible_truncation, reason = "test positions")]
         let (x, z) = (pad.x as i32, pad.z as i32);
         let at = |dx: i32| {
-            let ground = hills(f64::from(x + dx), f64::from(z));
+            let ground = hills(f64::from(x + dx), f64::from(z)).0;
             (ground, sites.shape(x + dx, z, ground, &near))
         };
         let (ground, shaped) = at(10);
@@ -577,9 +640,66 @@ mod tests {
         assert_eq!(ground, shaped);
         assert!((sites.weight(x, z, &near) - pad.strength).abs() < 1e-6);
         assert_eq!(sites.weight(x + 200, z, &near), 0.0);
-        let mountains = |x: f64, z: f64| crate::to_f32((x * 0.1).sin() * 60.0 + z * 0.0) + 120.0;
+        let mountains =
+            |x: f64, z: f64| (crate::to_f32((x * 0.1).sin() * 60.0 + z * 0.0) + 120.0, 0.3);
         assert_eq!(sites.site(&kind, rx, rz, &mountains), None);
-        assert_eq!(sites.site(&kind, rx, rz, &|_, _| 40.0), None);
+        assert_eq!(sites.site(&kind, rx, rz, &|_, _| (40.0, -0.3)), None);
+    }
+
+    /// A flooded site on land (a basin below sea level, a lake) stands out of the water over
+    /// its core and slopes back under it beyond its blend ring; swamp huts and rivers stay in
+    /// the water.
+    #[test]
+    fn flooded_sites_on_land_stand_dry() {
+        let sites = sites(&SitesConfig::default());
+        let basin = |_: f64, _: f64| (56.0, 0.05);
+        let pad = sites.site(&sites.kinds[0], 3, 5, &basin).unwrap();
+        assert!(pad.height >= 65.0, "{pad:?}");
+        assert_eq!(sites.site(&sites.kinds[6], 3, 5, &basin), None);
+        let mut near = Near::default();
+        near.push(pad);
+        #[expect(clippy::cast_possible_truncation, reason = "test positions")]
+        let (x, z) = (pad.x as i32, pad.z as i32);
+        let height = |dx: i32, level: f32, river: f32| {
+            let shaped = sites.shape(x + dx, z, 56.0, &near);
+            let water = WaterSample {
+                level,
+                river,
+                carve: 0.0,
+            };
+            sites.dry(x + dx, z, shaped, &water, &near)
+        };
+        for dx in (0..60).step_by(4) {
+            assert!(height(dx, 63.0, 0.0) >= 64.0, "{dx}");
+            assert!(height(-dx, 70.0, 0.0) >= 71.0, "{dx}");
+        }
+        assert_eq!(height(200, 63.0, 0.0), 56.0);
+        assert!(height(0, 70.0, 1.0) < 70.0);
+    }
+
+    /// Villages of seed `soulgen` stand dry: one in a basin below sea level (#86), one in a
+    /// lake; only a river may cross them.
+    #[test]
+    fn villages_stand_on_dry_land() {
+        use soulgen_core::field::WorldModel;
+        let seed = WorldSeed::new(-2_022_051_715);
+        let model = crate::model::Model::new(&soulgen_config::Config::default(), seed).unwrap();
+        let sites = sites(&SitesConfig::default());
+        for (rx, rz) in [(-1, -9), (26, 5)] {
+            let (cx, cz) = sites.candidate(&sites.kinds[0], rx, rz).unwrap();
+            let (x, z) = (cx * 16 + 8, cz * 16 + 8);
+            for dz in (-56..=56).step_by(8) {
+                for dx in (-56..=56).step_by(8) {
+                    let c = model.column(x + dx, z + dz);
+                    assert!(
+                        dx * dx + dz * dz > 56 * 56 || c.river > 0.0 || c.height > c.water_level,
+                        "{},{}: {c:?}",
+                        x + dx,
+                        z + dz
+                    );
+                }
+            }
+        }
     }
 
     /// A file changing one option of a structure set keeps the set's other defaults.

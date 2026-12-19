@@ -854,6 +854,13 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `40.0`, range `4.0..=128.0`.
 
+### `sites.villages.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
+
 ### `sites.pillager_outposts`
 
 Pillager outposts (`minecraft:pillager_outposts`): a tower with its camp.
@@ -913,6 +920,13 @@ Type `f64`, default `24.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `32.0`, range `4.0..=128.0`.
+
+### `sites.pillager_outposts.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
 
 ### `sites.woodland_mansions`
 
@@ -974,6 +988,13 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `48.0`, range `4.0..=128.0`.
 
+### `sites.woodland_mansions.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
+
 ### `sites.desert_pyramids`
 
 Desert pyramids (`minecraft:desert_pyramids`).
@@ -1033,6 +1054,13 @@ Type `f64`, default `20.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `24.0`, range `4.0..=128.0`.
+
+### `sites.desert_pyramids.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
 
 ### `sites.jungle_temples`
 
@@ -1094,6 +1122,13 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `24.0`, range `4.0..=128.0`.
 
+### `sites.jungle_temples.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
+
 ### `sites.igloos`
 
 Igloos (`minecraft:igloos`).
@@ -1154,9 +1189,16 @@ Width of the ring over which the level ground blends back into the land, in bloc
 
 Type `f64`, default `16.0`, range `4.0..=128.0`.
 
+### `sites.igloos.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
+
 ### `sites.swamp_huts`
 
-Swamp huts (`minecraft:swamp_huts`).
+Swamp huts (`minecraft:swamp_huts`): they stand on stilts in the water.
 
 Table (`SiteOptions`).
 
@@ -1213,6 +1255,13 @@ Type `f64`, default `10.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `16.0`, range `4.0..=128.0`.
+
+### `sites.swamp_huts.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `false`.
 
 ### `sites.abandoned_camps`
 
@@ -1273,6 +1322,13 @@ Type `f64`, default `12.0`, range `0.0..=128.0`.
 Width of the ring over which the level ground blends back into the land, in blocks.
 
 Type `f64`, default `20.0`, range `4.0..=128.0`.
+
+### `sites.abandoned_camps.dry_land`
+
+Whether the structure needs dry land: a site in a lake or in a basin below sea
+level is raised out of the water instead of left alone (swamp huts stand in it).
+
+Type `bool`, default `true`.
 
 ## `[fantasy]`
 

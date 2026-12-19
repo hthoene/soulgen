@@ -1087,13 +1087,13 @@ Type `f64`, default `2.5`, range `0.0..=11.0`.
 
 Smallest size, in blocks (what is measured depends on the feature).
 
-Type `i32`, default `3`, range `1..=24`.
+Type `i32`, default `4`, range `1..=24`.
 
 ### `nature.boulders.max_size`
 
 Largest size, in blocks.
 
-Type `i32`, default `7`, range `1..=24`.
+Type `i32`, default `8`, range `1..=24`.
 
 ### `nature.erratics`
 

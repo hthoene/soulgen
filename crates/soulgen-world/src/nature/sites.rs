@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use soulgen_core::cache::Cache;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::tree::{Clearings, Disc};
 use soulgen_noise::hash::{self, mix64};
@@ -16,6 +17,11 @@ pub(super) const CELL: i32 = 48;
 pub(super) const MAX_RADIUS: i32 = 12;
 /// How far a site keeps from its cell's border: its radius and the ground it looks at.
 const INSET: i32 = MAX_RADIUS + 2;
+/// How far beyond its radius a feature keeps from the building ground of structures.
+const SITE_MARGIN: i32 = 4;
+/// Cells whose site is kept: those around a few generation fronts. Each entry holds one
+/// `Option<Site>` (about 56 bytes) besides the cache's own 64.
+const CACHE_CAPACITY: usize = 256;
 /// Chunks per cell.
 const CHUNKS_PER_CELL: f64 = 9.0;
 
@@ -86,8 +92,8 @@ impl Kind {
     }
 }
 
-/// Weights of the kinds (in the order of [`Kind::ALL`]) by landform, and a factor on the size of
-/// boulders, erratics and tors: rugged landforms have more and larger rocks.
+/// Weights of the kinds (in the order of [`Kind::ALL`]) by landform, and a factor on the range
+/// of sizes of boulders, erratics and tors: rugged landforms have more and larger rocks.
 const LANDFORMS: [(&str, [f64; 6], f64); 8] = [
     ("plains", [0.35, 1.0, 0.0, 0.0, 0.0, 0.0], 0.6),
     ("hills", [0.7, 0.4, 1.0, 0.0, 0.0, 0.25], 0.8),
@@ -133,6 +139,8 @@ pub struct Sites {
     most: f64,
     /// Smallest and largest size of each kind.
     sizes: [(i32, i32); 6],
+    /// The site of each cell asked for lately: every chunk around a cell asks for it.
+    cache: Cache<(i32, i32), Option<Site>>,
 }
 
 impl Sites {
@@ -145,6 +153,11 @@ impl Sites {
                 if options.enabled {
                     *o = w * options.frequency * CHUNKS_PER_CELL / 100.0;
                 }
+            }
+            // At most one feature per cell: where the kinds ask for more, each keeps its share.
+            let total: f64 = out.iter().sum();
+            if total > 1.0 {
+                out = out.map(|c| c / total);
             }
             (out, factor)
         };
@@ -172,6 +185,7 @@ impl Sites {
             other,
             most,
             sizes: features.map(|(_, o)| (o.min_size, o.max_size)),
+            cache: Cache::new(CACHE_CAPACITY),
         }
     }
 
@@ -182,6 +196,11 @@ impl Sites {
 
     /// The site of cell `(gx, gz)`, if it holds one.
     pub fn site(&self, gx: i32, gz: i32) -> Option<Site> {
+        *self.cache.get_or_compute((gx, gz), || self.compute(gx, gz))
+    }
+
+    /// The site of cell `(gx, gz)` from the seed and the world model.
+    fn compute(&self, gx: i32, gz: i32) -> Option<Site> {
         let h = hash::at2(self.seed, gx, gz);
         let draw = hash::unit(mix64(h ^ 0x517e));
         if draw >= self.most {
@@ -196,10 +215,11 @@ impl Sites {
             Field::WaterLevel,
             Field::River,
             Field::Landform,
+            Field::Site,
         ]);
         self.model.sample(&[[x, z]], fields, &mut sample);
         let [column] = sample;
-        if column.river > 0.0 || column.water_level > column.height - 1.0 {
+        if column.river > 0.0 || column.water_level > column.height - 1.0 || column.site > 0.0 {
             return None;
         }
         let (chances, factor) = self
@@ -219,22 +239,50 @@ impl Sites {
         let kind = chosen?;
         let i = Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0);
         let (low, high) = self.sizes.get(i).copied().unwrap_or((3, 6));
-        let mut size = f64::from(low) + f64::from(high - low + 1) * hash::unit(mix64(h ^ 0x5123));
+        // The landform's factor narrows the range above the smallest size: gentle land has
+        // smaller rocks, but none too small to see.
+        let mut above = f64::from(high - low + 1) * hash::unit(mix64(h ^ 0x5123));
         if matches!(kind, Kind::Boulders | Kind::Erratic | Kind::Tor) {
-            size = (size * factor).max(f64::from(low));
+            above *= factor;
         }
+        let size = f64::from(low) + above;
         #[expect(clippy::cast_possible_truncation, reason = "sizes stay below 33")]
         let size = (size.floor() as i32).clamp(low, high);
+        let r = kind.radius(size);
+        if self.on_structure_site(x, z, r + SITE_MARGIN) {
+            return None;
+        }
         Some(Site {
             x,
             z,
-            r: kind.radius(size),
+            r,
             kind,
             size,
             // Mountains and peaks have angular rocks, plains round ones.
             blocky: (1.0 - (1.0 - factor) * 2.5).clamp(0.0, 1.0),
             seed: mix64(h ^ 0x0b0d),
         })
+    }
+
+    /// Whether a structure's building ground reaches the ring of radius `reach` around
+    /// `(x, z)` (the centre is checked with the other fields).
+    fn on_structure_site(&self, x: i32, z: i32, reach: i32) -> bool {
+        let diagonal = reach * 7 / 10;
+        let ring = [
+            [reach, 0],
+            [diagonal, diagonal],
+            [0, reach],
+            [-diagonal, diagonal],
+            [-reach, 0],
+            [-diagonal, -diagonal],
+            [0, -reach],
+            [diagonal, -diagonal],
+        ]
+        .map(|[dx, dz]| [x + dx, z + dz]);
+        let mut out = [ColumnSample::default(); 8];
+        self.model
+            .sample(&ring, FieldSet::of(&[Field::Site]), &mut out);
+        out.iter().any(|c| c.site > 0.0)
     }
 
     /// The site whose centre lies in chunk `(cx, cz)`, if any.

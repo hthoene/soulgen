@@ -31,6 +31,9 @@ const SHAPED: FieldSet = FieldSet::of(&[
     Field::Ridges,
 ]);
 
+/// Only the structure sites: neither climate nor landforms needed.
+const SITE_ONLY: FieldSet = FieldSet::of(&[Field::Site]);
+
 /// Blocks a site's ground counts higher for the drainage, which then routes rivers around
 /// structure sites (a river whose valley a site blocks still breaks through).
 const SITE_OBSTACLE_BLOCKS: f32 = 24.0;
@@ -80,9 +83,21 @@ impl Model {
     }
 
     fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
+        let site = if fields.contains(Field::Site) {
+            self.sites.weight(x, z, near)
+        } else {
+            0.0
+        };
+        if fields == SITE_ONLY {
+            return ColumnSample {
+                site,
+                ..ColumnSample::default()
+            };
+        }
         let at = self.context(f64::from(x), f64::from(z));
         let mut out = ColumnSample {
             climate: at.climate,
+            site,
             ..ColumnSample::default()
         };
         if !fields.contains_any(SHAPED) {
@@ -153,7 +168,7 @@ impl WorldModel for Model {
     }
 
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]) {
-        let shaped = fields.contains_any(SHAPED);
+        let shaped = fields.contains_any(SHAPED.with(Field::Site));
         let (mut near, mut near_chunk) = (Near::default(), None);
         for ([x, z], o) in positions.iter().zip(out) {
             let chunk = (x >> 4, z >> 4);

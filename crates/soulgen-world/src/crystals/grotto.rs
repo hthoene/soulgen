@@ -11,7 +11,7 @@ use std::f64::consts::TAU;
 
 use soulgen_core::block::BlockId;
 use soulgen_core::field::{ColumnSample, WorldModel};
-use soulgen_core::object::{Ground, Object};
+use soulgen_core::object::{Ground, Object, top_block};
 use soulgen_core::tree::{Canvas, Layer, Spot};
 use soulgen_noise::gradient3;
 use soulgen_noise::hash::mix64;
@@ -19,7 +19,7 @@ use soulgen_noise::hash::mix64;
 use super::field::Hollow;
 use super::{
     ANCHOR_FIELDS, Blocks, DOWN, FACES, Role, UP, above_water, centre, chance, extent, int, param,
-    param_f, top,
+    param_f,
 };
 use crate::flora::shape::{Rng, f, round};
 use crate::wonders::Wonder;
@@ -164,12 +164,21 @@ struct Slope {
     front: ColumnSample,
     at: ColumnSample,
     back: ColumnSample,
+    /// The top ground blocks in front of the mouth, at it and behind, as the terrain builds them.
+    tops: [i32; 3],
 }
 
 impl Slope {
+    /// How much the model's ground rises from the front to the back.
     fn rise(&self) -> i32 {
-        top(&self.back) - top(&self.front)
+        floor(self.back.height) - floor(self.front.height)
     }
+}
+
+/// The block a height lies in.
+#[expect(clippy::cast_possible_truncation, reason = "a block height")]
+fn floor(height: f32) -> i32 {
+    height.floor() as i32
 }
 
 /// Of [`DIRECTIONS`] directions turned by `phase`, the one whose ground rises most from `ahead`
@@ -199,16 +208,25 @@ fn steepest(
     (0..n)
         .filter_map(|i| {
             let [front, at, back] = [3 * i, 3 * i + 1, 3 * i + 2].map(|k| samples.get(k).copied());
-            let [mx, mz] = *positions.get(3 * i + 1)?;
-            Some(Slope {
-                angle: *angles.get(i)?,
-                mouth: (mx, mz),
-                front: front?,
-                at: at?,
-                back: back?,
-            })
+            let columns: [[i32; 2]; 3] = positions.get(3 * i..3 * i + 3)?.try_into().ok()?;
+            let [_, [mx, mz], _] = columns;
+            Some((
+                columns,
+                Slope {
+                    angle: *angles.get(i)?,
+                    mouth: (mx, mz),
+                    front: front?,
+                    at: at?,
+                    back: back?,
+                    tops: [0; 3],
+                },
+            ))
         })
-        .max_by_key(Slope::rise)
+        .max_by_key(|(_, s)| s.rise())
+        .map(|(columns, s)| Slope {
+            tops: columns.map(|[x, z]| top_block(model, x, z)),
+            ..s
+        })
 }
 
 /// The floor and the ramp's climb of a grotto `height` blocks high whose mouth opens at
@@ -229,7 +247,7 @@ pub(super) fn objects(w: &Wonder, model: &dyn WorldModel, found: &mut dyn FnMut(
     let Some(s) = steepest(model, (w.x, w.z), 0.0, (4.0, 0.7 * length), phase) else {
         return;
     };
-    let (y0, ramp) = sink(top(&s.front) + 1, top(&s.back), height);
+    let (y0, ramp) = sink(s.tops[0] + 1, s.tops[2], height);
     let g = Grotto {
         x: s.mouth.0,
         z: s.mouth.1,
@@ -265,8 +283,8 @@ pub(super) fn of_field(w: &Wonder, hollow: &Hollow, model: &dyn WorldModel) -> O
         (2.0, 0.7 * length),
         phase,
     )?;
-    let entry = top(&s.at) - hollow.depth(s.mouth.0, s.mouth.1) + 1;
-    let (y0, ramp) = sink(entry, top(&s.back), height);
+    let entry = s.tops[1] - hollow.depth(s.mouth.0, s.mouth.1) + 1;
+    let (y0, ramp) = sink(entry, s.tops[2], height);
     let g = Grotto {
         x: s.mouth.0,
         z: s.mouth.1,

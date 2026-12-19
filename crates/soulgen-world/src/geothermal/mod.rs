@@ -37,9 +37,8 @@ use crate::wonders::{Wonders, WondersConfig};
 
 /// Blocks the support under a pool or cone reaches down at most, over a cave or a drop.
 const SUPPORT: i32 = 48;
-/// Blocks above its level and the model's ground a pool clears of ground at most: the
-/// terrain's top lies up to 3 blocks above the model's height (`crate::terrain::top_block`).
-const HEADROOM: i32 = 4;
+/// Blocks above its level and the ground a pool clears at most: the plant on the ground.
+const HEADROOM: i32 = 1;
 /// Blocks around a vent its sulphur apron reaches beyond the rim.
 const APRON: i32 = 3;
 /// The 8 neighbouring columns.

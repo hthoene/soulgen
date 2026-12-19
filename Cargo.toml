@@ -17,8 +17,10 @@ soulgen-noise = { path = "crates/soulgen-noise" }
 soulgen-world = { path = "crates/soulgen-world" }
 
 # External crates. Every new one needs a reason here and passes `cargo deny check`.
-# The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md).
-soulshale-plugin = "1.0.1"
+# The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md). From
+# Soulshale's `soulgen-integration` branch (`dev` plus SoulGen's open Soulshale PRs, made by
+# `scripts/soulshale-integration.sh`) until those PRs are merged and released.
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "soulgen-integration" }
 # Configuration files (TOML) into typed structs.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

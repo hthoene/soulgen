@@ -19,7 +19,7 @@ soulgen_config::options! {
         /// How much ground tower karst claims from its neighbours, as a factor on its weight.
         pub share: f64 = 1.0, 0.0..=8.0;
         /// Height of the tallest towers above the lowland, in blocks.
-        pub height_blocks: f64 = 80.0, 16.0..=180.0;
+        pub height_blocks: f64 = 100.0, 16.0..=180.0;
         /// Distance between neighbouring towers, in blocks.
         pub spacing_blocks: f64 = 64.0, 24.0..=256.0;
         /// Share of places between 0 and 1 that hold a tower.

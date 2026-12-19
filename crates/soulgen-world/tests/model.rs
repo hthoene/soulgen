@@ -69,7 +69,7 @@ fn without_rivers() -> Result<Model, Box<dyn std::error::Error>> {
 fn the_world_has_land_and_ocean_and_every_landform() {
     let model = without_rivers().unwrap();
     let (mut land, mut ocean) = (0, 0);
-    let mut landforms = [0; 8];
+    let mut landforms = [0; 11];
     // Regions are as large as the default biome scale makes them.
     for z in (-24_576..24_576).step_by(192) {
         for x in (-24_576..24_576).step_by(192) {
@@ -86,7 +86,8 @@ fn the_world_has_land_and_ocean_and_every_landform() {
     assert!(landforms.iter().all(|n| *n > 10), "{landforms:?}");
     assert_eq!(model.landform_name(2), Some("mountains"));
     assert_eq!(model.landform_name(7), Some("great_peaks"));
-    assert_eq!(model.landform_name(8), None);
+    assert_eq!(model.landform_name(10), Some("dunes"));
+    assert_eq!(model.landform_name(11), None);
 }
 
 /// The climate inputs Vanilla's biome table needs for its peaks and badlands occur on land, and

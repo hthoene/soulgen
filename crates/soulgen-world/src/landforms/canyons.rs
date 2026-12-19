@@ -19,7 +19,7 @@ soulgen_config::options! {
         /// How much ground canyons claim from their neighbours, as a factor on their weight.
         pub share: f64 = 1.0, 0.0..=8.0;
         /// Depth of the main canyons below the table they cut, in blocks.
-        pub depth_blocks: f64 = 60.0, 8.0..=160.0;
+        pub depth_blocks: f64 = 80.0, 8.0..=160.0;
         /// Width of the main canyons at the top, in blocks.
         pub width_blocks: f64 = 90.0, 16.0..=400.0;
     }

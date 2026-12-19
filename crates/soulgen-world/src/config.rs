@@ -29,6 +29,7 @@ pub fn schema() -> Schema {
         .section::<NatureConfig>()
         .section::<TreesConfig>()
         .preset(DEFAULT_PRESET, "")
+        .preset("calm", include_str!("presets/calm.toml"))
 }
 
 #[cfg(test)]

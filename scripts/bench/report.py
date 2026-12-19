@@ -26,7 +26,9 @@ def main():
         sys.exit(f"no runs in {path}")
     first = runs[0]
     print(f"# Pregen benchmark: {title}\n")
-    where = (f"{first['areas']} squares on the circle through {first['center']}, "
+    where = (f"squares around {'; '.join(f'{x}, {z}' for x, z in first['squares'])}"
+             if first.get("squares")
+             else f"{first['areas']} squares on the circle through {first['center']}, "
              f"{first['center']}" if first.get("areas", 1) > 1
              else f"square around {first['center']}, {first['center']}" if "center" in first
              else "one square")

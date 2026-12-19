@@ -31,7 +31,12 @@ const LEAVES: [&str; 14] = [
 ];
 
 /// Low plants a tree may grow over (without properties: their default state).
-const PLANTS: [&str; 22] = [
+const PLANTS: [&str; 27] = [
+    "sugar_cane",
+    "lily_pad",
+    "azalea",
+    "flowering_azalea",
+    "sweet_berry_bush",
     "short_grass",
     "fern",
     "dead_bush",
@@ -121,6 +126,18 @@ const ROCKS: [&str; 10] = [
     "terracotta",
 ];
 
+/// The states of low plants beyond their default: grown sweet berry bushes, carpets of petals.
+fn plant_states() -> impl Iterator<Item = String> {
+    let berries = (1..=3).map(|age| state("sweet_berry_bush", &format!("age={age}")));
+    let petals = ["pink_petals", "wildflowers"].into_iter().flat_map(|name| {
+        SIDES.into_iter().flat_map(move |facing| {
+            (1..=4)
+                .map(move |amount| state(name, &format!("facing={facing},flower_amount={amount}")))
+        })
+    });
+    berries.chain(petals)
+}
+
 /// What every block state that matters to trees is. Everything else counts as
 /// [`Spot::Other`], which trees neither root in nor replace.
 pub(crate) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
@@ -134,6 +151,9 @@ pub(crate) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
     }
     for name in PLANTS {
         add(state(name, ""), Spot::Plant, 0)?;
+    }
+    for text in plant_states() {
+        add(text, Spot::Plant, 0)?;
     }
     for name in TALL_PLANTS {
         for half in ["upper", "lower"] {

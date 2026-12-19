@@ -96,6 +96,9 @@ pub fn build(
         surface::SurfaceHook::new(&model, owner, surface, seed, resolver, patches.clone())?
             .with_materials(materials),
     ));
+    if let Some(hook) = wonders::ShapedBlocks::new(&model, resolver)? {
+        pipeline.add_hook(Box::new(hook));
+    }
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -156,10 +159,11 @@ pub fn world_model(
     let fantasy = config
         .section::<fantasy::FantasyConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let siting = Arc::new(wonders::Siting::new(&options, &fantasy, seed));
-    let model = Arc::new(
-        model::Model::new(config, seed)?.with_sculpts(wonders::sculpts(&siting, &options, seed)),
+    let model = model::Model::new(config, seed)?;
+    let siting = Arc::new(
+        wonders::Siting::new(&options, &fantasy, seed).with_shaped(model.shaped().cloned()),
     );
+    let model = Arc::new(model.with_sculpts(wonders::sculpts(&siting, &options, seed)));
     let wonders = wonders::Wonders::on(siting, model.clone());
     Ok((model, wonders))
 }

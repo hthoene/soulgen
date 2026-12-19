@@ -4,8 +4,12 @@
 //! Per column: continents give continentalness and the base height, climate the biome inputs,
 //! the landforms add their blended shapes, structure sites level the ground where Vanilla's
 //! surface structures may start, hydrology sets the water level, carves valleys and
-//! lowers the ridges input along rivers. Its sculpts add 3D shapes to the terrain density
+//! lowers the ridges input along rivers. Last, the shaped wonders raise volcano cones and cut
+//! craters, cenotes and karst bays into that ground ([`ShapedWonders`]), sited from the ground
+//! before them ([`Field::Ground`]). Its sculpts add 3D shapes to the terrain density
 //! ([`crate::terrain`]), not to the fields.
+
+use std::sync::Arc;
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
@@ -16,9 +20,11 @@ use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
 use crate::depth::CaveDepth;
+use crate::fantasy::FantasyConfig;
 use crate::hydrology::{Drainage, LakesConfig, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
 use crate::sites::{Near, Sites, SitesConfig};
+use crate::wonders::{Nearby, ShapedWonders, WondersConfig};
 use crate::{climate, continents};
 
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
@@ -28,6 +34,7 @@ pub const SEA_LEVEL: i32 = 63;
 /// (rivers lower them).
 const SHAPED: FieldSet = FieldSet::of(&[
     Field::Height,
+    Field::Ground,
     Field::WaterLevel,
     Field::River,
     Field::Landform,
@@ -37,6 +44,7 @@ const SHAPED: FieldSet = FieldSet::of(&[
 /// Fields that need the hydrology: all shaped ones but the landform.
 const WATERED: FieldSet = FieldSet::of(&[
     Field::Height,
+    Field::Ground,
     Field::WaterLevel,
     Field::River,
     Field::Ridges,
@@ -61,6 +69,7 @@ pub struct Model {
     hydrology: Box<dyn Hydrology>,
     sculpts: Sculpts,
     cave_depth: CaveDepth,
+    shaped: Option<Arc<ShapedWonders>>,
 }
 
 impl Model {
@@ -84,8 +93,16 @@ impl Model {
         let sites = config
             .section::<SitesConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let wonders = config
+            .section::<WondersConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let fantasy = config
+            .section::<FantasyConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
+            shaped: ShapedWonders::new(&wonders, &fantasy, seed, landforms.max_height)
+                .map(Arc::new),
             sea_level,
             continents: Box::new(continents::CellContinents::new(
                 &continents,
@@ -120,7 +137,19 @@ impl Model {
         self.cave_depth.level(x, z, height)
     }
 
-    fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
+    /// The wonders it shapes into its ground: they are sited from it ([`Field::Ground`]).
+    pub fn shaped(&self) -> Option<&Arc<ShapedWonders>> {
+        self.shaped.as_ref()
+    }
+
+    fn column_at(
+        &self,
+        x: i32,
+        z: i32,
+        fields: FieldSet,
+        near: &Near,
+        wonders: &Nearby,
+    ) -> ColumnSample {
         let site = if fields.contains(Field::Site) {
             self.sites.weight(x, z, near)
         } else {
@@ -154,8 +183,13 @@ impl Model {
         let ground = self.sites.shape(x, z, ground, near);
         let water = self.hydrology.sample(&at, ground, self);
         out.height = ground - water.carve;
+        out.ground = out.height;
         out.water_level = water.level;
         out.river = water.river;
+        if fields.contains(Field::Height) && !wonders.is_empty() {
+            let site = self.sites.weight(x, z, near);
+            wonders.shape(x, z, &mut out, crate::as_f32(self.sea_level), site);
+        }
         out.climate.ridges =
             climate::outer_slices(climate::along_river(out.climate.ridges, water.river));
         out
@@ -218,6 +252,24 @@ impl Land for Model {
 impl WorldModel for Model {
     fn water_bodies(&self, area: Bounds, out: &mut WaterBodies) {
         self.hydrology.water_bodies(area, self, out);
+        if let Some(shaped) = &self.shaped {
+            // The lakes of craters and cenotes.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "block coordinates of an area"
+            )]
+            let blocks = [
+                area.x0.floor() as i32,
+                area.z0.floor() as i32,
+                area.x1.ceil() as i32,
+                area.z1.ceil() as i32,
+            ];
+            shaped.each(self, blocks, |s| {
+                if let Some(lake) = s.lake().filter(|l| l.bounds.overlaps(&area)) {
+                    out.lakes.push(lake);
+                }
+            });
+        }
     }
 
     fn sea_level(&self) -> i32 {
@@ -230,14 +282,21 @@ impl WorldModel for Model {
 
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]) {
         let shaped = fields.contains_any(SHAPED.with(Field::Site));
-        let (mut near, mut near_chunk) = (Near::default(), None);
+        // Only a sample with the height has the wonders: one without is what they are sited
+        // from.
+        let wonders = self
+            .shaped
+            .as_deref()
+            .filter(|_| fields.contains(Field::Height));
+        let (mut near, mut nearby, mut near_chunk) = (Near::default(), Nearby::EMPTY, None);
         for ([x, z], o) in positions.iter().zip(out) {
             let chunk = (x >> 4, z >> 4);
             if shaped && near_chunk != Some(chunk) {
                 near = self.near(chunk.0, chunk.1);
+                nearby = wonders.map_or(Nearby::EMPTY, |w| w.chunk(self, chunk));
                 near_chunk = Some(chunk);
             }
-            *o = self.column_at(*x, *z, fields, &near);
+            *o = self.column_at(*x, *z, fields, &near, &nearby);
         }
     }
 }

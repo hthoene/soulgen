@@ -8,7 +8,9 @@
 use soulgen_core::field::ColumnSample;
 use soulgen_core::role::{WonderGround, WonderKind, WonderTier};
 
+use super::shaped::Shaping;
 use super::{KindOptions, WondersConfig};
+use crate::fantasy::FantasyConfig;
 
 /// How far outside its climate ranges a kind still fits, fading to nothing.
 const CLIMATE_MARGIN: f32 = 0.1;
@@ -22,6 +24,8 @@ pub(super) struct Entry {
     pub(super) options: fn(&WondersConfig) -> &KindOptions,
     /// The kind.
     pub(super) kind: &'static dyn WonderKind,
+    /// How the world model shapes it into the ground, if it does ([`super::shaped`]).
+    pub(super) shape: Option<Shaping>,
 }
 
 /// Every built-in kind; their indices are the kinds of [`super::Wonder`].
@@ -29,76 +33,132 @@ pub(super) const REGISTRY: [Entry; 18] = [
     Entry {
         options: |c| &c.floating_islands,
         kind: &FLOATING_ISLANDS,
+        shape: None,
     },
     Entry {
         options: |c| &c.giant_arches,
         kind: &GIANT_ARCHES,
+        shape: None,
     },
     Entry {
         options: |c| &c.sea_stacks,
         kind: &SEA_STACKS,
+        shape: None,
     },
     Entry {
         options: |c| &c.volcanoes,
         kind: &VOLCANOES,
+        shape: Some(Shaping::Volcano),
     },
     Entry {
         options: |c| &c.cenotes,
         kind: &CENOTES,
+        shape: Some(Shaping::Cenote),
     },
     Entry {
         options: |c| &c.sea_karst,
         kind: &SEA_KARST,
+        shape: Some(Shaping::SeaKarst),
     },
     Entry {
         options: |c| &c.giant_trees,
         kind: &GIANT_TREES,
+        shape: None,
     },
     Entry {
         options: |c| &c.mushroom_forests,
         kind: &MUSHROOM_FORESTS,
+        shape: None,
     },
     Entry {
         options: |c| &c.hoodoo_valleys,
         kind: &HOODOO_VALLEYS,
+        shape: None,
     },
     Entry {
         options: |c| &c.crystal_fields,
         kind: &CRYSTAL_FIELDS,
+        shape: None,
     },
     Entry {
         options: |c| &c.glowing_lakes,
         kind: &GLOWING_LAKES,
+        shape: None,
     },
     Entry {
         options: |c| &c.hot_springs,
         kind: &HOT_SPRINGS,
+        shape: None,
     },
     Entry {
         options: |c| &c.world_tree,
         kind: &WORLD_TREE,
+        shape: None,
     },
     Entry {
         options: |c| &c.floating_archipelago,
         kind: &FLOATING_ARCHIPELAGO,
+        shape: None,
     },
     Entry {
         options: |c| &c.caldera_lake,
         kind: &CALDERA_LAKE,
+        shape: None,
     },
     Entry {
         options: |c| &c.great_canyon,
         kind: &GREAT_CANYON,
+        shape: None,
     },
     Entry {
         options: |c| &c.dripstone_grottos,
         kind: &DRIPSTONE_GROTTOS,
+        shape: None,
     },
     Entry {
         options: |c| &c.sinter_terraces,
         kind: &SINTER_TERRACES,
     },
 ];
+
+/// One kind of a world, enabled.
+#[derive(Debug)]
+pub(super) struct Member {
+    /// Its index in the registry: [`Wonder::kind`].
+    pub(super) index: u16,
+    pub(super) kind: &'static dyn WonderKind,
+    /// Its frequency, times the fantasy factor for fantasy kinds.
+    pub(super) factor: f64,
+    /// Smallest and largest size.
+    pub(super) sizes: (i32, i32),
+    /// How the world model shapes it into the ground, if it does: then [`super::ShapedWonders`]
+    /// sites it.
+    pub(super) shape: Option<Shaping>,
+}
+
+/// The enabled kinds of `config` with the fantasy dial `fantasy`, in the registry's order.
+pub(super) fn members(config: &WondersConfig, fantasy: &FantasyConfig) -> Vec<Member> {
+    REGISTRY
+        .iter()
+        .zip(0..)
+        .filter_map(|(entry, index)| {
+            let options = (entry.options)(config);
+            let factor = options.frequency
+                * if entry.kind.fantasy() {
+                    fantasy.factor()
+                } else {
+                    1.0
+                };
+            (config.enabled && options.enabled && factor > 0.0).then_some(Member {
+                index,
+                kind: entry.kind,
+                factor,
+                sizes: (options.min_size, options.max_size),
+                shape: entry.shape,
+            })
+        })
+        .collect()
+}
 
 /// A kind described by data: where it fits and how much ground it takes.
 #[derive(Debug)]
@@ -253,20 +313,70 @@ const SEA_STACKS: Profile = Profile {
     clears: true,
 };
 
-const VOLCANOES: Profile = Profile {
-    name: "volcanoes",
-    tier: WonderTier::Highlight,
-    fantasy: true,
-    ground: WonderGround::Land,
-    temperature: ANY,
-    humidity: ANY,
-    max_erosion: MOUNTAIN_EROSION,
-    landforms: &[("mountains", 1.0), ("great_peaks", 0.6)],
-    other: 0.0,
-    sizes: (120, 480),
-    radius: (5, 8),
-    clears: true,
-};
+/// Volcanoes: in the mountains, where Vanilla grows no village biome, and in the hills and
+/// highlands of forests and jungles (Vanilla's forest, birch, dark forest and jungle climates);
+/// never where plains, meadows, savannas, deserts, taiga or snowy plains grow.
+#[derive(Debug)]
+struct Volcanoes;
+
+/// Temperatures of the wooded climates volcanoes stand in outside the mountains, so the fade of
+/// [`fit`] ends where Vanilla's village biomes begin (-0.15 and 0.55).
+const WOODED_TEMPERATURE: (f32, f32) = (-0.05, 0.45);
+/// Humidities of the wooded climates: the fade ends at -0.1, where plains and savannas begin.
+const WOODED_HUMIDITY: (f32, f32) = (0.0, 1.0);
+
+const VOLCANOES: Volcanoes = Volcanoes;
+
+impl WonderKind for Volcanoes {
+    fn name(&self) -> &'static str {
+        "volcanoes"
+    }
+
+    fn tier(&self) -> WonderTier {
+        WonderTier::Highlight
+    }
+
+    fn fantasy(&self) -> bool {
+        true
+    }
+
+    fn ground(&self) -> WonderGround {
+        WonderGround::Land
+    }
+
+    fn sizes(&self) -> (i32, i32) {
+        (120, 480)
+    }
+
+    fn weight(&self, column: &ColumnSample, landform: Option<&str>) -> f64 {
+        let landform = match landform {
+            Some("mountains") => 1.0,
+            Some("hills") => 0.8,
+            Some("great_peaks" | "plateaus" | "mesas") => 0.6,
+            Some("escarpments") => 0.5,
+            Some("karst" | "canyons") => 0.4,
+            _ => 0.0,
+        };
+        let climate = &column.climate;
+        let place = if climate.erosion < MOUNTAIN_EROSION {
+            1.0
+        } else {
+            fit(climate.temperature, WOODED_TEMPERATURE) * fit(climate.humidity, WOODED_HUMIDITY)
+        };
+        landform * f64::from(place)
+    }
+
+    /// The cone's base, its outline swinging out a tenth.
+    fn radius(&self, size: i32) -> i32 {
+        size * 11 / 20 + 2
+    }
+
+    /// Trees root on the soil the cone keeps at its foot and between the ash of its slopes; the
+    /// crater and the rock around it hold none.
+    fn clears(&self) -> bool {
+        false
+    }
+}
 
 const CENOTES: Profile = Profile {
     name: "cenotes",

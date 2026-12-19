@@ -276,7 +276,7 @@ impl<'r> Resolver<'r> {
     }
 
     /// The id of a block state in a biome.
-    fn resolve(&mut self, name: &str, waterlogged: bool, biome: &str) -> Id {
+    pub(crate) fn resolve(&mut self, name: &str, waterlogged: bool, biome: &str) -> Id {
         let base = material::material(name);
         self.key.clear();
         self.key.push_str(name);

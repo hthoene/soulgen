@@ -15,6 +15,7 @@
 //! they reach up to 16 blocks beyond its border.
 
 use soulgen_core::chunk::ChunkData;
+use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::hook::{Hook, Step};
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ use soulgen_core::tree::{Canvas, Clearings, Disc, Form, Kinds, Spot, Tree, TreeS
 use soulgen_noise::hash::{self, mix64};
 
 use super::Member;
-use super::patches::{Look, Patches};
+use super::variety::{Look, Variety};
 
 /// Blocks per cell side, and cells per chunk side.
 const CELL: i32 = 4;
@@ -51,9 +52,15 @@ pub(super) struct Trees {
     max_slope: i32,
     /// Ground kept free for rock features, if any.
     clearings: Option<Arc<dyn Clearings>>,
+    /// The world model, whose structure sites fallen trunks keep off.
+    model: Option<Arc<dyn WorldModel>>,
     /// Clearings, groves, autumn patches, thickets and the density wave.
-    patches: Patches,
+    variety: Variety,
 }
+
+/// What trees keep off: the clearings of rock features and, for fallen trunks, the structure
+/// sites of the world model.
+pub(super) type KeepOff = (Option<Arc<dyn Clearings>>, Option<Arc<dyn WorldModel>>);
 
 /// The ground found at a tree's point.
 #[derive(Debug, Clone, Copy)]
@@ -71,8 +78,8 @@ impl Trees {
         members: Vec<Member>,
         seed: u64,
         (giants, max_slope): (f64, i32),
-        clearings: Option<Arc<dyn Clearings>>,
-        patches: Patches,
+        (clearings, model): KeepOff,
+        variety: Variety,
     ) -> Self {
         let biomes = members
             .iter()
@@ -95,7 +102,8 @@ impl Trees {
             giants,
             max_slope,
             clearings,
-            patches,
+            model,
+            variety,
         }
     }
 
@@ -117,6 +125,15 @@ impl Trees {
         neighbours(gx, gz).any(|(nx, nz)| self.site_draw(nx, nz) < self.giants)
     }
 
+    /// Whether `(x, z)` lies on the building ground of a structure.
+    fn on_structure_site(&self, x: i32, z: i32) -> bool {
+        self.model.as_ref().is_some_and(|m| {
+            let mut out = [ColumnSample::default()];
+            m.sample(&[[x, z]], FieldSet::of(&[Field::Site]), &mut out);
+            out[0].site > 0.0
+        })
+    }
+
     fn site_draw(&self, gx: i32, gz: i32) -> f64 {
         hash::unit(mix64(hash::at2(self.seed, gx, gz) ^ 0x5157))
     }
@@ -136,7 +153,7 @@ impl Trees {
         let ground = Self::ground(canvas, x, z)?;
         let y = ground.y + 1 + i32::from(ground.water);
         let biome = canvas.biome(x, y, z)?;
-        let look = self.patches.look((gx, gz), (x, z), biome, h);
+        let look = self.variety.look((gx, gz), (x, z), biome, h);
         if look.cleared && !look.lone {
             return None;
         }
@@ -152,7 +169,7 @@ impl Trees {
         let draw = |salt: u64| hash::unit(mix64(h ^ salt));
         let form = if giant && draw(0x61) < member.giant {
             Form::Giant
-        } else if !look.lone && draw(0xfa) < member.fallen {
+        } else if !look.lone && draw(0xfa) < member.fallen && !self.on_structure_site(x, z) {
             Form::Fallen
         } else {
             Form::Standing
@@ -177,7 +194,7 @@ impl Trees {
     }
 
     /// The species drawn for a cell by the densities in `biomes` (surface first) and what the
-    /// patches say, with its index; `None` if the cell stays empty.
+    /// variety says, with its index; `None` if the cell stays empty.
     fn choose(&self, h: u64, biomes: [u32; 3], look: &Look) -> Option<(&Member, usize)> {
         let n = self.members.len();
         let density = |member: usize| {
@@ -277,7 +294,7 @@ impl Hook for Trees {
                 }
             }
         }
-        self.patches.grow(&mut canvas, cx, cz);
+        self.variety.grow(&mut canvas, cx, cz);
     }
 }
 

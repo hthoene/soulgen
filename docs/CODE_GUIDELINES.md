@@ -16,10 +16,13 @@ runs every step, even after one failed, and fails if any did:
 1. `cargo fmt --all --check` **[checked]**
 2. no source file over 1000 lines **[checked]**
 3. `cargo clippy --workspace --all-targets --locked -- -D warnings` **[checked]**
-4. `cargo test --workspace --locked` **[checked]**
+4. the tests of the workspace, in parallel with `cargo nextest run` plus the doc tests
+   (`cargo test --workspace --locked` without cargo-nextest) **[checked]**
 
-`cargo deny check` (licences, advisories, sources) runs when dependencies change. Run the check
-before every push; there is no CI for SoulGen.
+`scripts/quick-check.sh` runs the same steps, clippy and the tests only for the packages the change
+can affect (changed since the merge base with `origin/main`, and their dependents): run it while
+working and before pushing. The full check runs before landing. `cargo deny check` (licences,
+advisories, sources) runs when dependencies change. There is no CI for SoulGen.
 
 ## 2. Toolchain and formatting
 

@@ -28,13 +28,15 @@ use std::sync::Arc;
 
 use soulgen_config::Config;
 use soulgen_core::block::Resolver;
+use soulgen_core::field::WorldModel;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, and its spawn finder.
+/// trees, which switch Vanilla's off through feature rules, the plants of the surface's patches,
+/// the ores' feature rules and its spawn finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -53,8 +55,15 @@ pub fn build(
         pipeline.add_density(density);
     }
     pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    let patches =
+        surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     pipeline.add_hook(Box::new(surface::SurfaceHook::new(
-        &model, owner, surface, seed, resolver,
+        &model,
+        owner,
+        surface,
+        seed,
+        resolver,
+        patches.clone(),
     )?));
     let nature = config
         .section::<nature::NatureConfig>()
@@ -66,7 +75,7 @@ pub fn build(
     let trees = config
         .section::<flora::TreesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    if let Some(hook) = flora::build(&trees, seed, resolver, clearings)? {
+    if let Some(hook) = flora::build(&trees, seed, resolver, clearings, Some(model.clone()))? {
         pipeline.add_hook(hook);
         if !trees.vanilla {
             for feature in flora::VANILLA_TREES {
@@ -79,6 +88,10 @@ pub fn build(
             }
         }
     }
+    if let Some(patches) = patches {
+        pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
+    }
+    tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn)));
     Ok(pipeline)
 }

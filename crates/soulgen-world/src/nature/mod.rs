@@ -13,8 +13,9 @@
 //!
 //! Rock features stand on a grid of 48-block cells, at most one per cell and inside it, so two
 //! of them never touch. Where one stands, what it is and how big is a pure function of the
-//! seed and the world model (its landform, rivers and lakes): trees keep clear of these sites
-//! ([`Clearings`]), so rocks and trees meet the same way whichever chunk is populated first.
+//! seed and the world model (its landform, rivers, lakes and the building ground of structures,
+//! which features keep off): trees keep clear of these sites ([`Clearings`]), so rocks and
+//! trees meet the same way whichever chunk is populated first.
 //! The blocks come from the biome (stone and andesite, mossy cobblestone in old forests,
 //! granite in savannas, sandstone in deserts, terracotta bands in badlands, snow on top in cold
 //! biomes). A feature grows only on natural ground with no water and no structure in reach, and
@@ -83,7 +84,7 @@ soulgen_config::options! {
         /// Whether SoulGen places natural features at all.
         pub enabled: bool = true;
         /// Boulders: groups of half-sunk rocks; size: diameter of the largest one.
-        pub boulders: FeatureOptions = feature(2.5, 3, 7);
+        pub boulders: FeatureOptions = feature(2.5, 4, 8);
         /// Erratics: lone big boulders on plains; size: diameter.
         pub erratics: FeatureOptions = feature(0.6, 5, 10);
         /// Tors: stacked rock slabs on hills and plateaus; size: height.

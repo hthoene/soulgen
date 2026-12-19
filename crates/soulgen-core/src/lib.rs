@@ -10,6 +10,7 @@
 //! - [`field`] and [`role`]: the world model's 2D fields (height, water, rivers, climate,
 //!   landform), sampled per column and per area without a server, and the roles of the modules
 //!   that make them; [`course`] the shape of a river along a reach.
+//! - [`sculpt`]: sparse 3D shapes in the terrain density (floating islands, arches).
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
@@ -33,6 +34,7 @@ pub mod pipeline;
 pub mod pos;
 pub mod role;
 pub mod scratch;
+pub mod sculpt;
 pub mod seed;
 pub mod testing;
 pub mod tree;

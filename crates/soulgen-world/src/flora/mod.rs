@@ -14,7 +14,8 @@
 //! function, one field in [`TreesConfig`] and one line in [`REGISTRY`].
 //!
 //! Not here: Vanilla's own trees are switched off by the feature rules of [`VANILLA_TREES`];
-//! flowers, grass, bamboo and other vegetation stay Vanilla's.
+//! flowers, grass, bamboo and other vegetation stay Vanilla's. The plants of the surface's
+//! patches (meadows, heath, moss, reeds) grow in their own populate hook ([`PatchPlants`]).
 
 pub(crate) mod blocks;
 mod patches;
@@ -22,18 +23,21 @@ mod place;
 pub mod plot;
 pub(crate) mod shape;
 mod species;
+mod variety;
 
 use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::block::{BiomeId, Resolver};
+use soulgen_core::field::WorldModel;
 use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
 use blocks::{Decor, Wood};
+pub(crate) use patches::PatchPlants;
 
-pub use patches::{
+pub use variety::{
     AutumnOptions, ClearingsOptions, GroveKind, GrovesOptions, PatchBiome, ThicketsOptions,
 };
 
@@ -193,7 +197,7 @@ impl Section for TreesConfig {
                 }
             }
         }
-        patches::rules(self, problems);
+        variety::rules(self, problems);
     }
 }
 
@@ -253,12 +257,14 @@ pub const VANILLA_BAMBOO: [&str; 2] = ["minecraft:bamboo", "minecraft:bamboo_lig
 const AUTUMN_LEAVES: [&str; 3] = ["yellow_poplar", "orange_poplar", "red_poplar"];
 
 /// The trees of a world as a populate hook, `None` if they are switched off. Trees keep clear
-/// of `clearings`, the sites of rock features.
+/// of `clearings`, the sites of rock features; fallen trunks stand up on the building ground of
+/// structures in `model`.
 pub fn build(
     config: &TreesConfig,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     clearings: Option<Arc<dyn Clearings>>,
+    model: Option<Arc<dyn WorldModel>>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
     if !config.enabled {
         return Ok(None);
@@ -294,16 +300,16 @@ pub fn build(
         });
         names.push(name);
     }
-    let patches = patches::Patches::new(config, seed.derive("tree_patches"), resolver, &names)?;
+    let variety = variety::Variety::new(config, seed.derive("tree_patches"), resolver, &names)?;
     let mut kinds = blocks::kinds(resolver)?;
-    patches.add_kinds(&mut kinds);
+    variety.add_kinds(&mut kinds);
     let place = place::Trees::new(
         kinds,
         members,
         seed.derive("trees"),
         (config.giants, config.max_slope),
-        clearings,
-        patches,
+        (clearings, model),
+        variety,
     );
     Ok(Some(Box::new(place)))
 }

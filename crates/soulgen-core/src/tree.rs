@@ -104,6 +104,8 @@ pub enum Layer {
     /// sand and rock, never what trees or features placed above the ground. Rock features keep
     /// off the ground of what carves, so the two never meet.
     Carve,
+    /// Decorations under water (sea pickles, glow lichen on a lake bed): replace water only.
+    Submerged,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -361,7 +363,8 @@ impl<'c, 'd> Canvas<'c, 'd> {
                 | Spot::Sand
                 | Spot::Rock,
             )
-            | (Layer::Clear, Spot::Plant | Spot::Decor) => true,
+            | (Layer::Clear, Spot::Plant | Spot::Decor)
+            | (Layer::Submerged, Spot::Water) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,

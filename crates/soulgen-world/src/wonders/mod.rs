@@ -224,11 +224,13 @@ soulgen_config::options! {
         /// and deserts; size: the spread of the valley.
         pub hoodoo_valleys: KindOptions = kind(80, 200);
         /// Crystal fields (fantasy, highlight): hollows with amethyst spires on calcite and
-        /// tuff in hills and mountains; size: the width of the hollow.
-        pub crystal_fields: KindOptions = kind(30, 60);
-        /// Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
-        /// width of the glowing part.
-        pub glowing_lakes: KindOptions = kind(30, 80);
+        /// tuff, geodes cut open and a crystal grotto in the hillside beside them, in hills and
+        /// mountains; size: the width of the hollow.
+        pub crystal_fields: KindOptions = built(30, 60);
+        /// Glowing lakes (fantasy, highlight): lakes of humid land glowing at night with sea
+        /// pickles and glow lichen on their bed and shroomlight in their banks; size: the width
+        /// of the glowing part.
+        pub glowing_lakes: KindOptions = built(30, 80);
         /// Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
         /// cold mountains and plateaus; size: the spread of the basin.
         pub hot_springs: KindOptions = kind(20, 60);
@@ -244,6 +246,10 @@ soulgen_config::options! {
         /// A great canyon (natural, legendary): a gorge across hot, dry land with bridges;
         /// size: the length.
         pub great_canyon: KindOptions = kind(600, 1200);
+        /// Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
+        /// mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
+        /// far it runs into the slope.
+        pub dripstone_grottos: KindOptions = built(12, 24);
         /// Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
         /// in mountains, canyons, plateaus and coasts.
         pub overhangs: OverhangOptions = OverhangOptions::default();

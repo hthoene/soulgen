@@ -470,7 +470,7 @@ fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> 
 }
 
 /// Distinct colours of wonder kinds, by kind index.
-const KIND_COLORS: [Rgb; 16] = [
+const KIND_COLORS: [Rgb; 17] = [
     [230, 50, 50],
     [250, 150, 30],
     [245, 225, 40],
@@ -487,6 +487,7 @@ const KIND_COLORS: [Rgb; 16] = [
     [120, 0, 60],
     [100, 100, 255],
     [0, 0, 0],
+    [190, 150, 110],
 ];
 const CANDIDATE: Rgb = [70, 70, 70];
 const OUTLINE: Rgb = [20, 20, 20];

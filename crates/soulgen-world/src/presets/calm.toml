@@ -41,6 +41,10 @@ fill = 0.5
 [wonders.legendary]
 fill = 0.6
 
+# Cenotes as rare as before the fantasy balance.
+[wonders.cenotes]
+frequency = 1.0
+
 # Giant trees above 40 blocks count as fantasy.
 [wonders.giant_trees]
 max_size = 40

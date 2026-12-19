@@ -67,7 +67,7 @@ impl Tier {
             Self::Small => ("a small sight", "150–250 blocks"),
             Self::Notable => ("a notable (lake, cliff, notable sight)", "400–700 blocks"),
             Self::Highlight => ("a highlight", "1–1.5 km"),
-            Self::Legendary => ("a legendary sight", "about 1 per 64 km²"),
+            Self::Legendary => ("a legendary sight", "about 1 per 36 km²"),
         }
     }
 }

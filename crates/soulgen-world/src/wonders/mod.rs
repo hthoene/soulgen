@@ -3,7 +3,7 @@
 //!
 //! Where a wonder may stand comes from a [`WonderGrid`] per tier: highlights (floating islands,
 //! volcanoes, giant arches) about once per square kilometre, legendary wonders (a floating
-//! archipelago, a world tree) about once per 64 km². Each tier's grid is configured in
+//! archipelago, a world tree) about once per 36 km². Each tier's grid is configured in
 //! `[wonders.<tier>]`: its mean spacing, how many cells hold one, how much richer and quieter
 //! regions differ and how often wonders come in clusters.
 //!
@@ -21,6 +21,7 @@
 //! natural features keep off their footprints ([`Clearings`]).
 
 mod blocks;
+mod ground;
 mod kinds;
 mod sculpts;
 mod shaped;
@@ -30,13 +31,14 @@ use std::sync::Arc;
 use soulgen_config::{Problems, Section};
 use soulgen_core::cache::Cache;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
-use soulgen_core::role::{Bounds, WaterBodies, WonderGround, WonderKind, WonderTier};
+use soulgen_core::role::{WonderGround, WonderKind, WonderTier};
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Disc};
 use soulgen_core::wonder_grid::{Candidate, Tier, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
 use crate::fantasy::FantasyConfig;
+use ground::{LAKE_REACH, RING, ground_at, ground_fits, lake_near};
 use kinds::{Member, members};
 
 pub(crate) use blocks::ShapedBlocks;
@@ -54,18 +56,9 @@ const SPOTS: u64 = 5;
 /// Spots a legendary candidate tries: its large footprint needs a wide stretch free of
 /// structure sites.
 const LEGENDARY_SPOTS: u64 = 16;
-/// How far a lake wonder looks for its lake, in blocks.
-const LAKE_REACH: i32 = 256;
 /// Blocks between the points a footprint is searched for structure sites at: below the
 /// narrowest building ground.
 const SITE_SPACING: i32 = 24;
-/// Of the 16 points around a land wonder, how many must be dry.
-const DRY_AROUND: usize = 12;
-/// Deepest water at the centre of a coast wonder: shallow seas only, so ocean monuments in
-/// deep ocean are never touched.
-const COAST_DEPTH: f32 = 20.0;
-/// Deepest water anywhere around a coast wonder.
-const COAST_DEEPEST: f32 = 30.0;
 /// How far beyond the spawn clearance a wonder still shows from the spawn, in blocks.
 const SHOWCASE_BLOCKS: i32 = 250;
 /// Penalty points of a spawn with no wonder in view (one point is worth 512 blocks of
@@ -148,8 +141,9 @@ soulgen_config::options! {
     pub struct KindOptions {
         /// Whether the kind stands at all.
         pub enabled: bool = false;
-        /// How often it stands where it fits, relative to the other kinds of its tier: 2 twice
-        /// as often as 1.
+        /// How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+        /// as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+        /// and kinds that need rare ground (lakes, cenotes) stand only where they find it.
         pub frequency: f64 = 1.0, 0.0..=10.0;
         /// Smallest size, in blocks (what is measured depends on the kind).
         pub min_size: i32 = 40, 1..=4096;
@@ -193,10 +187,10 @@ soulgen_config::options! {
         /// square kilometre.
         pub highlight: TierOptions = TierOptions::default();
         /// Legendary wonders: a floating archipelago, a world tree, a caldera lake; about one
-        /// per 64 km².
+        /// per 36 km².
         pub legendary: TierOptions = TierOptions {
             enabled: true,
-            cell_blocks: 8192,
+            cell_blocks: 6144,
             fill: 0.9,
             variation: 0.5,
             region_cells: 3.0,
@@ -223,7 +217,10 @@ soulgen_config::options! {
         pub volcano_lava: f64 = 0.6, 0.0..=1.0;
         /// Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
         /// and jungle; size: the width of the opening.
-        pub cenotes: KindOptions = built(20, 60);
+        pub cenotes: KindOptions = KindOptions {
+            frequency: 3.0,
+            ..built(20, 60)
+        };
         /// Sea karst (fantasy, highlight): bays full of rock pillars off warm coasts; size: the
         /// spread of the bay.
         pub sea_karst: KindOptions = built(80, 200);
@@ -232,7 +229,10 @@ soulgen_config::options! {
         pub giant_trees: KindOptions = built(30, 60);
         /// Giant mushroom forests (fantasy, highlight): huge glowing mushrooms in dark forests
         /// and swamps; size: the spread of the forest.
-        pub mushroom_forests: KindOptions = built(80, 200);
+        pub mushroom_forests: KindOptions = KindOptions {
+            frequency: 4.0,
+            ..built(80, 200)
+        };
         /// Hoodoo valleys (natural, highlight): stone forests of banded hoodoos in badlands
         /// and deserts; size: the spread of the valley.
         pub hoodoo_valleys: KindOptions = kind(80, 200);
@@ -243,7 +243,10 @@ soulgen_config::options! {
         /// Glowing lakes (fantasy, highlight): lakes of humid land glowing at night with sea
         /// pickles and glow lichen on their bed and shroomlight in their banks; size: the width
         /// of the glowing part.
-        pub glowing_lakes: KindOptions = built(30, 80);
+        pub glowing_lakes: KindOptions = KindOptions {
+            frequency: 2.5,
+            ..built(30, 80)
+        };
         /// Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
         /// and geyser cones in cold mountains and plateaus; size: the spread of the basin.
         pub hot_springs: KindOptions = built(20, 60);
@@ -262,14 +265,20 @@ soulgen_config::options! {
         /// Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
         /// a steaming spring in hills, mountains, savannas and badlands; size: the length of
         /// the cascade.
-        pub sinter_terraces: KindOptions = built(30, 80);
+        pub sinter_terraces: KindOptions = KindOptions {
+            frequency: 0.25,
+            ..built(30, 80)
+        };
         /// Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
         /// none.
         pub volcano_vents: f64 = 2.0, 0.0..=10.0;
         /// Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
         /// mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
         /// far it runs into the slope.
-        pub dripstone_grottos: KindOptions = built(12, 24);
+        pub dripstone_grottos: KindOptions = KindOptions {
+            frequency: 0.3,
+            ..built(12, 24)
+        };
         /// Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
         /// in mountains, canyons, plateaus and coasts.
         pub overhangs: OverhangOptions = OverhangOptions::default();
@@ -800,102 +809,11 @@ impl Siting {
     }
 }
 
-/// Whether the ground at `(x, z)` and around it within `radius` is what `ground` asks for.
-fn ground_fits(model: &dyn WorldModel, ground: WonderGround, x: i32, z: i32, radius: i32) -> bool {
-    let sea = crate::as_f32(model.sea_level());
-    let mut positions = [[x, z]; 17];
-    let half = radius / 2;
-    for (i, p) in positions.iter_mut().skip(1).enumerate() {
-        let (r, k) = if i < 8 { (radius, i) } else { (half, i - 8) };
-        let (dx, dz) = RING[k];
-        *p = [x + dx * r / 10, z + dz * r / 10];
-    }
-    let mut out = [ColumnSample::default(); 17];
-    let fields = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River]);
-    model.sample(&positions, fields, &mut out);
-    let [centre, around @ ..] = out;
-    let dry = |s: &ColumnSample| s.water_level <= s.height - 1.0;
-    match ground {
-        WonderGround::Land => {
-            dry(&centre)
-                && centre.river <= 0.0
-                && around.iter().filter(|s| dry(s)).count() >= DRY_AROUND
-        }
-        WonderGround::Coast => {
-            let depth = sea - centre.height;
-            (centre.water_level - sea).abs() < 0.5
-                && (1.0..=COAST_DEPTH).contains(&depth)
-                && around.iter().any(dry)
-                && around
-                    .iter()
-                    .all(|s| dry(s) || s.water_level - s.height <= COAST_DEEPEST)
-        }
-        WonderGround::Lake => centre.water_level > centre.height && centre.water_level > sea + 0.5,
-    }
-}
-
-/// The centre of the lake above sea level nearest to `(x, z)` within [`LAKE_REACH`].
-fn lake_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, i32)> {
-    let reach = f64::from(LAKE_REACH);
-    let (fx, fz) = (f64::from(x), f64::from(z));
-    let area = Bounds {
-        x0: fx - reach,
-        z0: fz - reach,
-        x1: fx + reach,
-        z1: fz + reach,
-    };
-    let mut bodies = WaterBodies::default();
-    model.water_bodies(area, &mut bodies);
-    let sea = f64::from(model.sea_level());
-    let centre = |b: &Bounds| (f64::midpoint(b.x0, b.x1), f64::midpoint(b.z0, b.z1));
-    let (cx, cz) = bodies
-        .lakes
-        .iter()
-        .filter(|l| f64::from(l.level) > sea + 0.5)
-        .map(|l| centre(&l.bounds))
-        .filter(|&(cx, cz)| (cx - fx).hypot(cz - fz) <= reach)
-        .min_by(|a, b| {
-            (a.0 - fx)
-                .hypot(a.1 - fz)
-                .total_cmp(&(b.0 - fx).hypot(b.1 - fz))
-        })?;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "within the lake reach of a block coordinate"
-    )]
-    Some((cx.round() as i32, cz.round() as i32))
-}
-
-/// Eight directions, in tenths of a radius.
-const RING: [(i32, i32); 8] = [
-    (10, 0),
-    (7, 7),
-    (0, 10),
-    (-7, 7),
-    (-10, 0),
-    (-7, -7),
-    (0, -10),
-    (7, -7),
-];
-
 /// `v` moved by `by` blocks (at most a cell).
 fn offset(v: i32, by: f64) -> i32 {
     #[expect(clippy::cast_possible_truncation, reason = "at most a cell, an i32")]
     let by = by.round() as i32;
     v.saturating_add(by)
-}
-
-/// The ground a column offers a wonder's centre: dry land out of rivers, a shallow sea, or
-/// neither.
-fn ground_at(column: &ColumnSample, sea: f32) -> Option<WonderGround> {
-    let depth = sea - column.height;
-    if column.water_level <= column.height - 1.0 && column.river <= 0.0 {
-        Some(WonderGround::Land)
-    } else if (column.water_level - sea).abs() < 0.5 && (1.0..=COAST_DEPTH).contains(&depth) {
-        Some(WonderGround::Coast)
-    } else {
-        None
-    }
 }
 
 /// The kinds a candidate may not take: those of its cell's wonders sited before it and, looked

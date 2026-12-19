@@ -105,7 +105,7 @@ fn defaults_are_valid_and_stand_the_built_kinds() {
     config.rules(&mut problems);
     assert!(problems.into_result().is_ok());
     assert_eq!(config.highlight.cell_blocks, 1024);
-    assert_eq!(config.legendary.cell_blocks, 8192);
+    assert_eq!(config.legendary.cell_blocks, 6144);
     // Kinds stay off until their shapes are built.
     let built = [
         "floating_islands",

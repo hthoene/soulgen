@@ -15,6 +15,8 @@ use crate::nature::NatureConfig;
 use crate::sites::SitesConfig;
 use crate::spawn::SpawnConfig;
 use crate::surface::SurfaceConfig;
+use crate::tuning::boosts::BoostsConfig;
+use crate::tuning::{FeaturesConfig, OresConfig};
 
 /// The schema of SoulGen's world: sections in module order, then the built-in presets.
 pub fn schema() -> Schema {
@@ -28,6 +30,9 @@ pub fn schema() -> Schema {
         .section::<SpawnConfig>()
         .section::<NatureConfig>()
         .section::<TreesConfig>()
+        .section::<OresConfig>()
+        .section::<BoostsConfig>()
+        .section::<FeaturesConfig>()
         .preset(DEFAULT_PRESET, "")
 }
 

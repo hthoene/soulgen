@@ -12,6 +12,13 @@
 //! Erosion rises towards the coast ([`coastal_erosion`]): coasts are mostly lowland, and the
 //! table's peaks, where the landforms raise mountains, lie inland.
 //!
+//! The ridges input (Vanilla's weirdness) is split in two: its magnitude (low, mid, high and
+//! peaks levels) rises with its own noise and falls where erosion rises, so mountains carry the
+//! peaks and flat land lies low; its sign, which picks a biome's variant, has a noise of its
+//! own. Neither forms rings or strips along the other's lines, as folding one noise would.
+//! On the shore the magnitude falls to the low level ([`coastal_ridges`]): beaches and stony
+//! shores.
+//!
 //! [`ClimateConfig::biome_scale`] stretches every input's wavelengths: biomes grow by that
 //! factor in each direction. Rivers are not this module's: off rivers the ridges input stays
 //! out of the table's valley level, and [`along_river`] lowers it into that level where the
@@ -58,16 +65,17 @@ const EROSION: [(f64, f64); 8] = [
     (0.88, 0.55),
     (1.0, 1.0),
 ];
-/// The ridges input's magnitude: low, mid, high, peaks, high, mid levels. It starts above
-/// [`VALLEY`], the valley level that only rivers get.
-const RIDGES: [(f64, f64); 7] = [
+/// The ridges input's magnitude (Vanilla's peaks and valleys) from lowest to highest: low,
+/// mid, high and peaks levels. Each level is one wide zone, never a ring or a strip: the
+/// magnitude rises monotonically with its noise, and the sign comes from its own noise
+/// ([`ZonedClimate::variant`]), so no zone follows the line where the sign changes. It starts
+/// above [`VALLEY`], the valley level that only rivers get.
+const RIDGES: [(f64, f64); 5] = [
     (0.0, 0.06),
-    (0.22, 0.2666),
-    (0.42, 0.4),
-    (0.6, 0.5666),
-    (0.8, 0.7666),
-    (0.93, 0.9333),
-    (1.0, 1.0),
+    (0.3, 0.2666),
+    (0.55, 0.4),
+    (0.8, 0.5666),
+    (1.0, 0.7),
 ];
 /// The table's valley level: rivers where the ridges input's magnitude is below this.
 pub const VALLEY: f32 = 0.05;
@@ -76,14 +84,35 @@ pub const VALLEY: f32 = 0.05;
 const COAST: [f32; 2] = [-0.19, 0.3];
 /// How much erosion rises at the coast, as a share of its distance to 1.
 const COAST_EROSION: f32 = 0.3;
+/// Continentalness from the shore to where [`coastal_ridges`] stops lowering the ridges.
+const SHORE: [f32; 2] = [-0.11, 0.03];
+/// The ridges input's highest magnitude on the shore: the low level, where the table chooses
+/// beaches and stony shores.
+const SHORE_RIDGES: f32 = 0.2;
 
-/// Vanilla's wavelength of each input's largest octave, in blocks: temperature, humidity,
-/// erosion, ridges. [`ClimateConfig::biome_scale`] multiplies them.
-const WAVELENGTH_BLOCKS: [f64; 4] = [4096.0, 1536.0, 2048.0, 640.0];
+/// Wavelength of each input's largest octave at a biome scale of 1, in blocks: temperature,
+/// humidity, erosion, ridges, and the ridges input's sign (which picks a biome's variant,
+/// such as sunflower plains or old-growth birch forest). [`ClimateConfig::biome_scale`]
+/// multiplies them.
+const WAVELENGTH_BLOCKS: [f64; 5] = [4096.0, 1536.0, 2048.0, 1024.0, 1536.0];
 /// Octaves of each input: few, so levels lie in wide smooth zones.
-const OCTAVES: [u8; 4] = [3, 3, 4, 4];
+const OCTAVES: [u8; 5] = [3, 3, 4, 3, 3];
+/// How much the ridges input follows erosion: rugged land (low erosion) lies high, flat land
+/// low. Peaks then crown the mountains, and flat land, where erosion's highest levels border
+/// each other, lies in the low ridges level, where the table mostly keeps its biome.
+const RIDGES_FOLLOW_EROSION: f64 = 0.6;
 /// How far the warp moves positions, as a share of an input's wavelength.
 const WARP_SHARE: f64 = 0.25;
+/// Wavelength of the largest octave of the warp that bends every border between levels, at a
+/// biome scale of 1, in blocks: without it, the borders of such wide zones run straight for
+/// thousands of blocks.
+const EDGE_BLOCKS: f64 = 512.0;
+/// How far that warp moves positions, as a share of its wavelength: borders wind and fray, but
+/// hardly any fragment breaks off (the census's thin parts barely grow).
+const EDGE_SHARE: f64 = 0.3;
+/// Octaves of that warp: borders wind at every size down to a few dozen blocks, as natural
+/// ones do.
+const EDGE_OCTAVES: u8 = 6;
 /// Points per side of the grid on which an input's quantiles are measured.
 const QUANTILE_GRID: u32 = 64;
 /// Spacing of that grid in wavelengths: far enough apart that the points are nearly independent.
@@ -96,7 +125,7 @@ soulgen_config::options! {
         /// How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
         /// Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
         /// biome of each kind is about this factor farther away than in Vanilla.
-        pub biome_scale: f64 = 3.0, 0.5..=8.0;
+        pub biome_scale: f64 = 3.0, 0.5..=12.0;
     }
 }
 
@@ -124,13 +153,28 @@ fn coastal_erosion(erosion: f32, continentalness: f32) -> f32 {
     erosion + (1.0 - erosion) * COAST_EROSION * coast
 }
 
+/// The ridges input's magnitude lowered on the shore into the low level ([`SHORE_RIDGES`]):
+/// shores are low land, with beaches or, where erosion is low, stony shores.
+fn coastal_ridges(magnitude: f32, continentalness: f32) -> f32 {
+    let t = ((continentalness - SHORE[0]) / (SHORE[1] - SHORE[0])).clamp(0.0, 1.0);
+    let inland = t * t * (3.0 - 2.0 * t);
+    let shore = magnitude.min(SHORE_RIDGES);
+    shore + (magnitude - shore) * inland
+}
+
 /// The climate: one quantile-mapped fractal per input.
 #[derive(Debug)]
 pub(crate) struct ZonedClimate {
     temperature: Input,
     humidity: Input,
     erosion: Input,
-    ridges: Input,
+    /// The ridges input's own noise, before it follows erosion.
+    ridges: Smooth,
+    ridges_levels: Levels,
+    /// The ridges input's sign: which of a biome's variants the table chooses.
+    variant: Smooth,
+    /// The warp of every input that bends the borders between levels.
+    edges: Warp,
 }
 
 impl ZonedClimate {
@@ -138,58 +182,90 @@ impl ZonedClimate {
     pub(crate) fn new(config: &ClimateConfig, seed: WorldSeed) -> Self {
         let seed = seed.derive("climate");
         let scale = config.biome_scale;
-        let input = |part: u8, levels: &[(f64, f64)], magnitude: bool| {
-            let index = usize::from(part);
-            Input::new(
-                mix64(seed ^ (u64::from(part) + 1)),
-                WAVELENGTH_BLOCKS[index] * scale,
-                OCTAVES[index],
-                levels,
-                magnitude,
-            )
+        let wavelength = |part: usize| WAVELENGTH_BLOCKS[part] * scale;
+        let smooth = |part: usize| {
+            let part_seed = u64::try_from(part).unwrap_or(0) + 1;
+            Smooth::new(mix64(seed ^ part_seed), wavelength(part), OCTAVES[part])
         };
+        let input = |part: usize, levels: &[(f64, f64)]| {
+            let noise = smooth(part);
+            let levels = Levels::measure(|x, z| noise.sample(x, z), wavelength(part), levels);
+            Input { noise, levels }
+        };
+        let erosion = input(2, &EROSION);
+        let ridges = smooth(3);
+        let ridges_levels = Levels::measure(
+            |x, z| ridges_noise(&ridges, &erosion.noise, x, z),
+            wavelength(2),
+            &RIDGES,
+        );
         Self {
-            temperature: input(0, &TEMPERATURE, false),
-            humidity: input(1, &HUMIDITY, false),
-            erosion: input(2, &EROSION, false),
-            ridges: input(3, &RIDGES, true),
+            temperature: input(0, &TEMPERATURE),
+            humidity: input(1, &HUMIDITY),
+            erosion,
+            ridges,
+            ridges_levels,
+            variant: smooth(4),
+            edges: Warp::new(
+                mix64(seed ^ 0xed6e),
+                FractalParams {
+                    octaves: EDGE_OCTAVES,
+                    frequency: 1.0 / (EDGE_BLOCKS * scale),
+                    ..FractalParams::default()
+                },
+                EDGE_BLOCKS * scale * EDGE_SHARE,
+            ),
         }
     }
 }
 
 impl Climate for ZonedClimate {
     fn sample(&self, x: f64, z: f64, continent: &ContinentSample) -> ClimateSample {
+        let (x, z) = self.edges.warp2(x, z);
+        let ridges = coastal_ridges(
+            self.ridges_levels
+                .map(ridges_noise(&self.ridges, &self.erosion.noise, x, z)),
+            continent.continentalness,
+        );
         ClimateSample {
             temperature: self.temperature.sample(x, z),
             humidity: self.humidity.sample(x, z),
             continentalness: continent.continentalness,
             erosion: coastal_erosion(self.erosion.sample(x, z), continent.continentalness),
-            ridges: self.ridges.sample(x, z),
+            ridges: ridges.copysign(crate::to_f32(self.variant.sample(x, z))),
         }
     }
 }
 
-/// One biome input: warped fractal noise mapped through its measured quantiles onto levels.
+/// The noise of the ridges input's magnitude: its own, falling where erosion's rises.
+fn ridges_noise(ridges: &Smooth, erosion: &Smooth, x: f64, z: f64) -> f64 {
+    (1.0 - RIDGES_FOLLOW_EROSION) * ridges.sample(x, z)
+        - RIDGES_FOLLOW_EROSION * erosion.sample(x, z)
+}
+
+/// One biome input: warped fractal noise mapped onto its levels.
 #[derive(Debug)]
 struct Input {
-    noise: Fractal,
-    warp: Warp,
-    /// Maps the noise's magnitude, not its value, and keeps its sign (the ridges input).
-    magnitude: bool,
-    /// `(noise, input)`, both rising.
-    knots: Vec<(f64, f64)>,
+    noise: Smooth,
+    levels: Levels,
 }
 
 impl Input {
-    /// Noise of `wavelength` blocks and `octaves`, giving each level of `levels` (cumulative
-    /// share → input) its share.
-    fn new(
-        seed: u64,
-        wavelength: f64,
-        octaves: u8,
-        levels: &[(f64, f64)],
-        magnitude: bool,
-    ) -> Self {
+    fn sample(&self, x: f64, z: f64) -> f32 {
+        self.levels.map(self.noise.sample(x, z))
+    }
+}
+
+/// Fractal noise bent by a domain warp.
+#[derive(Debug)]
+struct Smooth {
+    noise: Fractal,
+    warp: Warp,
+}
+
+impl Smooth {
+    /// Noise of `wavelength` blocks and `octaves`.
+    fn new(seed: u64, wavelength: f64, octaves: u8) -> Self {
         let params = FractalParams {
             octaves,
             frequency: 1.0 / wavelength,
@@ -200,17 +276,34 @@ impl Input {
             frequency: 2.0 / wavelength,
             ..FractalParams::default()
         };
-        let mut input = Self {
+        Self {
             noise: Fractal::new(mix64(seed), params),
             warp: Warp::new(mix64(seed ^ 0x5eed), warp_params, wavelength * WARP_SHARE),
-            magnitude,
-            knots: Vec::new(),
-        };
+        }
+    }
+
+    fn sample(&self, x: f64, z: f64) -> f64 {
+        let (wx, wz) = self.warp.warp2(x, z);
+        self.noise.sample2(wx, wz)
+    }
+}
+
+/// A noise mapped through its quantiles onto levels.
+#[derive(Debug)]
+struct Levels {
+    /// `(noise, input)`, both rising.
+    knots: Vec<(f64, f64)>,
+}
+
+impl Levels {
+    /// Gives each level of `levels` (cumulative share → input) its share of `noise`, whose
+    /// largest wavelength is `wavelength` blocks.
+    fn measure(noise: impl Fn(f64, f64) -> f64, wavelength: f64, levels: &[(f64, f64)]) -> Self {
         let spacing = wavelength * QUANTILE_SPACING;
         let mut values: Vec<f64> = (0..QUANTILE_GRID * QUANTILE_GRID)
             .map(|k| {
                 let (i, j) = (f64::from(k % QUANTILE_GRID), f64::from(k / QUANTILE_GRID));
-                input.raw(
+                noise(
                     i * spacing + 0.31 * wavelength,
                     j * spacing - 0.17 * wavelength,
                 )
@@ -219,33 +312,20 @@ impl Input {
         values.sort_by(f64::total_cmp);
         let last = values.len() - 1;
         let mut previous = f64::NEG_INFINITY;
+        let mut knots = Vec::with_capacity(levels.len());
         for &(share, level) in levels {
             let rank = (share * as_f64(last)).round();
             let at = values.get(as_index(rank)).copied().unwrap_or(0.0);
             // Strictly rising, so no level has zero width.
             let at = at.max(previous + 1e-9);
-            input.knots.push((at, level));
+            knots.push((at, level));
             previous = at;
         }
-        input
+        Self { knots }
     }
 
-    /// The noise at `(x, z)` (its magnitude for a magnitude input).
-    fn raw(&self, x: f64, z: f64) -> f64 {
-        let (wx, wz) = self.warp.warp2(x, z);
-        let v = self.noise.sample2(wx, wz);
-        if self.magnitude { v.abs() } else { v }
-    }
-
-    fn sample(&self, x: f64, z: f64) -> f32 {
-        let (wx, wz) = self.warp.warp2(x, z);
-        let v = self.noise.sample2(wx, wz);
-        let level = if self.magnitude {
-            interpolate(&self.knots, v.abs()).copysign(v)
-        } else {
-            interpolate(&self.knots, v)
-        };
-        crate::to_f32(level)
+    fn map(&self, v: f64) -> f32 {
+        crate::to_f32(interpolate(&self.knots, v))
     }
 }
 
@@ -297,7 +377,7 @@ mod tests {
             .resolve("default", Some(("t.toml", "[climate]\nbiome_scale = 20\n")))
             .unwrap_err()
             .0;
-        assert_eq!(problems, ["climate.biome_scale: 20 is above 8"]);
+        assert_eq!(problems, ["climate.biome_scale: 20 is above 12"]);
     }
 
     #[test]
@@ -378,6 +458,73 @@ mod tests {
         };
         let (small, large) = (changes(&climate(1.0)), changes(&climate(3.0)));
         assert!(large * 2 < small, "{small} {large}");
+    }
+
+    /// The ridges input's levels form wide zones: almost no column lies in a strip of one
+    /// level narrower than 128 blocks between others (folding one noise made such rings and
+    /// ribbons along its zero lines).
+    #[test]
+    fn ridges_levels_form_zones_not_strips() {
+        let climate = climate(3.0);
+        let level = |r: f32| {
+            [0.2666, 0.4, 0.5666]
+                .iter()
+                .filter(|l| r.abs() > **l)
+                .count()
+        };
+        let (mut thin, mut total) = (0, 0);
+        for z in (-60_000..60_000).step_by(4000) {
+            let mut run = (level(at(&climate, -60_000, z).ridges), 0);
+            let mut bounded = false;
+            for x in (-60_000..60_000).step_by(16) {
+                let here = level(at(&climate, x, z).ridges);
+                total += 1;
+                if here == run.0 {
+                    run.1 += 16;
+                    continue;
+                }
+                if bounded && run.1 < 128 {
+                    thin += run.1 / 16;
+                }
+                (run, bounded) = ((here, 16), true);
+            }
+        }
+        assert!(thin * 200 < total, "{thin} of {total}");
+    }
+
+    /// Rugged land carries the high ridges levels, flat land the low ones.
+    #[test]
+    fn ridges_fall_where_erosion_rises() {
+        let climate = climate(3.0);
+        let (mut rugged, mut flat) = ((0.0, 0), (0.0, 0));
+        for i in 0..4000 {
+            let c = at(&climate, i * 211 - 400_000, i * -97 + 50_000);
+            let sum = if c.erosion < -0.375 {
+                &mut rugged
+            } else if c.erosion > 0.45 {
+                &mut flat
+            } else {
+                continue;
+            };
+            sum.0 += f64::from(c.ridges.abs());
+            sum.1 += 1;
+        }
+        let mean = |(s, n): (f64, i32)| s / f64::from(n);
+        assert!(
+            mean(rugged) > mean(flat) + 0.15,
+            "{} {}",
+            mean(rugged),
+            mean(flat)
+        );
+    }
+
+    #[test]
+    fn shores_lie_in_the_low_ridges_level() {
+        assert_eq!(coastal_ridges(0.6, 0.5), 0.6);
+        assert_eq!(coastal_ridges(0.6, -0.15), SHORE_RIDGES);
+        assert_eq!(coastal_ridges(0.1, -0.15), 0.1);
+        let between = coastal_ridges(0.6, -0.04);
+        assert!(SHORE_RIDGES < between && between < 0.6, "{between}");
     }
 
     #[test]

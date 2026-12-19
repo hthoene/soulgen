@@ -45,11 +45,31 @@ put() { # <source> <target>
     install -o soulshale -g soulshale "$1" "$2.new"
     mv -f "$2.new" "$2"
 }
+# A plugin's config.toml follows the settings it ships (config.shipped.toml, kept beside it):
+# replaced while it is still the previously shipped one (or none was recorded), otherwise only
+# the values still at the previously shipped default change.
+update_config() { # <plugin-id>
+    local new=$stage/plugins/$1/config.shipped.toml old=plugins/$1/config.shipped.toml
+    local cur=plugins/$1/config.toml
+    [[ -e $new && -e $cur ]] || return 0
+    if [[ ! -e $old ]] || cmp -s "$old" "$cur"; then
+        put "$new" "$cur"
+        return
+    fi
+    awk -F ' = ' 'FILENAME == ARGV[1] { if (/^[a-z-]+ = /) was[$1] = $2; next }
+        FILENAME == ARGV[2] { if (/^[a-z-]+ = /) now[$1] = $2; next }
+        /^[a-z-]+ = / && ($1 in was) && ($1 in now) && $2 == was[$1] { print $1 " = " now[$1]; next }
+        { print }' "$old" "$new" "$cur" > "$cur.merged"
+    put "$cur.merged" "$cur"
+    rm -f "$cur.merged"
+}
+
 put "$stage/soulshale" soulshale
 for plugin in "$stage"/plugins/*/; do
     id=$(basename "$plugin")
     # Also the plugin's data folder: it writes its config.toml there.
     install -d -o soulshale -g soulshale "plugins/$id"
+    update_config "$id"
     for file in "$plugin"*; do
         put "$file" "plugins/$id/$(basename "$file")"
     done

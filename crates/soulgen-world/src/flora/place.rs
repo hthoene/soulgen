@@ -15,6 +15,7 @@
 //! they reach up to 16 blocks beyond its border.
 
 use soulgen_core::chunk::ChunkData;
+use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::hook::{Hook, Step};
 use std::sync::Arc;
 
@@ -50,6 +51,8 @@ pub(super) struct Trees {
     max_slope: i32,
     /// Ground kept free for rock features, if any.
     clearings: Option<Arc<dyn Clearings>>,
+    /// The world model, whose structure sites fallen trunks keep off.
+    model: Option<Arc<dyn WorldModel>>,
 }
 
 /// The ground found at a tree's point.
@@ -69,6 +72,7 @@ impl Trees {
         seed: u64,
         (giants, max_slope): (f64, i32),
         clearings: Option<Arc<dyn Clearings>>,
+        model: Option<Arc<dyn WorldModel>>,
     ) -> Self {
         let biomes = members
             .iter()
@@ -91,6 +95,7 @@ impl Trees {
             giants,
             max_slope,
             clearings,
+            model,
         }
     }
 
@@ -110,6 +115,15 @@ impl Trees {
     /// Whether a neighbour of the cell is a giant site candidate (its clearing).
     fn near_giant(&self, gx: i32, gz: i32) -> bool {
         neighbours(gx, gz).any(|(nx, nz)| self.site_draw(nx, nz) < self.giants)
+    }
+
+    /// Whether `(x, z)` lies on the building ground of a structure.
+    fn on_structure_site(&self, x: i32, z: i32) -> bool {
+        self.model.as_ref().is_some_and(|m| {
+            let mut out = [ColumnSample::default()];
+            m.sample(&[[x, z]], FieldSet::of(&[Field::Site]), &mut out);
+            out[0].site > 0.0
+        })
     }
 
     fn site_draw(&self, gx: i32, gz: i32) -> f64 {
@@ -142,7 +156,7 @@ impl Trees {
         let draw = |salt: u64| hash::unit(mix64(h ^ salt));
         let form = if giant && draw(0x61) < member.giant {
             Form::Giant
-        } else if draw(0xfa) < member.fallen {
+        } else if draw(0xfa) < member.fallen && !self.on_structure_site(x, z) {
             Form::Fallen
         } else {
             Form::Standing

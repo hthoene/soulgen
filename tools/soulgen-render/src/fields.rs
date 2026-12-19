@@ -19,7 +19,7 @@ use crate::world::{Area, Id, Registry, Resolver};
 const DEFAULT_MAPS: &str = "height,water,temperature,humidity,landform";
 
 /// Distinct colours of landforms, by index.
-const LANDFORM_COLORS: [Rgb; 10] = [
+const LANDFORM_COLORS: [Rgb; 11] = [
     [120, 178, 86],
     [150, 120, 96],
     [214, 186, 92],
@@ -30,6 +30,7 @@ const LANDFORM_COLORS: [Rgb; 10] = [
     [226, 150, 66],
     [140, 140, 140],
     [206, 118, 168],
+    [240, 214, 150],
 ];
 
 /// One picture.

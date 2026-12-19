@@ -94,7 +94,7 @@ impl Kind {
 
 /// Weights of the kinds (in the order of [`Kind::ALL`]) by landform, and a factor on the range
 /// of sizes of boulders, erratics and tors: rugged landforms have more and larger rocks.
-const LANDFORMS: [(&str, [f64; 6], f64); 8] = [
+const LANDFORMS: [(&str, [f64; 6], f64); 11] = [
     ("plains", [0.35, 1.0, 0.0, 0.0, 0.0, 0.0], 0.6),
     ("hills", [0.7, 0.4, 1.0, 0.0, 0.0, 0.25], 0.8),
     ("mountains", [1.0, 0.0, 0.3, 0.6, 0.1, 1.0], 1.0),
@@ -103,6 +103,9 @@ const LANDFORMS: [(&str, [f64; 6], f64); 8] = [
     ("mesas", [0.3, 0.0, 0.0, 1.0, 1.0, 0.7], 0.9),
     ("canyons", [0.4, 0.0, 0.0, 0.8, 0.8, 0.8], 0.9),
     ("karst", [0.5, 0.0, 0.3, 1.0, 0.7, 0.3], 0.8),
+    ("escarpments", [0.6, 0.2, 0.8, 0.2, 0.3, 0.9], 0.9),
+    ("tepuis", [0.5, 0.0, 0.4, 0.6, 0.4, 0.8], 0.9),
+    ("dunes", [0.1, 0.0, 0.0, 0.0, 0.0, 0.0], 0.5),
 ];
 /// Weights and size factor of a landform not in [`LANDFORMS`].
 const OTHER_LANDFORM: ([f64; 6], f64) = ([0.5, 0.0, 0.0, 0.0, 0.0, 0.0], 0.8);

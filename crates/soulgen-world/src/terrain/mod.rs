@@ -1,5 +1,5 @@
 //! Terrain: the density functions that combine continents, landforms and river valleys, and
-//! the hook that fills rivers and lakes with water.
+//! the hooks that break up cliff faces ([`faces`]) and fill rivers and lakes with water.
 //!
 //! Every density function reads the world model's columns ([`Model`]) on a 4-block lattice,
 //! interpolated between, through the per-thread lattice cache: each lattice point is computed
@@ -20,8 +20,11 @@ use soulgen_core::sculpt::Placed;
 use crate::depth::DEPTH_BLOCKS;
 use crate::model::Model;
 
+mod faces;
 mod water;
 
+pub use faces::CliffFacesOptions;
+pub(crate) use faces::Faces;
 pub(crate) use water::{WaterHook, WaterSeal};
 
 /// The column fields the density functions and the water hook read, in cache order (at most

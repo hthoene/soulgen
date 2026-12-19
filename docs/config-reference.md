@@ -537,6 +537,33 @@ Distance between neighbouring dune crests, in blocks.
 
 Type `f64`, default `150.0`, range `32.0..=1024.0`.
 
+### `landforms.cliff_faces`
+
+Cliff faces: the rock of every landform's steep walls broken up into buttresses,
+gullies, ledges and slumps, with ledge paths down some of them.
+
+Table (`CliffFacesOptions`).
+
+### `landforms.cliff_faces.enabled`
+
+Whether cliff faces are broken up at all.
+
+Type `bool`, default `true`.
+
+### `landforms.cliff_faces.relief`
+
+How far buttresses, gullies and ledges reach out of and into a wall, as a factor:
+0 leaves the faces as smooth as the terrain makes them.
+
+Type `f64`, default `1.0`, range `0.0..=1.5`.
+
+### `landforms.cliff_faces.paths`
+
+Share of the cliffs, `0..=1`, in stretches of a few hundred blocks, that ledge paths
+cross: shelves with headroom running across the face, ways down for players.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
 ## `[rivers]`
 
 Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys

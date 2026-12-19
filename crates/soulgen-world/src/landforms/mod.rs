@@ -19,7 +19,8 @@
 //! changes.
 //!
 //! Not here: the large-scale height and coasts (continents), river valleys (hydrology),
-//! overhangs and arches (3D terrain).
+//! overhangs and arches (3D terrain), the block-level detail of cliff faces
+//! ([`crate::terrain::Faces`]).
 
 mod canyons;
 mod dunes;
@@ -37,6 +38,8 @@ use soulgen_config::{Problems, Section};
 use soulgen_core::role::{ColumnContext, Landform};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::{Fractal, FractalParams, Warp};
+
+use crate::terrain::CliffFacesOptions;
 
 pub use canyons::CanyonsOptions;
 pub use dunes::DunesOptions;
@@ -111,6 +114,9 @@ soulgen_config::options! {
         /// Dune seas: long sand dunes with steep slip faces, aligned by the wind, in the
         /// flat land of hot, dry deserts.
         pub dunes: DunesOptions = DunesOptions::default();
+        /// Cliff faces: the rock of every landform's steep walls broken up into buttresses,
+        /// gullies, ledges and slumps, with ledge paths down some of them.
+        pub cliff_faces: CliffFacesOptions = CliffFacesOptions::default();
     }
 }
 

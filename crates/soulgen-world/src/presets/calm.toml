@@ -26,6 +26,9 @@ depth_blocks = 64.0
 step_blocks = 28.0
 scarp_blocks = 28.0
 
+[landforms.cliff_faces]
+relief = 0.6
+
 [landforms.tepuis]
 enabled = false
 

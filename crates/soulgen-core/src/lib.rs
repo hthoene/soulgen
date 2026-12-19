@@ -4,7 +4,7 @@
 //! - [`density`]: density functions, the way SoulGen's terrain and climate reach Soulshale's
 //!   built-in noise step (`docs/ARCHITECTURE.md`, "Who does what").
 //! - [`chunk`] and [`hook`]: SoulGen's own parts of a step on a chunk's blocks.
-//! - [`pipeline`]: one world's density functions, hooks and feature rules, shared by every
+//! - [`pipeline`]: one world's density functions, hooks, feature rules and spawn finder, shared by every
 //!   generation thread.
 //! - [`block`]: block and biome ids resolved once, by name, from whoever hosts the pipeline.
 //! - [`field`] and [`role`]: the world model's 2D fields (height, water, rivers, climate,

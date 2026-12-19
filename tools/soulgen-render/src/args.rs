@@ -70,10 +70,10 @@ impl Args {
                 _ => return Err(format!("unknown option --{flag}").into()),
             }
         }
-        // `fields`, `census` and `trees` draw from the generator, not from a world folder.
+        // `fields`, `census`, `trees` and `spawn` draw from the generator, not from a world folder.
         if positional
             .first()
-            .is_some_and(|c| c == "fields" || c == "census" || c == "trees")
+            .is_some_and(|c| c == "fields" || c == "census" || c == "trees" || c == "spawn")
         {
             positional.push(String::new());
         }

@@ -14,6 +14,7 @@ BRANCHES=(
     generator-post-processing-marks
     plugin-density-functions
     generator-feature-rules
+    generator-spawn
 )
 TARGET=soulgen-integration
 

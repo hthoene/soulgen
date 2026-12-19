@@ -1,9 +1,19 @@
-//! The pipeline of one world: its density functions, hooks and feature rules. Built once when
-//! the world is created, immutable afterwards and shared by every generation thread.
+//! The pipeline of one world: its density functions, hooks, feature rules and spawn finder.
+//! Built once when the world is created, immutable afterwards and shared by every generation
+//! thread.
+
+use std::fmt;
 
 use crate::chunk::ChunkData;
 use crate::density::Density;
 use crate::hook::{Hook, Step};
+
+/// Chooses where a new world's spawn search starts.
+pub trait SpawnFinder: Send + Sync + fmt::Debug {
+    /// The block `[x, y, z]` on the ground the server's spawn search starts at, `None` when
+    /// none fits; the server then searches from its own origin.
+    fn find(&self) -> Option<[i32; 3]>;
+}
 
 /// What SoulGen generates for one world.
 #[derive(Debug, Default)]
@@ -11,6 +21,7 @@ pub struct Pipeline {
     densities: Vec<Box<dyn Density>>,
     hooks: Vec<Box<dyn Hook>>,
     feature_rules: Vec<FeatureRule>,
+    spawn: Option<Box<dyn SpawnFinder>>,
 }
 
 /// How often the host's built-in features step places a placed feature compared to Vanilla.
@@ -45,6 +56,17 @@ impl Pipeline {
     /// The feature rules, in the order they were added.
     pub fn feature_rules(&self) -> &[FeatureRule] {
         &self.feature_rules
+    }
+
+    /// Sets the spawn finder.
+    pub fn set_spawn(&mut self, spawn: Box<dyn SpawnFinder>) {
+        self.spawn = Some(spawn);
+    }
+
+    /// Where a new world's spawn search starts ([`SpawnFinder::find`]); `None` without a
+    /// spawn finder or when it finds no place.
+    pub fn spawn(&self) -> Option<[i32; 3]> {
+        self.spawn.as_ref().and_then(|s| s.find())
     }
 
     /// The density functions.

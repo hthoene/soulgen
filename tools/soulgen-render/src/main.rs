@@ -7,6 +7,7 @@
 //! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
 //! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
 //! soulgen-render trees   [--seed N] [--config FILE] [--zoom N] [--out DIR]
+//! soulgen-render spawn   [--seed N] [--config FILE]
 //! ```
 #![forbid(unsafe_code)]
 
@@ -66,6 +67,9 @@ USAGE:
       flat 64 x 64 plot of its home biome, drawn isometric (default zoom 6):
       DIR/trees-<species>.png. The configuration's [trees] section applies.
 
+  soulgen-render spawn   [--seed N] [--config FILE]
+      Where SoulGen starts a new world's spawn search: X Y Z and the column's fields.
+
   --vanilla DIR     Vanilla's data from scripts/vanilla-data.sh (its biome table)
   --dimension NAME  the dimension's biome table (default overworld)
 
@@ -94,6 +98,9 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         None => std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
     };
     let started = Instant::now();
+    if args.command == "spawn" {
+        return spawn(&args);
+    }
     if matches!(args.command.as_str(), "fields" | "census" | "trees") {
         let out = match args.command.as_str() {
             "fields" => render_fields(&args, threads)?,
@@ -154,7 +161,7 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 type Error = Box<dyn std::error::Error>;
 
-/// The configuration of `--config`, the defaults without.
+/// The configuration of `--config`, the defaults without one.
 fn config(args: &Args) -> Result<soulgen_config::Config, Error> {
     Ok(match &args.config {
         Some(path) => {
@@ -185,6 +192,28 @@ fn model(args: &Args) -> Result<(soulgen_world::model::Model, i64), Error> {
     let model =
         soulgen_world::model::Model::new(&config, soulgen_core::seed::WorldSeed::new(seed))?;
     Ok((model, seed))
+}
+
+/// The `spawn` command: prints where the spawn search starts and the fields there.
+fn spawn(args: &Args) -> Result<(), Error> {
+    let started = Instant::now();
+    let (model, seed) = model(args)?;
+    let rules = config(args)?.section::<soulgen_world::spawn::SpawnConfig>()?;
+    let Some([x, y, z]) = soulgen_world::spawn::find(&model, &rules) else {
+        println!("seed {seed}: no fitting land within the search; the server searches around 0, 0");
+        return Ok(());
+    };
+    let c = soulgen_core::field::WorldModel::column(&model, x, z);
+    println!(
+        "seed {seed}: spawn {x} {y} {z} ({:.0} blocks from 0, 0; temperature {:.2}, humidity {:.2}, \
+         landform {}) in {:.2} s",
+        f64::from(x).hypot(f64::from(z)),
+        c.climate.temperature,
+        c.climate.humidity,
+        soulgen_core::field::WorldModel::landform_name(&model, c.landform).unwrap_or("?"),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
 }
 
 /// The biome table of `--vanilla` and `--dimension`, if `--vanilla` is given.

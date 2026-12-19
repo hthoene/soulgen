@@ -38,6 +38,9 @@ use crate::model::Model;
 /// How far beyond a channel's edge its level holds, blocks: the terrain's lattice spreads a
 /// channel's dip up to a lattice cell's diagonal wider.
 const EDGE_BLOCKS: f64 = 6.0;
+/// How far before a waterfall the water beside its channel ends, blocks: only the channel's
+/// own water falls over the edge, a fall as narrow as the river.
+const FALL_MARGIN_BLOCKS: f64 = 4.0;
 /// Air the hook clears above a river's water in its channel, blocks.
 const HEADROOM_BLOCKS: i32 = 2;
 /// The most air below a water level the hook fills in one column; deeper, it closes the water
@@ -568,6 +571,9 @@ fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
         let Some(c) = reach.channel(course, cx, cz, EDGE_BLOCKS) else {
             continue;
         };
+        if c.bed.is_none() && !c.pool && before_fall(reach, c.t) {
+            continue;
+        }
         let inside = c.distance / c.half_width.max(0.5);
         if best.is_some_and(|(b, _)| b <= inside) {
             continue;
@@ -582,6 +588,15 @@ fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
         best = Some((inside, Column { top, bed, clear }));
     }
     best.map(|(_, c)| c)
+}
+
+/// Whether `t` along `reach` lies right before one of its waterfalls ([`FALL_MARGIN_BLOCKS`]).
+fn before_fall(reach: &Reach, t: f64) -> bool {
+    let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
+    let length = (dx * dx + dz * dz).sqrt().max(1.0);
+    (0..reach.steps.max(1))
+        .map_while(|k| reach.fall_at(k))
+        .any(|at| (-1.0..FALL_MARGIN_BLOCKS).contains(&((at - t) * length)))
 }
 
 /// Y of the highest water block below a water surface at `level`.

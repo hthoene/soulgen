@@ -5,6 +5,7 @@ use soulgen_core::field::{Field, FieldMaps, FieldSet, Grid, WorldModel};
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::testing::{assert_golden, assert_order_independent, hash_area};
 use soulgen_world::model::Model;
+use soulgen_world::wonders::{Form, Nearby};
 
 const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 
@@ -12,8 +13,8 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0x5b05_8762_7e26_f90a),
-        (Field::WaterLevel, 0xb2b3_b9e4_8393_9b0f),
+        (Field::Height, 0x3443_98f3_6ef3_92d7),
+        (Field::WaterLevel, 0xe7d5_4379_ca3b_8a24),
         (Field::River, 0xf6d6_e60e_0821_0735),
         (Field::Temperature, 0xdf8d_2967_8318_5144),
         (Field::Landform, 0xed65_4a5c_6c65_4a44),
@@ -132,4 +133,49 @@ fn peak_and_badlands_inputs_occur_on_fitting_ground() {
         badlands > 100 && wooded > 10,
         "badlands {badlands}, wooded {wooded}"
     );
+}
+
+#[test]
+fn shaped_wonders_hold_their_water() {
+    let model = Model::new(&Config::default(), WorldSeed::new(-2_022_051_715)).unwrap();
+    let shaped = model.shaped().unwrap();
+    let mut found = (0, 0);
+    // Three volcanoes and three cenotes of this seed stand here.
+    for area in [[-14336, 2048, -4096, 15360], [9216, -6144, 15360, 6144]] {
+        let [x0, z0, x1, z1] = area;
+        for z in (z0..z1).step_by(1024) {
+            for x in (x0..x1).step_by(1024) {
+                let mut nearby = Nearby::EMPTY;
+                shaped.near(&model, [x, z, x + 1023, z + 1023], &mut nearby);
+                for s in nearby
+                    .iter()
+                    .filter(|s| (x..x + 1024).contains(&s.x) && (z..z + 1024).contains(&s.z))
+                {
+                    let (level, rim) = match s.form {
+                        Form::Volcano(v) => {
+                            found.0 += 1;
+                            (v.level, f64::from(v.crater) * 1.1 + 1.0)
+                        }
+                        Form::Cenote(c) => {
+                            found.1 += 1;
+                            (c.level, f64::from(c.radius) * 1.15 + 1.0)
+                        }
+                        Form::SeaKarst(_) => continue,
+                    };
+                    let centre = model.column(s.x, s.z);
+                    assert!(centre.height < level - 3.0, "{s:?}: {centre:?}");
+                    // Every column of the rim stands above the water.
+                    for i in 0..64 {
+                        let angle = f64::from(i) * std::f64::consts::TAU / 64.0;
+                        let (dx, dz) = (rim * angle.cos(), rim * angle.sin());
+                        #[expect(clippy::cast_possible_truncation, reason = "near a shape")]
+                        let (x, z) = (s.x + dx.round() as i32, s.z + dz.round() as i32);
+                        let c = model.column(x, z);
+                        assert!(c.height > level + 1.0, "{s:?} rim {x},{z}: {c:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.0 >= 1 && found.1 >= 1, "{found:?}");
 }

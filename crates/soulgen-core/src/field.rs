@@ -43,11 +43,15 @@ pub enum Field {
     /// levels the ground fully, falling to 0 across its blend ring, 0 elsewhere. Natural
     /// features keep off where it is above 0.
     Site,
+    /// Y of the ground as landforms, structure sites and rivers make it, before the wonders
+    /// shaped into it (volcano cones, cenotes, sea karst): what those are sited from. A sample
+    /// without [`Field::Height`] leaves their water out too.
+    Ground,
 }
 
 impl Field {
     /// Every field.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Height,
         Self::WaterLevel,
         Self::River,
@@ -58,6 +62,7 @@ impl Field {
         Self::Ridges,
         Self::Landform,
         Self::Site,
+        Self::Ground,
     ];
 
     /// The field's name in tools and on the command line (`water_level`).
@@ -73,6 +78,7 @@ impl Field {
             Self::Ridges => "ridges",
             Self::Landform => "landform",
             Self::Site => "site",
+            Self::Ground => "ground",
         }
     }
 
@@ -166,6 +172,8 @@ pub struct ColumnSample {
     pub landform: u16,
     /// See [`Field::Site`].
     pub site: f32,
+    /// See [`Field::Ground`].
+    pub ground: f32,
 }
 
 impl ColumnSample {
@@ -182,6 +190,7 @@ impl ColumnSample {
             Field::Ridges => self.climate.ridges,
             Field::Landform => f32::from(self.landform),
             Field::Site => self.site,
+            Field::Ground => self.ground,
         }
     }
 }

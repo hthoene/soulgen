@@ -12,6 +12,7 @@ set -euo pipefail
 # none is left, the dependency goes back to crates.io.
 BRANCHES=(
     generator-sdk-biomes-population
+    generator-post-processing-marks
 )
 TARGET=soulgen-integration
 

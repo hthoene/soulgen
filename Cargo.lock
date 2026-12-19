@@ -138,17 +138,17 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.34"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#94af7b739ef8a2aa62e4564bc41ff7164f0da358"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

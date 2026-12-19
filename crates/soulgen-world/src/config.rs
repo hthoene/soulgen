@@ -10,7 +10,7 @@ use crate::climate::ClimateConfig;
 use crate::continents::ContinentsConfig;
 use crate::fantasy::FantasyConfig;
 use crate::flora::TreesConfig;
-use crate::hydrology::RiversConfig;
+use crate::hydrology::{LakesConfig, RiversConfig};
 use crate::landforms::LandformsConfig;
 use crate::nature::NatureConfig;
 use crate::sites::SitesConfig;
@@ -27,6 +27,7 @@ pub fn schema() -> Schema {
         .section::<ClimateConfig>()
         .section::<LandformsConfig>()
         .section::<RiversConfig>()
+        .section::<LakesConfig>()
         .section::<SitesConfig>()
         .section::<FantasyConfig>()
         .section::<WondersConfig>()

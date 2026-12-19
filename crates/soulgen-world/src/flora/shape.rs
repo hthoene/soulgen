@@ -97,10 +97,26 @@ fn at3(seed: u64, x: i32, y: i32, z: i32) -> u64 {
 /// The leaf clusters of a tree, recorded as they are placed, for decorations that hang from
 /// them or sit beside them. Points are found by the clusters' own shapes, so a decoration
 /// always touches a leaf of its cluster, whatever other trees placed.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Crown {
-    clusters: [Cluster; 32],
+#[derive(Debug, Clone)]
+pub(crate) struct Crown<const N: usize = 32> {
+    clusters: [Cluster; N],
     len: usize,
+}
+
+impl Crown {
+    /// An empty crown of up to 32 clusters, as one ordinary tree has.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl<const N: usize> Default for Crown<N> {
+    fn default() -> Self {
+        Self {
+            clusters: [Cluster::default(); N],
+            len: 0,
+        }
+    }
 }
 
 /// One recorded leaf cluster: its centre, radii and seed.
@@ -140,17 +156,35 @@ fn holds((rh, rv, rough): (f64, f64, f64), [dx, dy, dz]: [i32; 3], draw: u64) ->
 /// The roughness of crown clusters.
 const ROUGH: f64 = 0.35;
 
-impl Crown {
+impl<const N: usize> Crown<N> {
     /// Places a [`Wood::cluster`] and records it.
     pub(crate) fn cluster(
         &mut self,
         wood: &Wood,
         c: &mut Canvas<'_, '_>,
         centre: [i32; 3],
-        (rh, rv): (f64, f64),
+        radii: (f64, f64),
         seed: u64,
     ) {
-        wood.cluster(c, centre, (rh, rv), ROUGH, seed);
+        self.mixed(wood, c, centre, radii, (seed, wood, 0.0));
+    }
+
+    /// Places a [`Wood::mixed_cluster`] and records it; a cluster wholly outside the canvas's
+    /// clip is only recorded.
+    pub(crate) fn mixed(
+        &mut self,
+        wood: &Wood,
+        c: &mut Canvas<'_, '_>,
+        centre: [i32; 3],
+        (rh, rv): (f64, f64),
+        (seed, other, share): (u64, &Wood, f64),
+    ) {
+        let [x0, z0, x1, z1] = c.clip();
+        let h = round(rh + 0.5);
+        if centre[0] + h >= x0 && centre[0] - h <= x1 && centre[2] + h >= z0 && centre[2] - h <= z1
+        {
+            wood.mixed_cluster(c, centre, (rh, rv), ROUGH, (seed, other, share));
+        }
         if let Some(slot) = self.clusters.get_mut(self.len) {
             *slot = Cluster {
                 centre,
@@ -309,10 +343,10 @@ impl Wood {
 }
 
 /// `count` vines hanging from the sides of the crown's clusters, each up to `max_len` long.
-pub(crate) fn vines(
+pub(crate) fn vines<const N: usize>(
     c: &mut Canvas<'_, '_>,
     decor: &Decor,
-    crown: &Crown,
+    crown: &Crown<N>,
     rng: &mut Rng,
     (count, max_len): (u32, i32),
 ) {
@@ -370,9 +404,11 @@ pub(crate) fn bee_nest(c: &mut Canvas<'_, '_>, decor: &Decor, [x, y, z]: [i32; 3
 }
 
 /// The ground surface near `(x, z)`: the highest ground within 4 blocks of `y`, looking
-/// through air, plants and trees.
+/// through air, plants and trees; `None` if it lies buried (inside a cliff rising above the
+/// window), so that what covers buried blocks never matters.
 pub(crate) fn surface(c: &Canvas<'_, '_>, x: i32, z: i32, y: i32) -> Option<(i32, Spot)> {
     c.ground(x, z, y + 4, y - 5)
+        .filter(|&(g, _)| c.spot(x, g + 1, z).is_open())
 }
 
 /// The seed of decorations chosen by position: two trees putting a decoration at the same

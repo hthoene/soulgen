@@ -24,6 +24,7 @@ depth_blocks = 64.0
 
 [landforms.escarpments]
 step_blocks = 28.0
+scarp_blocks = 28.0
 
 [landforms.tepuis]
 enabled = false
@@ -39,6 +40,13 @@ fill = 0.5
 
 [wonders.legendary]
 fill = 0.6
+
+# Giant trees above 40 blocks count as fantasy.
+[wonders.giant_trees]
+max_size = 40
+
+[climate]
+glades = 0.3
 
 [surface.materials]
 vivid_strata = 0.15

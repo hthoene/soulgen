@@ -17,6 +17,7 @@ use soulgen_core::role::Bounds;
 use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, with_scratch};
 use soulgen_core::sculpt::Placed;
 
+use crate::depth::DEPTH_BLOCKS;
 use crate::model::Model;
 
 mod water;
@@ -42,7 +43,10 @@ pub(crate) const RIVER: usize = 7;
 /// The lattice value after [`FIELDS`]: 1 where a sculpture's bounds reach the lattice cell
 /// (the columns from the point to the next one along X and Z), else 0.
 const SCULPTED: usize = FIELDS.len();
-const _: () = assert!(SCULPTED < LATTICE_FIELDS);
+/// The lattice value after that: the level the biome depth input counts from
+/// ([`Model::cave_level`]).
+const CAVE_LEVEL: usize = SCULPTED + 1;
+const _: () = assert!(CAVE_LEVEL < LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
@@ -65,6 +69,7 @@ pub fn densities(model: &Arc<Model>, owner: ColumnOwner) -> Vec<Box<dyn Density>
         Role::Continentalness,
         Role::Erosion,
         Role::Ridges,
+        Role::Depth,
     ]
     .into_iter()
     .map(|role| {
@@ -95,6 +100,7 @@ impl ModelDensity {
             Role::Continentalness => 3,
             Role::Erosion => 4,
             Role::Ridges => 5,
+            Role::Depth => CAVE_LEVEL,
         }
     }
 
@@ -102,6 +108,13 @@ impl ModelDensity {
     #[inline(always)]
     fn column(&self, grid: &Grid, v: f32, out: &mut [f32]) {
         let (min, max) = self.bounds();
+        if self.role == Role::Depth {
+            for (i, o) in (0..).zip(out.iter_mut()) {
+                let y = crate::as_f32(grid.coordinate(1, i));
+                *o = ((v - y) / DEPTH_BLOCKS).clamp(min, max);
+            }
+            return;
+        }
         if self.role != Role::Terrain {
             out.fill(v.clamp(min, max));
             return;
@@ -152,11 +165,12 @@ impl Density for ModelDensity {
             Role::Terrain => (-span * AIR_SLOPE, span * SOLID_SLOPE),
             Role::Continentalness => (-1.2, 1.0),
             Role::Temperature | Role::Humidity | Role::Erosion | Role::Ridges => (-1.0, 1.0),
+            Role::Depth => (-span / DEPTH_BLOCKS, span / DEPTH_BLOCKS),
         }
     }
 
     fn depends_on_y(&self) -> bool {
-        self.role == Role::Terrain
+        matches!(self.role, Role::Terrain | Role::Depth)
     }
 
     fn sample(&self, grid: &Grid, out: &mut [f32]) {
@@ -260,9 +274,10 @@ fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
     for (o, field) in values.iter_mut().zip(FIELDS) {
         *o = sample[0].get(field);
     }
+    let [x, z] = at.map(|c| f64::from(c << LATTICE_SHIFT));
+    values[CAVE_LEVEL] = model.cave_level(x, z, values[HEIGHT]);
     let sculpts = model.sculpts();
     if !sculpts.is_empty() {
-        let [x, z] = at.map(|c| f64::from(c << LATTICE_SHIFT));
         let cell = Bounds {
             x0: x,
             z0: z,

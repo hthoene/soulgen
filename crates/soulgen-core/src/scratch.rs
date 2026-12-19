@@ -4,7 +4,7 @@
 //!
 //! Memory per generation thread: the column cache holds at most [`COLUMN_SLOTS`] chunks of
 //! [`MAX_FIELDS`] `f32` fields (64 KiB), the lattice cache [`LATTICE_SLOTS`] points of
-//! [`LATTICE_FIELDS`] fields (60 KiB), the value buffer as many `f64` as the largest batch asked
+//! [`LATTICE_FIELDS`] fields (64 KiB), the value buffer as many `f64` as the largest batch asked
 //! for, the sculpture buffer as many sculptures as the most one batch reached. All grow on first use and are kept for the life of the thread.
 
 use std::cell::RefCell;
@@ -21,7 +21,7 @@ pub const MAX_FIELDS: usize = 16;
 /// reach (cell corners on the chunk's far edge belong to the next chunk).
 pub const COLUMN_SLOTS: usize = 4;
 /// The most 2D fields cached per lattice point.
-pub const LATTICE_FIELDS: usize = 9;
+pub const LATTICE_FIELDS: usize = 10;
 /// Lattice points the lattice cache holds: a window of 32 × 32 points in which no two share a
 /// slot, so every point a chunk and its neighbours read stays cached while they generate.
 pub const LATTICE_SLOTS: usize = 1 << (2 * LATTICE_WINDOW_BITS);

@@ -92,15 +92,30 @@ pub(crate) trait Sights: Sync {
 }
 
 /// The natural rock features: tors, erratics, spires, arches and termite mounds (boulders and
-/// scree are ground cover, not sights). Arches and spires of at least 14 blocks are notable.
+/// scree are ground cover, not sights). Arches and spires of at least 14 blocks are notable, and
+/// so is each rock garden as a whole (its members are not counted apart).
 impl Sights for Sites {
     fn around(&self, area: [i32; 4], out: &mut Vec<Sight>) {
+        for (x, z, r, kind) in self.gardens(area) {
+            out.push(Sight {
+                x,
+                z,
+                kind: kind.name(),
+                tier: Tier::Notable,
+                size: r,
+            });
+        }
         for site in Sites::around(self, area) {
+            if self.in_garden(&site) {
+                continue;
+            }
             let tier = match site.kind {
                 Kind::Boulders | Kind::Scree => continue,
                 Kind::Arch => Tier::Notable,
                 Kind::Spire if site.size >= 14 => Tier::Notable,
-                Kind::Erratic | Kind::Tor | Kind::Spire | Kind::Mounds => Tier::Small,
+                Kind::Erratic | Kind::Tor | Kind::Spire | Kind::Mounds | Kind::DeadTree => {
+                    Tier::Small
+                }
             };
             out.push(Sight {
                 x: site.x,

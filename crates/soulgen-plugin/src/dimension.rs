@@ -57,8 +57,9 @@ impl Source {
 
 /// The Overworld on Vanilla's `minecraft:overworld` noise settings. Its `depth` is
 /// `(128 - y) / 128 + offset`, zero at the surface: an offset of `(surface - 128) / 128` puts
-/// the surface where SoulGen's model has it, and with it biomes (cave biomes by depth),
-/// aquifers and surface rules. `sloped_cheese` is the terrain density inside the caves and
+/// the surface where SoulGen's model has it, and with it aquifers and surface rules. The
+/// biome table's `depth` input counts instead from the model's cave level, which lies below
+/// the high ground, so cave biomes reach down to bedrock as in Vanilla. `sloped_cheese` is the terrain density inside the caves and
 /// the slides of `final_density`. `factor` only scales the preliminary surface estimate
 /// (`depth * factor`), whose zero stays at the surface. Vanilla's continents, erosion and
 /// ridges were used only by these, so they are no longer computed.
@@ -111,6 +112,11 @@ const OVERWORLD: Dimension = Dimension {
             name: "ridges",
             target: "ridges",
             source: Source::role(Role::Ridges),
+        },
+        Input {
+            name: "depth",
+            target: "depth",
+            source: Source::role(Role::Depth),
         },
     ],
 };

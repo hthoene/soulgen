@@ -97,7 +97,7 @@ fn around(wonders: &Wonders, area: [i32; 4]) -> Vec<Wonder> {
 const AREA: [i32; 4] = [-12_288, -12_288, 12_287, 12_287];
 
 #[test]
-fn defaults_are_valid_and_stand_nothing_yet() {
+fn defaults_are_valid_and_stand_the_built_kinds() {
     let config = WondersConfig::default();
     let mut problems = Problems::new();
     config.rules(&mut problems);
@@ -105,7 +105,21 @@ fn defaults_are_valid_and_stand_nothing_yet() {
     assert_eq!(config.highlight.cell_blocks, 1024);
     assert_eq!(config.legendary.cell_blocks, 8192);
     // Kinds stay off until their shapes are built.
-    assert!(!wonders(&config, &FantasyConfig::default()).any());
+    let built = [
+        "floating_islands",
+        "giant_arches",
+        "sea_stacks",
+        "floating_archipelago",
+        "giant_trees",
+        "mushroom_forests",
+        "world_tree",
+    ];
+    let defaults = wonders(&config, &FantasyConfig::default());
+    for (kind, options) in config.kinds() {
+        let stands = defaults.stands(Wonders::kind_index(kind.name()).unwrap());
+        assert_eq!(built.contains(&kind.name()), stands, "{}", kind.name());
+        assert_eq!(options.enabled, stands, "{}", kind.name());
+    }
     let mut problems = Problems::new();
     all_on().rules(&mut problems);
     assert!(problems.into_result().is_ok());
@@ -170,14 +184,14 @@ fn same_seed_same_wonders_in_any_order() {
 /// Kinds and sizes are random per candidate, and no two neighbouring cells hold the same kind.
 #[test]
 fn kinds_vary_and_neighbours_differ() {
-    let w = wonders(&all_on(), &FantasyConfig::default());
+    let w = Siting::new(&all_on(), &FantasyConfig::default(), WorldSeed::new(9));
     let tier = &w.tiers[0];
     let mut kinds = BTreeSet::new();
     let mut sizes = BTreeSet::new();
     for cz in -12..12 {
         for cx in -12..12 {
             let here: Vec<u16> = w
-                .cell(tier, cx, cz)
+                .cell(&Stub, tier, cx, cz)
                 .iter()
                 .flatten()
                 .map(|w| w.kind)
@@ -185,11 +199,11 @@ fn kinds_vary_and_neighbours_differ() {
             let unique: BTreeSet<_> = here.iter().collect();
             assert_eq!(unique.len(), here.len());
             for (dx, dz) in NEIGHBOURS {
-                for other in w.cell(tier, cx + dx, cz + dz).iter().flatten() {
+                for other in w.cell(&Stub, tier, cx + dx, cz + dz).iter().flatten() {
                     assert!(!here.contains(&other.kind), "{cx} {cz}");
                 }
             }
-            for wonder in w.cell(tier, cx, cz).iter().flatten() {
+            for wonder in w.cell(&Stub, tier, cx, cz).iter().flatten() {
                 kinds.insert(wonder.kind);
                 sizes.insert((wonder.kind, wonder.size));
             }

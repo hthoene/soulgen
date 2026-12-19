@@ -1,10 +1,10 @@
 //! Surface: what SoulGen paints over the built-in surface rules, right after them in the same
 //! step (`docs/ARCHITECTURE.md`, "Who does what"): beaches where the land meets the sea low
 //! and gently, bare layered rock on steep slopes and cliffs, beds of gravel, sand, clay or mud
-//! under rivers and lakes, and patches of them on river banks. Inside every biome, the ground of
-//! its patches ([`patches`]): heath, moss, salt flats, snow drifts and frozen ponds. Where the
-//! landscape turns spectacular, the wonder surfaces ([`materials`]): vivid strata, glacier
-//! tongues, basalt coasts and the rock of the wonders.
+//! under rivers and lakes, and patches of them on river banks, red sand on the flats of badlands.
+//! Inside every biome, the ground of its patches ([`patches`]): heath, moss, salt flats, snow
+//! drifts and frozen ponds. Where the landscape turns spectacular, the wonder surfaces
+//! ([`materials`]): vivid strata, glacier tongues, basalt coasts and the rock of the wonders.
 //!
 //! The hook reads the chunk's blocks as the built-in steps left them (the ground's top, water
 //! above it, slopes between columns) and the world model's fields on the terrain's 4-block
@@ -65,6 +65,10 @@ soulgen_config::options! {
         pub beds: bool = true;
         /// Whether river banks get patches of sand, gravel or mud by the water.
         pub banks: bool = true;
+        /// About the share of the badlands' ground that is red sand: their flats, washes and
+        /// shores, as below Vanilla's terracotta bands; slopes and cliffs show the bands. 0
+        /// leaves the bands everywhere.
+        pub badlands_sand: f64 = 0.35, 0.0..=0.9;
         /// Patches of variety inside every biome.
         pub patches: PatchesConfig = PatchesConfig::default();
         /// Wonder surfaces: vivid strata, glacier tongues, basalt coasts, the wonders' rock.
@@ -105,6 +109,8 @@ const DRY: f32 = 0.1;
 const WARM_HUMID: (f32, f32) = (0.2, 0.3);
 /// Blocks above the sea from which rock is the cold kind (calcite, ice) in any climate.
 const ALPINE_BLOCKS: i32 = 110;
+/// Blocks a column's top lies above the model's ground where a sculpture makes it.
+const SCULPTED_BLOCKS: f32 = 24.0;
 /// Water this many blocks above the sea runs fast: its bed is gravel.
 const MOUNTAIN_WATER_BLOCKS: f32 = 40.0;
 
@@ -163,6 +169,24 @@ const SALT_CRACKS: (f64, f64) = (6.0, 0.07);
 const POND_BLOCKS: f64 = 9.0;
 /// Noise above which salt flats get a sheet of water and snow a frozen pond, in their cores.
 const POND_NOISE: f64 = 0.4;
+/// Size of the washes of red sand in badlands, blocks (the detail octave is
+/// [`patches::DETAIL`] times smaller, as in patches, so [`patches::threshold`] holds).
+const WASH_BLOCKS: f64 = 80.0;
+/// The steepest ground red sand lies on at a wash's edge, and how much steeper towards its core,
+/// in blocks of rise per block.
+const WASH_SLOPE: (f32, f32) = (0.3, 0.6);
+/// How far above its threshold the wash noise reaches a wash's core.
+const WASH_CORE: f64 = 0.25;
+/// The badlands, whose terracotta gets red sand.
+const BADLANDS: [&str; 3] = [
+    "minecraft:badlands",
+    "minecraft:wooded_badlands",
+    "minecraft:eroded_badlands",
+];
+/// The index of wooded badlands in [`BADLANDS`]: their high ground is soil, which gets red sand
+/// too.
+const WOODED: usize = 1;
+
 /// Salt of the draws of [`SurfaceHook::marsh`].
 const MARSH: u64 = 0x6d61;
 
@@ -177,6 +201,10 @@ pub(crate) struct SurfaceHook {
     seeds: Seeds,
     patches: Option<Arc<Patches>>,
     materials: Option<Materials>,
+    /// The ids of [`BADLANDS`].
+    badlands: [u32; BADLANDS.len()],
+    /// The wash noise's threshold for [`SurfaceConfig::badlands_sand`].
+    wash_threshold: f64,
 }
 
 /// The seeds of the hook's noises.
@@ -189,6 +217,7 @@ struct Seeds {
     patches: u64,
     bank: [u64; 2],
     variety: [u64; 3],
+    wash: [u64; 2],
 }
 
 /// What the hook knows about one column.
@@ -224,7 +253,12 @@ impl SurfaceHook {
         patches: Option<Arc<Patches>>,
     ) -> soulgen_core::Result<Self> {
         let part = |name: &str| seed.derive(&format!("surface.{name}"));
+        let mut badlands = [0; BADLANDS.len()];
+        for (id, name) in badlands.iter_mut().zip(BADLANDS) {
+            *id = resolver.biome(name)?.0;
+        }
         Ok(Self {
+            wash_threshold: patches::threshold(config.badlands_sand),
             model: Arc::clone(model),
             owner,
             config,
@@ -242,9 +276,11 @@ impl SurfaceHook {
                     part("variety.ponds"),
                     part("variety.cracks"),
                 ],
+                wash: [part("wash"), part("wash.detail")],
             },
             patches,
             materials: None,
+            badlands,
         })
     }
 
@@ -376,7 +412,15 @@ impl SurfaceHook {
     /// deserts where it is hot and dry.
     fn rock_kind(&self, c: &Column) -> Rock {
         let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
-        if t < COLD || c.top - self.sea_level >= ALPINE_BLOCKS {
+        // A sculpture high over the ground (a floating island, an arch) has the rock of the
+        // ground below, not of a mountain as high.
+        let top = crate::as_f32(c.top);
+        let ground = if top > c.fields[HEIGHT] + SCULPTED_BLOCKS {
+            c.fields[HEIGHT]
+        } else {
+            top
+        };
+        if t < COLD || ground - crate::as_f32(self.sea_level) >= crate::as_f32(ALPINE_BLOCKS) {
             Rock::Cold
         } else if t > HOT && h < DRY {
             Rock::Hot
@@ -510,6 +554,38 @@ impl SurfaceHook {
             self.blocks.sand
         };
         self.cover(chunk, c, 2, |_| bank, |b| self.blocks.is_soil(b));
+        true
+    }
+
+    /// Red sand on a badlands column of terracotta (or soil in wooded badlands) that lies on a
+    /// flat or in a wash, or by the water (where sugar cane grows); whether it got some.
+    /// Vanilla's badlands rules lay red sand only low down, which SoulGen's higher badlands
+    /// hardly reach.
+    fn wash(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
+        if self.config.badlands_sand <= 0.0 {
+            return false;
+        }
+        let Some(biome) = biome(chunk, c.lx, c.top, c.lz).filter(|b| self.badlands.contains(b))
+        else {
+            return false;
+        };
+        let wooded = biome == self.badlands[WOODED];
+        let covers = |b| self.blocks.is_terracotta(b) || wooded && self.blocks.is_soil(b);
+        if !chunk.get(c.lx, c.top, c.lz).is_some_and(covers) {
+            return false;
+        }
+        let (x, z) = (f64::from(c.x) / WASH_BLOCKS, f64::from(c.z) / WASH_BLOCKS);
+        let [broad, detail] = self.seeds.wash;
+        let n = patches::BROAD * gradient2(broad, x, z)
+            + (1.0 - patches::BROAD) * gradient2(detail, x * patches::DETAIL, z * patches::DETAIL);
+        let core = crate::to_f32(((n - self.wash_threshold) / WASH_CORE).clamp(0.0, 1.0));
+        let shore = c.top <= c.shore + SHORE_BLOCKS;
+        if !shore && (n <= self.wash_threshold || c.slope > WASH_SLOPE.0 + WASH_SLOPE.1 * core) {
+            return false;
+        }
+        let depth = if core > 0.7 { 2 } else { 1 };
+        let red_sand = self.blocks.red_sand;
+        self.cover(chunk, c, depth, |_| red_sand, covers);
         true
     }
 
@@ -687,7 +763,9 @@ impl Hook for SurfaceHook {
             if materials.is_some_and(|m| m.ground(chunk, &c, &near)) {
                 continue;
             }
-            if !self.rock(chunk, &c, &near) && !self.beach(chunk, &c) && !self.bank(chunk, &c) {
+            if !self.rock(chunk, &c, &near)
+                && (self.wash(chunk, &c) || !self.beach(chunk, &c) && !self.bank(chunk, &c))
+            {
                 self.variety(chunk, &c);
             }
         }

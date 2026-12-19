@@ -21,6 +21,7 @@
 //! natural features keep off their footprints ([`Clearings`]).
 
 mod kinds;
+mod sculpts;
 
 use std::sync::Arc;
 
@@ -34,6 +35,9 @@ use soulgen_core::wonder_grid::{Candidate, Tier, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
 use crate::fantasy::FantasyConfig;
+
+pub use sculpts::OverhangOptions;
+pub(crate) use sculpts::{FallCaves, IslandFalls, sculpts};
 
 /// Kinds a candidate tries per spot: its first choice may find no room there or stand next to
 /// one of its kind.
@@ -76,6 +80,14 @@ const NEIGHBOURS: [(i32, i32); 8] = [
     (0, 1),
     (1, 1),
 ];
+/// The fields a kind's weight needs: climate and landform, no hydrology.
+const CLIMATE: FieldSet = FieldSet::of(&[
+    Field::Temperature,
+    Field::Humidity,
+    Field::Continentalness,
+    Field::Erosion,
+    Field::Landform,
+]);
 /// Salts of a candidate's draws.
 const ACCEPT: u64 = 0xacce;
 const PICK: u64 = 0x91c4;
@@ -149,6 +161,14 @@ const fn kind(min_size: i32, max_size: i32) -> KindOptions {
     }
 }
 
+/// A kind's options whose shape is built: on.
+const fn built(min_size: i32, max_size: i32) -> KindOptions {
+    KindOptions {
+        enabled: true,
+        ..kind(min_size, max_size)
+    }
+}
+
 soulgen_config::options! {
     /// Wonders: the sited highlights of the landscape, their tiers and their kinds. Kinds whose
     /// shapes are still to come are off; switched on, they already keep their ground clear of
@@ -178,13 +198,13 @@ soulgen_config::options! {
         };
         /// Floating islands (fantasy, highlight): groups of islands with waterfalls above
         /// meadows, plains and forests; size: the spread of the group.
-        pub floating_islands: KindOptions = kind(60, 160);
+        pub floating_islands: KindOptions = built(60, 160);
         /// Giant arches (fantasy, highlight): rock arches and natural bridges over valleys and
         /// gorges of mesas, canyons, plateaus and mountains; size: the span.
-        pub giant_arches: KindOptions = kind(30, 90);
+        pub giant_arches: KindOptions = built(30, 90);
         /// Sea stacks (natural, highlight): pillars, sea arches and skerries off rocky coasts,
         /// in shallow water only; size: the spread of the group.
-        pub sea_stacks: KindOptions = kind(40, 120);
+        pub sea_stacks: KindOptions = built(40, 120);
         /// Volcanoes (fantasy, highlight): cones with a lava crater in the mountains, never in
         /// village biomes; size: the width of the base.
         pub volcanoes: KindOptions = kind(160, 400);
@@ -196,10 +216,10 @@ soulgen_config::options! {
         pub sea_karst: KindOptions = kind(80, 200);
         /// Giant trees (natural, highlight): trees 30–60 blocks high with root caves in
         /// forests; size: the height.
-        pub giant_trees: KindOptions = kind(30, 60);
+        pub giant_trees: KindOptions = built(30, 60);
         /// Giant mushroom forests (fantasy, highlight): huge glowing mushrooms in dark forests
         /// and swamps; size: the spread of the forest.
-        pub mushroom_forests: KindOptions = kind(80, 200);
+        pub mushroom_forests: KindOptions = built(80, 200);
         /// Hoodoo valleys (natural, highlight): stone forests of banded hoodoos in badlands
         /// and deserts; size: the spread of the valley.
         pub hoodoo_valleys: KindOptions = kind(80, 200);
@@ -214,16 +234,22 @@ soulgen_config::options! {
         pub hot_springs: KindOptions = kind(20, 60);
         /// The world tree (fantasy, legendary): one tree of 80 blocks and more; size: the
         /// height.
-        pub world_tree: KindOptions = kind(80, 120);
+        pub world_tree: KindOptions = built(80, 120);
         /// A floating archipelago (fantasy, legendary): 20 and more floating islands joined by
         /// bridges of fallen logs; size: the spread.
-        pub floating_archipelago: KindOptions = kind(300, 600);
+        pub floating_archipelago: KindOptions = built(300, 600);
         /// A caldera lake (fantasy, legendary): a vast volcano crater with a lake and an
         /// island; size: the width of the caldera.
         pub caldera_lake: KindOptions = kind(400, 700);
         /// A great canyon (natural, legendary): a gorge across hot, dry land with bridges;
         /// size: the length.
         pub great_canyon: KindOptions = kind(600, 1200);
+        /// Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
+        /// in mountains, canyons, plateaus and coasts.
+        pub overhangs: OverhangOptions = OverhangOptions::default();
+        /// Waterfall caves (natural, notable): a hollow behind the curtain of every river
+        /// waterfall of 12 blocks and more that falls free into its pool.
+        pub waterfall_caves: bool = true;
     }
 }
 
@@ -342,24 +368,20 @@ struct TierSet {
     cache: Cache<(i32, i32), [Option<Wonder>; 3]>,
 }
 
-/// The wonders of a world: a pure function of the seed, the configuration and the world model.
+/// Where the wonders of a world stand, given its model: a pure function of the seed, the
+/// configuration and the model, which every query passes in. The terrain's sculpts ask it with
+/// the model they belong to, so it holds none itself.
 #[derive(Debug)]
-pub struct Wonders {
-    model: Arc<dyn WorldModel>,
+pub struct Siting {
     members: Vec<Member>,
     tiers: Vec<TierSet>,
     spawn_clearance: i32,
     structure_clearance: i32,
 }
 
-impl Wonders {
-    /// The wonders of `config` with the fantasy dial `fantasy`, drawn from `seed`, on `model`.
-    pub fn new(
-        config: &WondersConfig,
-        fantasy: &FantasyConfig,
-        seed: WorldSeed,
-        model: Arc<dyn WorldModel>,
-    ) -> Self {
+impl Siting {
+    /// The wonders of `config` with the fantasy dial `fantasy`, drawn from `seed`.
+    pub fn new(config: &WondersConfig, fantasy: &FantasyConfig, seed: WorldSeed) -> Self {
         let members: Vec<Member> = kinds::REGISTRY
             .iter()
             .zip(0..)
@@ -428,7 +450,6 @@ impl Wonders {
         })
         .collect();
         Self {
-            model,
             members,
             tiers,
             spawn_clearance: config.spawn_clearance_blocks,
@@ -446,10 +467,33 @@ impl Wonders {
         kinds::REGISTRY.get(usize::from(index)).map(|e| e.kind)
     }
 
+    /// The index of kind `name` if it is enabled ([`Wonder::kind`]).
+    pub fn enabled(&self, name: &str) -> Option<u16> {
+        self.members
+            .iter()
+            .find(|m| m.kind.name() == name)
+            .map(|m| m.index)
+    }
+
+    /// Whether wonders of kind `index` ([`Wonder::kind`]) stand in this world.
+    pub fn stands(&self, index: u16) -> bool {
+        self.tiers.iter().flat_map(|t| &t.members).any(|&m| {
+            self.members
+                .get(m)
+                .is_some_and(|member| member.index == index)
+        })
+    }
+
+    /// The [`Wonder::kind`] of the kind named `name` (`giant_trees`), if there is one.
+    pub fn kind_index(name: &str) -> Option<u16> {
+        let i = kinds::REGISTRY.iter().position(|e| e.kind.name() == name)?;
+        u16::try_from(i).ok()
+    }
+
     /// Adds every wonder whose footprint reaches into the blocks `x0..=x1` by `z0..=z1` to
     /// `out`, highlights first, by their cells' order.
-    pub fn around(&self, area: [i32; 4], out: &mut Vec<Wonder>) {
-        self.each(area, |w| out.push(*w));
+    pub fn around(&self, model: &dyn WorldModel, area: [i32; 4], out: &mut Vec<Wonder>) {
+        self.each(model, area, |w| out.push(*w));
     }
 
     /// The grid candidates of every tier within the blocks `x0..=x1` by `z0..=z1`, whether a
@@ -463,10 +507,10 @@ impl Wonders {
     /// The spawn's view of the wonders at `(x, z)`: `None` when a footprint lies within the
     /// spawn clearance, else the penalty of the place, `0` with a wonder in view just beyond the
     /// clearance.
-    pub fn spawn(&self, x: i32, z: i32) -> Option<f64> {
+    pub fn spawn(&self, model: &dyn WorldModel, x: i32, z: i32) -> Option<f64> {
         let view = self.spawn_clearance + SHOWCASE_BLOCKS;
         let (mut blocked, mut showcase) = (false, false);
-        self.each([x - view, z - view, x + view, z + view], |w| {
+        self.each(model, [x - view, z - view, x + view, z + view], |w| {
             let d = w.distance(x, z);
             blocked |= d < f64::from(self.spawn_clearance);
             showcase |= d <= f64::from(view);
@@ -475,7 +519,7 @@ impl Wonders {
     }
 
     /// Calls `f` with every wonder reaching into `area`.
-    fn each(&self, area: [i32; 4], mut f: impl FnMut(&Wonder)) {
+    pub(crate) fn each(&self, model: &dyn WorldModel, area: [i32; 4], mut f: impl FnMut(&Wonder)) {
         let [x0, z0, x1, z1] = area;
         for tier in &self.tiers {
             let cell = tier.grid.tier().cell;
@@ -486,7 +530,7 @@ impl Wonders {
             let xs = cells(x0, x1);
             for cz in cells(z0, z1) {
                 for cx in xs.clone() {
-                    for w in self.cell(tier, cx, cz).iter().flatten() {
+                    for w in self.cell(model, tier, cx, cz).iter().flatten() {
                         if w.reaches(area) {
                             f(w);
                         }
@@ -497,45 +541,83 @@ impl Wonders {
     }
 
     /// The wonders of cell `(cx, cz)` of `tier`.
-    fn cell(&self, tier: &TierSet, cx: i32, cz: i32) -> Arc<[Option<Wonder>; 3]> {
+    fn cell(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        cx: i32,
+        cz: i32,
+    ) -> Arc<[Option<Wonder>; 3]> {
         tier.cache
-            .get_or_compute((cx, cz), || self.site_cell(tier, cx, cz))
+            .get_or_compute((cx, cz), || self.site_cell(model, tier, cx, cz))
     }
 
     /// Sites the candidates of cell `(cx, cz)`: none of them of a kind its neighbours of a
     /// lower parity class or its cell's earlier candidates already have.
-    fn site_cell(&self, tier: &TierSet, cx: i32, cz: i32) -> [Option<Wonder>; 3] {
+    fn site_cell(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        cx: i32,
+        cz: i32,
+    ) -> [Option<Wonder>; 3] {
         let mut out = [None; 3];
         let mut candidates = Vec::with_capacity(3);
         tier.grid.cell(cx, cz, &mut candidates);
         if candidates.is_empty() {
             return out;
         }
-        let class = parity(cx, cz);
-        let mut taken = Vec::new();
-        for (dx, dz) in NEIGHBOURS {
-            let (nx, nz) = (cx + dx, cz + dz);
-            if parity(nx, nz) < class {
-                taken.extend(self.cell(tier, nx, nz).iter().flatten().map(|w| w.kind));
-            }
-        }
+        let mut taken = Taken {
+            cell: (cx, cz),
+            own: Vec::new(),
+            neighbours: None,
+        };
         for c in &candidates {
             let Some(slot) = out.get_mut(usize::from(c.member)) else {
                 continue;
             };
-            *slot = self.site(tier, c, &taken);
+            *slot = self.site(model, tier, c, &mut taken);
             if let Some(w) = slot {
-                taken.push(w.kind);
+                taken.own.push(w.kind);
             }
         }
         out
     }
 
+    /// The kinds of the wonders of the neighbours of cell `(cx, cz)` of a lower parity class.
+    fn neighbour_kinds(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        (cx, cz): (i32, i32),
+    ) -> Vec<u16> {
+        let class = parity(cx, cz);
+        let mut kinds = Vec::new();
+        for (dx, dz) in NEIGHBOURS {
+            let (nx, nz) = (cx + dx, cz + dz);
+            if parity(nx, nz) < class {
+                kinds.extend(
+                    self.cell(model, tier, nx, nz)
+                        .iter()
+                        .flatten()
+                        .map(|w| w.kind),
+                );
+            }
+        }
+        kinds
+    }
+
     /// The wonder at candidate `c`, if one fits: a kind drawn by how well each fits, none of
     /// `taken`. Where its first choices find no room (a structure site, water, a slope of the
     /// wrong ground), the candidate tries a few spots nearby.
-    fn site(&self, tier: &TierSet, c: &Candidate, taken: &[u16]) -> Option<Wonder> {
-        let sea = crate::as_f32(self.model.sea_level());
+    fn site(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        c: &Candidate,
+        taken: &mut Taken,
+    ) -> Option<Wonder> {
+        let sea = crate::as_f32(model.sea_level());
         for spot in 0..tier.spots {
             let (x, z) = if spot == 0 {
                 (c.x, c.z)
@@ -547,11 +629,28 @@ impl Wonders {
                     offset(c.z, draw(spot << 8) * shift),
                 )
             };
+            // Climate and landform first: where no kind fits whatever the ground, the
+            // hydrology (costly far from where the world was generated yet) is not needed.
             let mut sample = [ColumnSample::default()];
-            self.model.sample(&[[x, z]], FieldSet::ALL, &mut sample);
+            model.sample(&[[x, z]], CLIMATE, &mut sample);
+            let landform = model.landform_name(sample[0].landform);
+            let most: f64 = tier
+                .members
+                .iter()
+                .map(|&m| {
+                    let member = &self.members[m];
+                    member.kind.weight(&sample[0], landform).clamp(0.0, 1.0) * member.factor
+                })
+                .sum();
+            if spot == 0 && hash::unit(mix64(c.seed ^ ACCEPT)) >= most.min(1.0) {
+                return None;
+            }
+            if most <= 0.0 {
+                continue;
+            }
+            model.sample(&[[x, z]], FieldSet::ALL, &mut sample);
             let [column] = sample;
             let here = ground_at(&column, sea);
-            let landform = self.model.landform_name(column.landform);
             let mut chances = [0.0_f64; kinds::REGISTRY.len()];
             for (chance, &m) in chances.iter_mut().zip(&tier.members) {
                 let member = &self.members[m];
@@ -597,11 +696,18 @@ impl Wonders {
                 let Some(member) = tier.members.get(i).and_then(|&m| self.members.get(m)) else {
                     break;
                 };
-                if taken.contains(&member.index) {
+                if taken.own.contains(&member.index) {
                     continue;
                 }
-                if let Some(w) = self.fit(member, c, x, z) {
-                    return Some(w);
+                // The neighbours only where a wonder fits: siting them samples the model far
+                // away.
+                if let Some(w) = self.fit(model, member, c, x, z) {
+                    let neighbours = taken
+                        .neighbours
+                        .get_or_insert_with(|| self.neighbour_kinds(model, tier, taken.cell));
+                    if !neighbours.contains(&member.index) {
+                        return Some(w);
+                    }
                 }
             }
         }
@@ -610,7 +716,14 @@ impl Wonders {
 
     /// The wonder of `member` for candidate `c` at `(x, z)`, if its ground is there and no
     /// structure site is in reach.
-    fn fit(&self, member: &Member, c: &Candidate, x: i32, z: i32) -> Option<Wonder> {
+    fn fit(
+        &self,
+        model: &dyn WorldModel,
+        member: &Member,
+        c: &Candidate,
+        x: i32,
+        z: i32,
+    ) -> Option<Wonder> {
         let (low, high) = member.sizes;
         let span = f64::from(high - low);
         #[expect(
@@ -620,7 +733,7 @@ impl Wonders {
         let drawn = low + ((span + 1.0) * c.size).floor().min(span) as i32;
         let ground = member.kind.ground();
         let (x, z) = match ground {
-            WonderGround::Lake => self.lake_near(x, z)?,
+            WonderGround::Lake => lake_near(model, x, z)?,
             WonderGround::Land | WonderGround::Coast => (x, z),
         };
         // Where the drawn size finds no room, the smallest may.
@@ -628,7 +741,9 @@ impl Wonders {
             .into_iter()
             .take(if drawn > low { 2 } else { 1 })
             .map(|size| (size, member.kind.radius(size).max(1)))
-            .find(|&(_, r)| self.ground_fits(ground, x, z, r) && !self.near_structure(x, z, r))?;
+            .find(|&(_, r)| {
+                ground_fits(model, ground, x, z, r) && !self.near_structure(model, x, z, r)
+            })?;
         Some(Wonder {
             kind: member.index,
             x,
@@ -639,45 +754,9 @@ impl Wonders {
         })
     }
 
-    /// Whether the ground at `(x, z)` and around it within `radius` is what `ground` asks for.
-    fn ground_fits(&self, ground: WonderGround, x: i32, z: i32, radius: i32) -> bool {
-        let sea = crate::as_f32(self.model.sea_level());
-        let mut positions = [[x, z]; 17];
-        let half = radius / 2;
-        for (i, p) in positions.iter_mut().skip(1).enumerate() {
-            let (r, k) = if i < 8 { (radius, i) } else { (half, i - 8) };
-            let (dx, dz) = RING[k];
-            *p = [x + dx * r / 10, z + dz * r / 10];
-        }
-        let mut out = [ColumnSample::default(); 17];
-        let fields = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River]);
-        self.model.sample(&positions, fields, &mut out);
-        let [centre, around @ ..] = out;
-        let dry = |s: &ColumnSample| s.water_level <= s.height - 1.0;
-        match ground {
-            WonderGround::Land => {
-                dry(&centre)
-                    && centre.river <= 0.0
-                    && around.iter().filter(|s| dry(s)).count() >= DRY_AROUND
-            }
-            WonderGround::Coast => {
-                let depth = sea - centre.height;
-                (centre.water_level - sea).abs() < 0.5
-                    && (1.0..=COAST_DEPTH).contains(&depth)
-                    && around.iter().any(dry)
-                    && around
-                        .iter()
-                        .all(|s| dry(s) || s.water_level - s.height <= COAST_DEEPEST)
-            }
-            WonderGround::Lake => {
-                centre.water_level > centre.height && centre.water_level > sea + 0.5
-            }
-        }
-    }
-
     /// Whether the building ground of a structure lies within the structure clearance of a
     /// footprint of `radius` around `(x, z)`.
-    fn near_structure(&self, x: i32, z: i32, radius: i32) -> bool {
+    fn near_structure(&self, model: &dyn WorldModel, x: i32, z: i32, radius: i32) -> bool {
         let reach = radius + self.structure_clearance;
         let steps = reach / SITE_SPACING;
         let mut positions = Vec::new();
@@ -690,42 +769,75 @@ impl Wonders {
             }
         }
         let mut out = vec![ColumnSample::default(); positions.len()];
-        self.model
-            .sample(&positions, FieldSet::of(&[Field::Site]), &mut out);
+        model.sample(&positions, FieldSet::of(&[Field::Site]), &mut out);
         out.iter().any(|s| s.site > 0.0)
     }
+}
 
-    /// The centre of the lake above sea level nearest to `(x, z)` within [`LAKE_REACH`].
-    fn lake_near(&self, x: i32, z: i32) -> Option<(i32, i32)> {
-        let reach = f64::from(LAKE_REACH);
-        let (fx, fz) = (f64::from(x), f64::from(z));
-        let area = Bounds {
-            x0: fx - reach,
-            z0: fz - reach,
-            x1: fx + reach,
-            z1: fz + reach,
-        };
-        let mut bodies = WaterBodies::default();
-        self.model.water_bodies(area, &mut bodies);
-        let sea = f64::from(self.model.sea_level());
-        let centre = |b: &Bounds| (f64::midpoint(b.x0, b.x1), f64::midpoint(b.z0, b.z1));
-        let (cx, cz) = bodies
-            .lakes
-            .iter()
-            .filter(|l| f64::from(l.level) > sea + 0.5)
-            .map(|l| centre(&l.bounds))
-            .filter(|&(cx, cz)| (cx - fx).hypot(cz - fz) <= reach)
-            .min_by(|a, b| {
-                (a.0 - fx)
-                    .hypot(a.1 - fz)
-                    .total_cmp(&(b.0 - fx).hypot(b.1 - fz))
-            })?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "within the lake reach of a block coordinate"
-        )]
-        Some((cx.round() as i32, cz.round() as i32))
+/// Whether the ground at `(x, z)` and around it within `radius` is what `ground` asks for.
+fn ground_fits(model: &dyn WorldModel, ground: WonderGround, x: i32, z: i32, radius: i32) -> bool {
+    let sea = crate::as_f32(model.sea_level());
+    let mut positions = [[x, z]; 17];
+    let half = radius / 2;
+    for (i, p) in positions.iter_mut().skip(1).enumerate() {
+        let (r, k) = if i < 8 { (radius, i) } else { (half, i - 8) };
+        let (dx, dz) = RING[k];
+        *p = [x + dx * r / 10, z + dz * r / 10];
     }
+    let mut out = [ColumnSample::default(); 17];
+    let fields = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River]);
+    model.sample(&positions, fields, &mut out);
+    let [centre, around @ ..] = out;
+    let dry = |s: &ColumnSample| s.water_level <= s.height - 1.0;
+    match ground {
+        WonderGround::Land => {
+            dry(&centre)
+                && centre.river <= 0.0
+                && around.iter().filter(|s| dry(s)).count() >= DRY_AROUND
+        }
+        WonderGround::Coast => {
+            let depth = sea - centre.height;
+            (centre.water_level - sea).abs() < 0.5
+                && (1.0..=COAST_DEPTH).contains(&depth)
+                && around.iter().any(dry)
+                && around
+                    .iter()
+                    .all(|s| dry(s) || s.water_level - s.height <= COAST_DEEPEST)
+        }
+        WonderGround::Lake => centre.water_level > centre.height && centre.water_level > sea + 0.5,
+    }
+}
+
+/// The centre of the lake above sea level nearest to `(x, z)` within [`LAKE_REACH`].
+fn lake_near(model: &dyn WorldModel, x: i32, z: i32) -> Option<(i32, i32)> {
+    let reach = f64::from(LAKE_REACH);
+    let (fx, fz) = (f64::from(x), f64::from(z));
+    let area = Bounds {
+        x0: fx - reach,
+        z0: fz - reach,
+        x1: fx + reach,
+        z1: fz + reach,
+    };
+    let mut bodies = WaterBodies::default();
+    model.water_bodies(area, &mut bodies);
+    let sea = f64::from(model.sea_level());
+    let centre = |b: &Bounds| (f64::midpoint(b.x0, b.x1), f64::midpoint(b.z0, b.z1));
+    let (cx, cz) = bodies
+        .lakes
+        .iter()
+        .filter(|l| f64::from(l.level) > sea + 0.5)
+        .map(|l| centre(&l.bounds))
+        .filter(|&(cx, cz)| (cx - fx).hypot(cz - fz) <= reach)
+        .min_by(|a, b| {
+            (a.0 - fx)
+                .hypot(a.1 - fz)
+                .total_cmp(&(b.0 - fx).hypot(b.1 - fz))
+        })?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "within the lake reach of a block coordinate"
+    )]
+    Some((cx.round() as i32, cz.round() as i32))
 }
 
 /// Eight directions, in tenths of a radius.
@@ -760,15 +872,89 @@ fn ground_at(column: &ColumnSample, sea: f32) -> Option<WonderGround> {
     }
 }
 
+/// The kinds a candidate may not take: those of its cell's wonders sited before it and, looked
+/// up only once one fits, those of its cell's neighbours of a lower parity class.
+struct Taken {
+    cell: (i32, i32),
+    own: Vec<u16>,
+    neighbours: Option<Vec<u16>>,
+}
+
 /// The parity class of cell `(cx, cz)`: neighbouring cells never share one.
 const fn parity(cx: i32, cz: i32) -> i32 {
     (cx & 1) + 2 * (cz & 1)
 }
 
+/// The wonders of a world on its model: where they stand ([`Siting`]) and the model they stand
+/// on, for the steps and tools that ask without one in hand.
+#[derive(Debug)]
+pub struct Wonders {
+    siting: Arc<Siting>,
+    model: Arc<dyn WorldModel>,
+}
+
+impl Wonders {
+    /// The wonders of `config` with the fantasy dial `fantasy`, drawn from `seed`, on `model`.
+    pub fn new(
+        config: &WondersConfig,
+        fantasy: &FantasyConfig,
+        seed: WorldSeed,
+        model: Arc<dyn WorldModel>,
+    ) -> Self {
+        Self::on(Arc::new(Siting::new(config, fantasy, seed)), model)
+    }
+
+    /// The wonders of `siting` on `model`.
+    pub fn on(siting: Arc<Siting>, model: Arc<dyn WorldModel>) -> Self {
+        Self { siting, model }
+    }
+
+    /// Where they stand.
+    pub fn siting(&self) -> &Arc<Siting> {
+        &self.siting
+    }
+
+    /// Whether any wonder can stand.
+    pub fn any(&self) -> bool {
+        self.siting.any()
+    }
+
+    /// The kind of [`Wonder::kind`] `index`.
+    pub fn kind(&self, index: u16) -> Option<&'static dyn WonderKind> {
+        self.siting.kind(index)
+    }
+
+    /// Whether wonders of kind `index` ([`Wonder::kind`]) stand in this world.
+    pub fn stands(&self, index: u16) -> bool {
+        self.siting.stands(index)
+    }
+
+    /// The [`Wonder::kind`] of the kind named `name` (`giant_trees`), if there is one.
+    pub fn kind_index(name: &str) -> Option<u16> {
+        Siting::kind_index(name)
+    }
+
+    /// Adds every wonder whose footprint reaches into the blocks `x0..=x1` by `z0..=z1` to
+    /// `out`, highlights first, by their cells' order.
+    pub fn around(&self, area: [i32; 4], out: &mut Vec<Wonder>) {
+        self.siting.around(&*self.model, area, out);
+    }
+
+    /// The grid candidates of every tier within the blocks `x0..=x1` by `z0..=z1`: for maps.
+    pub fn candidates(&self, area: [i32; 4], out: &mut Vec<Candidate>) {
+        self.siting.candidates(area, out);
+    }
+
+    /// The spawn's view of the wonders at `(x, z)` ([`Siting::spawn`]).
+    pub fn spawn(&self, x: i32, z: i32) -> Option<f64> {
+        self.siting.spawn(&*self.model, x, z)
+    }
+}
+
 impl Clearings for Wonders {
     fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize {
         let mut n = 0;
-        self.each(area, |w| {
+        self.siting.each(&*self.model, area, |w| {
             if self.kind(w.kind).is_some_and(WonderKind::clears)
                 && let Some(slot) = out.get_mut(n)
             {

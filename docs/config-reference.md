@@ -111,10 +111,10 @@ chooses each biome, and how large biomes are.
 ### `climate.biome_scale`
 
 How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+Vanilla's sizes, 2 biomes twice as wide (four times the area). The nearest
 biome of each kind is about this factor farther away than in Vanilla.
 
-Type `f64`, default `3.0`, range `0.5..=12.0`.
+Type `f64`, default `2.0`, range `0.5..=12.0`.
 
 ### `climate.glades`
 
@@ -452,13 +452,20 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of one step (a scarp and the rise behind it), in blocks.
 
-Type `f64`, default `40.0`, range `8.0..=96.0`.
+Type `f64`, default `48.0`, range `8.0..=96.0`.
 
 ### `landforms.escarpments.scarp`
 
 Share of a step that is the steep scarp; the rest rises gently behind it.
 
-Type `f64`, default `0.7`, range `0.2..=1.0`.
+Type `f64`, default `0.75`, range `0.2..=1.0`.
+
+### `landforms.escarpments.scarp_blocks`
+
+Width of a scarp, in blocks: narrow ones are cliff bands of bare rock, wide ones
+grassy slopes.
+
+Type `f64`, default `10.0`, range `4.0..=64.0`.
 
 ### `landforms.escarpments.size_blocks`
 
@@ -627,6 +634,51 @@ bed: 40 % of the fall's height, at least 2.
 
 Type `f64`, default `8.0`, range `0.0..=24.0`.
 
+### `rivers.cascades`
+
+Share of waterfalls dropping at least two steps that step down as terraced cascades,
+a pool below each fall, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `rivers.cascade_step_blocks`
+
+Height of each fall of a terraced cascade, in blocks.
+
+Type `f64`, default `4.0`, range `2.0..=32.0`.
+
+### `rivers.hanging_valleys`
+
+Share of streams joining a much bigger river that keep their height: hanging valleys
+whose water falls into the main valley, `0..=1`.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `rivers.river_islands`
+
+Share of calm reaches of wide rivers that flow around an island, `0..=1`.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `rivers.braided`
+
+Share of stretches of rivers on moderate slopes (below mountains) that braid into
+channels between gravel bars, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `rivers.oxbows`
+
+Share of wide meander bends with an oxbow lake beside them, `0..=1`.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `rivers.deltas`
+
+Share of big rivers reaching the sea over low land that fan out into a delta, `0..=1`.
+
+Type `f64`, default `0.7`, range `0.0..=1.0`.
+
 ### `rivers.meander`
 
 How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
@@ -666,6 +718,54 @@ Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for
 default continent).
 
 Type `u32`, default `8`, range `1..=64`.
+
+## `[lakes]`
+
+Lakes in closed basins at their own level, beside the drainage's lakes (`[rivers]`):
+ponds, mountain tarns, kettle lakes in lake districts and crater lakes. Each spacing is
+the mean distance between basins of the kind where they are most common; regions vary.
+
+### `lakes.enabled`
+
+Whether basins are generated.
+
+Type `bool`, default `true`.
+
+### `lakes.pond_spacing_blocks`
+
+Mean distance between ponds in wet land, blocks; dry land has fewer, swamps more.
+
+Type `u32`, default `96`, range `48..=2048`.
+
+### `lakes.tarn_spacing_blocks`
+
+Mean distance between tarns in high land, blocks.
+
+Type `u32`, default `384`, range `128..=4096`.
+
+### `lakes.district_spacing_blocks`
+
+Mean distance between kettle lakes inside lake districts, blocks.
+
+Type `u32`, default `176`, range `128..=2048`.
+
+### `lakes.districts`
+
+Share of cool and temperate land that lies in lake districts, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `lakes.crater_spacing_blocks`
+
+Mean distance between crater lakes, blocks.
+
+Type `u32`, default `1280`, range `1024..=16384`.
+
+### `lakes.cached_basins`
+
+Basins whose ground samples are kept in memory, about 200 bytes each.
+
+Type `u32`, default `1024`, range `64..=16384`.
 
 ## `[sites]`
 
@@ -1335,7 +1435,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_islands.frequency`
 
@@ -1367,7 +1467,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.giant_arches.frequency`
 
@@ -1399,7 +1499,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.sea_stacks.frequency`
 
@@ -1527,7 +1627,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.giant_trees.frequency`
 
@@ -1559,7 +1659,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.mushroom_forests.frequency`
 
@@ -1719,7 +1819,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.world_tree.frequency`
 
@@ -1751,7 +1851,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_archipelago.frequency`
 
@@ -1836,6 +1936,57 @@ Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
 
+### `wonders.overhangs`
+
+Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
+in mountains, canyons, plateaus and coasts.
+
+Table (`OverhangOptions`).
+
+### `wonders.overhangs.enabled`
+
+Whether shelves stick out of cliffs.
+
+Type `bool`, default `true`.
+
+### `wonders.overhangs.cell_blocks`
+
+Blocks per cell side of their grid: at most one shelf per cell, where a cliff runs
+through it.
+
+Type `i32`, default `64`, range `32..=4096`.
+
+### `wonders.overhangs.chance`
+
+Share of the cells a cliff runs through that get a shelf.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `wonders.overhangs.min_drop_blocks`
+
+Least drop below a cliff's edge for a shelf, in blocks.
+
+Type `i32`, default `14`, range `12..=128`.
+
+### `wonders.overhangs.min_reach_blocks`
+
+Least reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `5`, range `3..=24`.
+
+### `wonders.overhangs.max_reach_blocks`
+
+Most reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `11`, range `3..=24`.
+
+### `wonders.waterfall_caves`
+
+Waterfall caves (natural, notable): a hollow behind the curtain of every river
+waterfall of 12 blocks and more that falls free into its pool.
+
+Type `bool`, default `true`.
+
 ## `[surface]`
 
 The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and
@@ -1887,6 +2038,14 @@ Type `bool`, default `true`.
 Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
+
+### `surface.badlands_sand`
+
+About the share of the badlands' ground that is red sand: their flats, washes and
+shores, as below Vanilla's terracotta bands; slopes and cliffs show the bands. 0
+leaves the bands everywhere.
+
+Type `f64`, default `0.35`, range `0.0..=0.9`.
 
 ### `surface.patches`
 
@@ -1978,7 +2137,7 @@ Type `u32`, default `40`, range `8..=512`.
 ### `surface.patches.reeds`
 
 Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
-pads and seagrass in their shallows, in temperate and warm biomes.
+pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
 
 Table (`PatchOptions`).
 
@@ -2059,7 +2218,7 @@ Type `u32`, default `128`, range `8..=512`.
 ### `surface.patches.snow`
 
 Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes.
+biomes; on high ground of taigas and windswept biomes too.
 
 Table (`PatchOptions`).
 
@@ -2080,6 +2239,13 @@ Type `f64`, default `0.3`, range `0.0..=0.9`.
 About the width of one patch, blocks.
 
 Type `u32`, default `40`, range `8..=512`.
+
+### `surface.patches.snow_line_blocks`
+
+How high above the sea snow patches begin in taigas and windswept biomes, blocks
+(it varies by 12 either way); snowy biomes have them at any height.
+
+Type `u32`, default `24`, range `0..=200`.
 
 ### `surface.materials`
 
@@ -2153,8 +2319,8 @@ Type `bool`, default `true`.
 
 ## `[nature]`
 
-Nature: boulders, erratics, tors, spires, arches, scree, termite mounds and the forest
-floor.
+Nature: boulders, erratics, tors, spires, arches, scree, termite mounds, the forest
+floor, rock gardens and dressed cliffs.
 
 ### `nature.enabled`
 
@@ -2403,6 +2569,112 @@ Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
 jungle, pale garden).
 
 Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+### `nature.gardens`
+
+Rock gardens: hoodoo valleys, stone forests, arch and tor groups, tree graveyards.
+
+Table (`GardensOptions`).
+
+### `nature.gardens.enabled`
+
+Whether rock gardens appear at all.
+
+Type `bool`, default `true`.
+
+### `nature.gardens.spacing`
+
+Side of the square cells, in blocks, each holding at most one garden.
+
+Type `i32`, default `512`, range `256..=4096`.
+
+### `nature.gardens.min_radius`
+
+Smallest radius of a garden, in blocks.
+
+Type `i32`, default `36`, range `16..=100`.
+
+### `nature.gardens.max_radius`
+
+Largest radius of a garden, in blocks.
+
+Type `i32`, default `90`, range `16..=100`.
+
+### `nature.gardens.chance`
+
+Share of the cells holding a garden where the land suits one best, `0..=1`; it
+changes slowly across the world, from none to twice this.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `nature.gardens.density`
+
+Share of the chunks in the middle of a garden holding a member, `0..=1`; fewer
+towards its edge.
+
+Type `f64`, default `0.85`, range `0.05..=1.0`.
+
+### `nature.gardens.hoodoo_valleys`
+
+Weight of hoodoo valleys among the gardens (0: none).
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `nature.gardens.stone_forests`
+
+Weight of stone forests.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `nature.gardens.arch_groups`
+
+Weight of arch groups.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.gardens.tor_groups`
+
+Weight of tor groups.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.gardens.tree_graveyards`
+
+Weight of tree graveyards.
+
+Type `f64`, default `0.8`, range `0.0..=4.0`.
+
+### `nature.cliffs`
+
+Hanging gardens and lush cave mouths on cliffs.
+
+Table (`CliffsOptions`).
+
+### `nature.cliffs.enabled`
+
+Whether cliffs get dressed at all.
+
+Type `bool`, default `true`.
+
+### `nature.cliffs.hanging_gardens`
+
+Share of the cliffs in humid biomes or above water that grow a hanging garden,
+`0..=1`, in patches of a few hundred blocks.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `nature.cliffs.lush_cave_mouths`
+
+Whether the faces and feet of cliffs over lush caves turn to moss, with azaleas,
+dripleaves and glow berries.
+
+Type `bool`, default `true`.
+
+### `nature.cliffs.min_height`
+
+The lowest face that gets dressed, in blocks.
+
+Type `i32`, default `4`, range `2..=32`.
 
 ## `[trees]`
 
@@ -2690,6 +2962,78 @@ Type `f64`, default `0.4`, range `0.0..=1.0`.
 Share of the stalks with podzol at their foot, `0..=1`.
 
 Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.fireflies`
+
+Firefly groves in swamps.
+
+Table (`FirefliesOptions`).
+
+### `trees.fireflies.enabled`
+
+Whether swamps get firefly groves.
+
+Type `bool`, default `true`.
+
+### `trees.fireflies.spacing`
+
+Side of the square cells, in blocks, each holding at most one grove.
+
+Type `i32`, default `160`, range `32..=2048`.
+
+### `trees.fireflies.min_radius`
+
+Smallest radius of a grove, in blocks.
+
+Type `i32`, default `12`, range `2..=200`.
+
+### `trees.fireflies.max_radius`
+
+Largest radius of a grove, in blocks.
+
+Type `i32`, default `28`, range `2..=200`.
+
+### `trees.fireflies.biomes`
+
+The biomes with firefly groves, with the share of cells holding one.
+
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:swamp", chance = 0.5 }, { biome = "minecraft:mangrove_swamp", chance = 0.4 }]`.
+
+### `trees.fireflies.biomes[].biome`
+
+The biome, e.g. `minecraft:forest`.
+
+Type `String`, default `""`.
+
+### `trees.fireflies.biomes[].chance`
+
+Share of the patch cells that hold a patch where this biome is, `0..=1`.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `trees.fireflies.bushes`
+
+Share of the ground in a grove with a firefly bush, `0..=1`; twice as many by water.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
+### `trees.fireflies.lily_pads`
+
+Share of the shallow water in a grove with a lily pad, `0..=1`.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `trees.fireflies.species`
+
+The species of the grove's trees (empty: the biome's own).
+
+Type `String`, default `"mangrove"`.
+
+### `trees.fireflies.trees_per_chunk`
+
+Trees per chunk in the grove, at least.
+
+Type `f64`, default `4.0`, range `0.0..=16.0`.
 
 ### `trees.oak`
 

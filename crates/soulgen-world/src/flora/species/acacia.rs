@@ -73,7 +73,7 @@ impl TreeSpecies for Acacia {
         let n = if giant { rng.int(3, 4) } else { rng.int(2, 3) };
         let n = usize::try_from(n).unwrap_or(2);
         let start = rng.below(16);
-        let mut crown = Crown::default();
+        let mut crown = Crown::new();
         for i in 0..n {
             let dir = spread(&mut rng, start, i, n);
             let length = if giant {

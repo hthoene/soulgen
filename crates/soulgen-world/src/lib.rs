@@ -14,6 +14,7 @@
 pub mod climate;
 pub mod config;
 pub mod continents;
+pub mod depth;
 pub mod fantasy;
 pub mod flora;
 pub mod hydrology;
@@ -39,7 +40,8 @@ use soulgen_core::tree::{Clearings, Disc};
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the plants of the surface's patches,
+/// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms of the
+/// wonders, the plants of the surface's patches,
 /// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
 /// footprints, the spawn keeps away from them.
 pub fn build(
@@ -53,18 +55,13 @@ pub fn build(
     let surface = config
         .section::<surface::SurfaceConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let model = Arc::new(model::Model::new(config, seed)?);
+    let wonders_config = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let (model, wonders) = world_model(config, seed)?;
     let fantasy = config
         .section::<fantasy::FantasyConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let wonders = wonders::Wonders::new(
-        &config
-            .section::<wonders::WondersConfig>()
-            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
-        &fantasy,
-        seed,
-        model.clone(),
-    );
     let wonders = wonders.any().then(|| Arc::new(wonders));
     let footprints = wonders.clone().map(|w| w as Arc<dyn Clearings>);
     let owner = ColumnOwner::unique();
@@ -72,8 +69,16 @@ pub fn build(
     for density in terrain::densities(&model, owner) {
         pipeline.add_density(density);
     }
-    pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
-    pipeline.add_hook(Box::new(terrain::WaterSeal::new(&model, resolver)?));
+    let water = terrain::WaterHook::new(&model, owner, resolver)?;
+    let seal = terrain::WaterSeal::new(&water);
+    pipeline.add_hook(Box::new(water));
+    pipeline.add_hook(Box::new(seal));
+    if let Some(falls) = wonders::IslandFalls::new(&model, resolver)? {
+        pipeline.add_hook(Box::new(falls));
+    }
+    if wonders_config.waterfall_caves {
+        pipeline.add_hook(Box::new(wonders::FallCaves::new(&model, resolver)?));
+    }
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     let materials = surface::Materials::new(
@@ -115,12 +120,37 @@ pub fn build(
             }
         }
     }
+    if trees.enabled
+        && let Some(hook) = flora::giants::build(wonders.as_ref(), resolver, model.clone())?
+    {
+        pipeline.add_hook(hook);
+    }
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));
     Ok(pipeline)
+}
+
+/// The world model of `config` and `seed` with the sculpts of its wonders, and the wonders on
+/// it.
+pub fn world_model(
+    config: &Config,
+    seed: WorldSeed,
+) -> soulgen_core::Result<(Arc<model::Model>, wonders::Wonders)> {
+    let options = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let siting = Arc::new(wonders::Siting::new(&options, &fantasy, seed));
+    let model = Arc::new(
+        model::Model::new(config, seed)?.with_sculpts(wonders::sculpts(&siting, &options, seed)),
+    );
+    let wonders = wonders::Wonders::on(siting, model.clone());
+    Ok((model, wonders))
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

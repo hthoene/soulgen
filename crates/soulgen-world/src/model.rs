@@ -15,7 +15,8 @@ use soulgen_core::role::{
 use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
-use crate::hydrology::{Drainage, RiversConfig};
+use crate::depth::CaveDepth;
+use crate::hydrology::{Drainage, LakesConfig, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
 use crate::sites::{Near, Sites, SitesConfig};
 use crate::{climate, continents};
@@ -30,6 +31,14 @@ const SHAPED: FieldSet = FieldSet::of(&[
     Field::WaterLevel,
     Field::River,
     Field::Landform,
+    Field::Ridges,
+]);
+
+/// Fields that need the hydrology: all shaped ones but the landform.
+const WATERED: FieldSet = FieldSet::of(&[
+    Field::Height,
+    Field::WaterLevel,
+    Field::River,
     Field::Ridges,
 ]);
 
@@ -51,6 +60,7 @@ pub struct Model {
     sites: Sites,
     hydrology: Box<dyn Hydrology>,
     sculpts: Sculpts,
+    cave_depth: CaveDepth,
 }
 
 impl Model {
@@ -68,6 +78,9 @@ impl Model {
         let rivers = config
             .section::<RiversConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let lakes = config
+            .section::<LakesConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sites = config
             .section::<SitesConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -83,8 +96,9 @@ impl Model {
             glades: climate::Glades::new(&climate, seed),
             landforms: Landforms::new(&landforms, seed),
             sites: Sites::new(&sites, seed, sea_level),
-            hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
+            hydrology: Box::new(Drainage::new(&rivers, &lakes, seed, sea_level)),
             sculpts: Sculpts::default(),
+            cave_depth: CaveDepth::new(seed, sea_level),
         })
     }
 
@@ -98,6 +112,12 @@ impl Model {
     /// The sculpts: 3D shapes the terrain adds to its density.
     pub fn sculpts(&self) -> &Sculpts {
         &self.sculpts
+    }
+
+    /// The level from which the biome table's depth input counts down to the cave biomes at
+    /// `(x, z)`, whose ground lies at `height` ([`crate::depth`]).
+    pub fn cave_level(&self, x: f64, z: f64, height: f32) -> f32 {
+        self.cave_depth.level(x, z, height)
     }
 
     fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
@@ -128,12 +148,16 @@ impl Model {
         }
         let (ground, landform) = self.landforms.ground(&at);
         out.landform = landform;
+        if !fields.contains_any(WATERED) {
+            return out;
+        }
         let ground = self.sites.shape(x, z, ground, near);
         let water = self.hydrology.sample(&at, ground, self);
         out.height = ground - water.carve;
         out.water_level = water.level;
         out.river = water.river;
-        out.climate.ridges = climate::along_river(out.climate.ridges, water.river);
+        out.climate.ridges =
+            climate::outer_slices(climate::along_river(out.climate.ridges, water.river));
         out
     }
 }
@@ -179,6 +203,15 @@ impl Land for Model {
 
     fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds> {
         self.continents.land_bounds(cell)
+    }
+
+    fn site(&self, x: f64, z: f64) -> f32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "block coordinates of the world"
+        )]
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        self.sites.weight(bx, bz, &self.near(bx >> 4, bz >> 4))
     }
 }
 

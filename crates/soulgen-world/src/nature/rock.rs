@@ -1,5 +1,5 @@
 //! Growing the rock features of [`super::sites`]: boulders, erratics, tors, spires, arches,
-//! scree and termite mounds.
+//! scree, termite mounds and the dead trees of graveyards.
 //!
 //! A feature first reads the ground of every column it may touch; water or a block that is not
 //! natural ground (a structure) anywhere in reach, and it does not grow. Every column it fills
@@ -137,6 +137,15 @@ impl Mason<'_, '_, '_> {
         }
     }
 
+    /// Places one block of a feature that is not rock (dead wood) at `(x, y, z)` above the
+    /// ground, clearing plants off it.
+    fn piece(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        self.c.place(x, y, z, block, Layer::Rock);
+        if let Some(g) = self.ground.at(x, z) {
+            self.finish(x, z, g, (y, y));
+        }
+    }
+
     /// The palette's rock at a position.
     fn rock(&self, x: i32, y: i32, z: i32) -> BlockId {
         self.palette.rock_at(self.seed, [x, y, z])
@@ -245,6 +254,7 @@ pub(super) fn grow(site: &Site, c: &mut Canvas<'_, '_>, palettes: &Palettes) {
         Kind::Arch => arch(&mut mason, site, &mut rng),
         Kind::Scree => scree(&mut mason, site, h, &mut rng),
         Kind::Mounds => mounds(&mut mason, site, &mut rng),
+        Kind::DeadTree => dead_tree(&mut mason, site, h, &mut rng),
     }
 }
 
@@ -403,12 +413,28 @@ fn tor(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, rng: &mut Rng) {
 
 fn spire(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, banded: bool, rng: &mut Rng) {
     let height = site.size;
-    let rb = (f(height) * 0.13).clamp(1.5, 3.5);
     let lean = direction(rng);
-    let tilt = rng.range(0.0, 0.12);
+    // Slender pillars of stone forests: thin, barely tapering, nearly upright.
+    let (rb, taper, tilt) = if site.slender {
+        (
+            (f(height) * 0.08).clamp(1.2, 2.4),
+            0.4,
+            rng.range(0.0, 0.05),
+        )
+    } else {
+        (
+            (f(height) * 0.13).clamp(1.5, 3.5),
+            0.65,
+            rng.range(0.0, 0.12),
+        )
+    };
     let cap = m.palette.bands.as_ref().map(|(_, cap)| *cap);
     let reach = round(rb * 1.6 + tilt * f(height)) + 1;
     let (y0, y1) = (h - 2, h + height);
+    // Each column's span, made whole: a column reaching near the ground rests on it, one
+    // higher up hangs on its neighbours.
+    let side = 2 * reach + 1;
+    let mut spans: Vec<Option<(i32, i32)>> = vec![None; usize::try_from(side * side).unwrap_or(0)];
     for dz in -reach..=reach {
         for dx in -reach..=reach {
             let (x, z) = (site.x + dx, site.z + dz);
@@ -419,12 +445,11 @@ fn spire(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, banded: bool, rng: &mut
             for y in y0..=y1 {
                 let up = f((y - h).max(0));
                 let t = up / f(height);
-                let mut radius = rb * (1.0 - 0.65 * t);
+                let mut radius = rb * (1.0 - taper * t);
                 if t < 0.12 {
                     radius *= 1.0 + (0.12 - t) * 4.0;
                 }
-                let hoodoo_cap = banded && y > y1 - 2;
-                if hoodoo_cap {
+                if banded && y > y1 - 2 {
                     radius = rb * 1.1;
                 }
                 let (px, pz) = (
@@ -432,29 +457,97 @@ fn spire(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, banded: bool, rng: &mut
                     f(z) - f(site.z) - lean[1] * tilt * up,
                 );
                 let d = (px * px + pz * pz).sqrt();
-                if d > radius + 0.45 * noise(m.seed, x, y, z) {
-                    continue;
+                if d <= radius + 0.45 * noise(m.seed, x, y, z) {
+                    span = Some(span.map_or((y, y), |(lo, _)| (lo, y)));
                 }
-                span = Some(span.map_or((y, y), |(lo, _)| (lo, y)));
-                let block = match cap {
-                    Some(cap) if hoodoo_cap => cap,
-                    _ => m.rock(x, y, z),
-                };
-                m.c.place(x, y, z, block, Layer::Rock);
             }
-            let Some((mut lo, top)) = span else {
-                continue;
-            };
-            if lo > g && lo <= h + 2 {
-                for y in g..lo {
-                    let block = m.rock(x, y, z);
-                    m.c.place(x, y, z, block, Layer::Rock);
+            let span = span.map(|(lo, top)| {
+                if lo <= h + 2 {
+                    (lo.min(g), top)
+                } else {
+                    (lo, top)
                 }
-                lo = g;
+            });
+            if let Some(slot) = usize::try_from((dz + reach) * side + dx + reach)
+                .ok()
+                .and_then(|i| spans.get_mut(i))
+            {
+                *slot = span;
             }
-            m.finish(x, z, g, (lo, top));
         }
     }
+    let held = held_columns(&spans, side, |i| {
+        let (dx, dz) = (i % side - reach, i / side - reach);
+        m.ground.at(site.x + dx, site.z + dz)
+    });
+    for (i, (span, held)) in spans.iter().zip(held).enumerate() {
+        let (Some((lo, top)), true) = (*span, held) else {
+            continue;
+        };
+        let i = i32::try_from(i).unwrap_or(0);
+        let (x, z) = (site.x + i % side - reach, site.z + i / side - reach);
+        let Some(g) = m.ground.at(x, z) else {
+            continue;
+        };
+        for y in lo..=top {
+            let block = match cap {
+                Some(cap) if banded && y > y1 - 2 => cap,
+                _ => m.rock(x, y, z),
+            };
+            m.c.place(x, y, z, block, Layer::Rock);
+        }
+        m.finish(x, z, g, (lo, top));
+    }
+}
+
+/// Which columns of a `side` × `side` grid of spans are held: those resting on their ground
+/// (from `ground` by index) and those touching a held one at some height, so that nothing
+/// floats.
+fn held_columns(
+    spans: &[Option<(i32, i32)>],
+    side: i32,
+    ground: impl Fn(i32) -> Option<i32>,
+) -> Vec<bool> {
+    let mut held: Vec<bool> = spans
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let g = ground(i32::try_from(i).unwrap_or(0));
+            matches!((s, g), (Some((lo, _)), Some(g)) if *lo <= g)
+        })
+        .collect();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for i in 0..spans.len() {
+            let Some(Some((lo, top))) = spans.get(i).copied() else {
+                continue;
+            };
+            if held.get(i).copied().unwrap_or(true) {
+                continue;
+            }
+            let i32_i = i32::try_from(i).unwrap_or(0);
+            let (x, z) = (i32_i % side, i32_i / side);
+            let touches = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+                let (nx, nz) = (x + dx, z + dz);
+                if !(0..side).contains(&nx) || !(0..side).contains(&nz) {
+                    return false;
+                }
+                let n = usize::try_from(nz * side + nx).unwrap_or(usize::MAX);
+                held.get(n).copied().unwrap_or(false)
+                    && spans
+                        .get(n)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|(nlo, ntop)| nlo <= top && lo <= ntop)
+            });
+            if touches && let Some(slot) = held.get_mut(i) {
+                *slot = true;
+                changed = true;
+            }
+        }
+    }
+    held
 }
 
 /// Termite mounds: a tall one and up to three smaller ones around it, slender cones of coarse
@@ -593,6 +686,71 @@ fn arch(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
         }
     }
 }
+
+/// A dead tree bleached by the sun: a bare trunk with a few stubs of branches, now and then a
+/// fallen log beside it, on gentle ground.
+fn dead_tree(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, rng: &mut Rng) {
+    if relief(m.ground, site, 3) > 2 {
+        return;
+    }
+    let wood = m.palettes.dead_wood(site.seed);
+    let [along_x, up, along_z] = wood;
+    let log = |d: [i32; 2]| if d[0] == 0 { along_z } else { along_x };
+    let top = h + site.size;
+    for y in h + 1..=top {
+        m.piece(site.x, y, site.z, up);
+    }
+    // Roots splayed at the foot.
+    for d in SIDES {
+        if rng.chance(0.4) && m.ground.at(site.x + d[0], site.z + d[1]) == Some(h) {
+            m.piece(site.x + d[0], h + 1, site.z + d[1], log(d));
+        }
+    }
+    // Stubs of branches in the upper half, the longest ending in a short upright tip.
+    let mut sides = SIDES;
+    for i in 0..sides.len() {
+        let j = usize::try_from(rng.int(i32::try_from(i).unwrap_or(0), 3)).unwrap_or(i);
+        sides.swap(i, j);
+    }
+    let branches = rng.int(i32::from(site.size >= 6), 3);
+    for &d in sides.iter().take(usize::try_from(branches).unwrap_or(0)) {
+        let y = rng.int(h + site.size / 2 + 1, top - 1);
+        let len = rng.int(1, 3);
+        for k in 1..=len {
+            m.piece(site.x + d[0] * k, y, site.z + d[1] * k, log(d));
+        }
+        if len >= 2 && rng.chance(0.6) {
+            let (x, z) = (site.x + d[0] * len, site.z + d[1] * len);
+            for dy in 1..=rng.int(1, 2) {
+                m.piece(x, y + dy, z, up);
+            }
+        }
+    }
+    // A fallen log on the ground beside the tree, lying flat.
+    if rng.chance(0.5) {
+        let d = SIDES[usize::try_from(rng.int(0, 3)).unwrap_or(0)];
+        let side = [d[1], -d[0]];
+        let off = rng.int(2, 3);
+        let len = rng.int(3, 5);
+        let cells: Vec<[i32; 2]> = (0..len)
+            .map(|k| {
+                [
+                    site.x + side[0] * off + d[0] * (k - 1),
+                    site.z + side[1] * off + d[1] * (k - 1),
+                ]
+            })
+            .collect();
+        let flat = cells.iter().all(|&[x, z]| m.ground.at(x, z) == Some(h));
+        if flat {
+            for [x, z] in cells {
+                m.piece(x, h + 1, z, log(d));
+            }
+        }
+    }
+}
+
+/// The four sides of a block, in X and Z.
+const SIDES: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
 /// The eight directions around a site.
 const AROUND: [[i32; 2]; 8] = [

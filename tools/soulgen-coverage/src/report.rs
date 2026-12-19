@@ -24,6 +24,10 @@ const DIAMONDS: &[&str] = &["minecraft:diamond_ore", "minecraft:deepslate_diamon
 /// (Vanilla itself lacks a block it should have 10 of in under 1 of 20000 such samples).
 const MIN_EXPECTED: f64 = 10.0;
 
+/// The lowest ratio of the world's leaves to what Vanilla's rates in its biomes predict: far
+/// below any forest, far above a world whose trees are not written (none at all).
+const MIN_LEAVES: f64 = 0.1;
+
 /// The rules for a world's ores against the Vanilla baseline.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct OreRules {
@@ -128,16 +132,19 @@ pub(crate) struct Totals {
     pub(crate) diamond_ratio: Option<f64>,
     /// Whether the diamond ratio is above the rule's maximum.
     pub(crate) too_many_diamonds: bool,
+    /// Whether the world has fewer than [`MIN_LEAVES`] of the leaves Vanilla's rates predict.
+    pub(crate) too_few_leaves: bool,
 }
 
 impl Totals {
-    /// Whether the world has every biome, every block Vanilla has in it and every ore, and
-    /// keeps the diamond rule.
+    /// Whether the world has every biome, every block Vanilla has in it and every ore, keeps
+    /// the diamond rule and has trees.
     pub(crate) fn complete(self) -> bool {
         self.missing_biomes == 0
             && self.missing_blocks == 0
             && self.missing_ores == 0
             && !self.too_many_diamonds
+            && !self.too_few_leaves
     }
 }
 
@@ -316,7 +323,7 @@ pub(crate) fn render(
     (out, totals)
 }
 
-/// The check lines: every biome, every natural block, every ore, the diamond rule.
+/// The check lines: every biome, every natural block, every ore, the diamond rule, trees.
 fn checks(
     scan: &Scan,
     inventory: &Inventory,
@@ -347,6 +354,7 @@ fn checks(
     );
     if let Some(baseline) = baseline {
         ore_rules(&mut checks, scan, baseline, rules, totals);
+        trees(&mut checks, scan, baseline, totals);
     }
     checks.push('\n');
     checks
@@ -478,6 +486,41 @@ fn ore_rules(
         );
     }
     check_line(out, "Every Vanilla ore", missing.is_empty(), &detail);
+}
+
+/// Checks that the world's biomes have at least [`MIN_LEAVES`] of the leaves Vanilla's rates in
+/// them predict, and writes it as a check line: trees come from the generator's populate step,
+/// so a step that writes nothing fails here even where every leaf block is found somewhere.
+fn trees(out: &mut String, scan: &Scan, baseline: &Baseline, totals: &mut Totals) {
+    let leaves = |blocks: &BTreeMap<String, u64>| -> u64 {
+        blocks
+            .iter()
+            .filter(|(block, _)| block.ends_with("_leaves"))
+            .map(|(_, &count)| count)
+            .sum()
+    };
+    let (mut found, mut expected) = (0, 0.0);
+    for (biome, counts) in &scan.biomes {
+        if let Some(sample) = baseline.biomes.get(biome) {
+            let per_chunk = ratio(leaves(&sample.blocks), 1) / sample.chunks.max(f64::MIN_POSITIVE);
+            expected += per_chunk * ratio(counts.volume, 1) / CHUNK_VOLUME;
+            found += leaves(&counts.blocks);
+        }
+    }
+    let share = if expected > 0.0 {
+        ratio(found, 1) / expected
+    } else {
+        0.0
+    };
+    let detail = if expected >= MIN_EXPECTED {
+        totals.too_few_leaves = share < MIN_LEAVES;
+        format!(
+            "leaves {share:.2} × what Vanilla has in the world's biomes (rule: at least {MIN_LEAVES:.2} ×)"
+        )
+    } else {
+        String::from("world too small to expect leaves (not counted)")
+    };
+    check_line(out, "Trees", !totals.too_few_leaves, &detail);
 }
 
 /// One line of the checks: `- <name>: pass|FAIL — <detail>`.

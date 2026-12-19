@@ -18,7 +18,7 @@ fn continent() -> (Model, [i32; 2]) {
 }
 
 fn settings() -> Settings {
-    Drainage::new(&RiversConfig::default(), SEED, 63).settings
+    Drainage::new(&RiversConfig::default(), &LakesConfig::default(), SEED, 63).settings
 }
 
 #[test]
@@ -99,11 +99,11 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
 }
 
 /// In the middle of a reach's course the ground lies in the channel below the river's water, and its
-/// banks hold the water.
+/// banks hold the water. Islands and gravel bars rise above it.
 #[test]
 fn columns_carve_channels_below_the_water() {
     let (model, cell) = continent();
-    let drainage = Drainage::new(&RiversConfig::default(), SEED, 63);
+    let drainage = Drainage::new(&RiversConfig::default(), &LakesConfig::default(), SEED, 63);
     let mut bodies = WaterBodies::default();
     let Some(plan) = &*drainage.plan(cell, &model) else {
         panic!("no plan");
@@ -118,7 +118,12 @@ fn columns_carve_channels_below_the_water() {
         &mut bodies,
     );
     let mut checked = 0;
-    for reach in bodies.reaches.iter().filter(|r| r.order >= 2).take(300) {
+    for reach in bodies
+        .reaches
+        .iter()
+        .filter(|r| r.order >= 2 && !matches!(r.form, Form::Island | Form::Braided))
+        .take(300)
+    {
         let [x, z] = reach.point(0.5);
         let (at, ground) = model.column(x, z);
         if at.continent.cell != cell {

@@ -85,6 +85,13 @@ const RIDGES: [(f64, f64); 5] = [
 ];
 /// The table's valley level: rivers where the ridges input's magnitude is below this.
 pub const VALLEY: f32 = 0.05;
+/// Where the table's mid, high and peaks levels of the ridges input start.
+const MID: f32 = 0.2666;
+const HIGH: f32 = 0.4;
+const PEAKS: f32 = 0.5666;
+/// Where the table's outer high and peaks slices start, counted from `1` inwards.
+const OUTER_HIGH: f32 = 0.9333;
+const OUTER_PEAKS: f32 = 0.7666;
 
 /// Continentalness from the coast to where [`coastal_erosion`] stops raising erosion.
 const COAST: [f32; 2] = [-0.19, 0.3];
@@ -129,9 +136,9 @@ soulgen_config::options! {
     /// chooses each biome, and how large biomes are.
     pub struct ClimateConfig {
         /// How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-        /// Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+        /// Vanilla's sizes, 2 biomes twice as wide (four times the area). The nearest
         /// biome of each kind is about this factor farther away than in Vanilla.
-        pub biome_scale: f64 = 3.0, 0.5..=12.0;
+        pub biome_scale: f64 = 2.0, 0.5..=12.0;
         /// Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
         /// 300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
         /// forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds
@@ -154,6 +161,21 @@ pub fn along_river(ridges: f32, river: f32) -> f32 {
     let t = ((river - 0.2) / 0.4).clamp(0.0, 1.0);
     let lowered = 1.0 - t * t * (3.0 - 2.0 * t);
     ridges * lowered
+}
+
+/// The ridges input moved from the negative mid and high levels to the table's outer slices
+/// (`-1` to `-0.7666`): Vanilla builds both from the same slice functions, so they choose the
+/// same surface biomes, but only the outer ones hold the sulfur caves (ridges below `-0.85`).
+/// Mid maps onto `-1..-0.9333`, high onto `-0.9333..-0.7666`, continuous between the two.
+pub fn outer_slices(ridges: f32) -> f32 {
+    let magnitude = -ridges;
+    if (MID..HIGH).contains(&magnitude) {
+        -(1.0 - (magnitude - MID) * (1.0 - OUTER_HIGH) / (HIGH - MID))
+    } else if (HIGH..PEAKS).contains(&magnitude) {
+        -(OUTER_HIGH - (magnitude - HIGH) * (OUTER_HIGH - OUTER_PEAKS) / (PEAKS - HIGH))
+    } else {
+        ridges
+    }
 }
 
 /// Erosion raised towards the coast, by up to [`COAST_EROSION`] of its distance to 1: coasts
@@ -532,6 +554,18 @@ mod tests {
             mean(rugged),
             mean(flat)
         );
+    }
+
+    /// Negative mid and high ridges move to the outer slices, where sulfur caves lie; the
+    /// rest stays.
+    #[test]
+    fn negative_mid_and_high_ridges_move_to_the_sulfur_slices() {
+        assert!(outer_slices(-0.27) < -0.85 && outer_slices(-0.27) >= -1.0);
+        assert!((outer_slices(-0.3999) - outer_slices(-0.4)).abs() < 1e-3);
+        assert!((outer_slices(-0.5665) + OUTER_PEAKS).abs() < 1e-3);
+        for kept in [0.3, 0.5, -0.1, -0.6, 0.0] {
+            assert_eq!(outer_slices(kept), kept);
+        }
     }
 
     #[test]

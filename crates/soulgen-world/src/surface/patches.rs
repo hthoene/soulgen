@@ -46,7 +46,7 @@ soulgen_config::options! {
         /// jungles and swamps; pale moss in the pale garden.
         pub moss: PatchOptions = patch(0.3, 40);
         /// Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
-        /// pads and seagrass in their shallows, in temperate and warm biomes.
+        /// pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
         pub reeds: PatchOptions = patch(0.5, 28);
         /// Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
         /// mountain forests.
@@ -57,8 +57,11 @@ soulgen_config::options! {
         /// ground of deserts and badlands.
         pub salt_flats: PatchOptions = patch(0.2, 128);
         /// Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-        /// biomes.
+        /// biomes; on high ground of taigas and windswept biomes too.
         pub snow: PatchOptions = patch(0.3, 40);
+        /// How high above the sea snow patches begin in taigas and windswept biomes, blocks
+        /// (it varies by 12 either way); snowy biomes have them at any height.
+        pub snow_line_blocks: u32 = 24, 0..=200;
     }
 }
 
@@ -154,6 +157,25 @@ impl Kind {
                 "bamboo_jungle",
                 "savanna",
                 "desert",
+                "old_growth_pine_taiga",
+                "old_growth_spruce_taiga",
+                "snowy_taiga",
+                "snowy_plains",
+                "ice_spikes",
+                "frozen_river",
+                "badlands",
+                "eroded_badlands",
+                "wooded_badlands",
+                "savanna_plateau",
+                "windswept_savanna",
+                "windswept_hills",
+                "windswept_forest",
+                "windswept_gravelly_hills",
+                "beach",
+                "snowy_beach",
+                "stony_shore",
+                "pale_garden",
+                "mushroom_fields",
             ],
             Self::Alpine => &[
                 "meadow",
@@ -178,6 +200,18 @@ impl Kind {
     }
 }
 
+/// The biomes that get snow patches only above the snow line: cold, but not snowy everywhere.
+/// Vanilla snows on them only far higher than SoulGen's ground in them reaches.
+const HIGHLAND_SNOW: [&str; 5] = [
+    "taiga",
+    "old_growth_spruce_taiga",
+    "windswept_hills",
+    "windswept_forest",
+    "windswept_gravelly_hills",
+];
+/// The bit of [`HIGHLAND_SNOW`] biomes in [`Patches::kinds_of`], after the kinds' bits.
+const HIGHLAND: u8 = 1 << Kind::ALL.len();
+
 /// The biome whose moss is pale.
 const PALE_GARDEN: &str = "pale_garden";
 
@@ -194,7 +228,8 @@ const THRESHOLDS: [f64; 11] = [
 ];
 /// How far above its threshold the patch noise reaches the core of a patch.
 const CORE: f64 = 0.15;
-/// How much the height alpine meadows begin at varies, blocks, and over how many blocks.
+/// How much the heights alpine meadows and highland snow begin at vary, blocks, and over how
+/// many blocks.
 const ALPINE_VARIATION: (f64, f64) = (12.0, 160.0);
 
 /// The noise threshold above which a share `cover` of the ground lies.
@@ -253,12 +288,15 @@ impl Field {
 pub(crate) struct Patches {
     /// Per kind (in the order of [`Kind`]), `None` where switched off.
     fields: [Option<Field>; 7],
-    /// Per biome id: the kinds of patches it has ([`Kind::bit`]).
+    /// Per biome id: the kinds of patches it has ([`Kind::bit`]) and [`HIGHLAND`].
     kinds_of: Vec<u8>,
     pale: Option<u32>,
     /// The height alpine meadows begin at, as Y.
     alpine_y: f64,
     alpine_seed: u64,
+    /// The height snow patches begin at in [`HIGHLAND_SNOW`] biomes, as Y.
+    snow_y: f64,
+    snow_seed: u64,
 }
 
 impl Patches {
@@ -287,13 +325,23 @@ impl Patches {
                     threshold: threshold(options.cover),
                 });
             }
-            for biome in kind.biomes() {
+            let highland: &[&str] = if kind == Kind::Snow {
+                &HIGHLAND_SNOW
+            } else {
+                &[]
+            };
+            for (biome, bits) in kind
+                .biomes()
+                .iter()
+                .map(|b| (b, kind.bit()))
+                .chain(highland.iter().map(|b| (b, kind.bit() | HIGHLAND)))
+            {
                 let id = resolver.biome(&format!("minecraft:{biome}"))?.0 as usize;
                 if kinds_of.len() <= id {
                     kinds_of.resize(id + 1, 0);
                 }
                 if let Some(k) = kinds_of.get_mut(id) {
-                    *k |= kind.bit();
+                    *k |= bits;
                 }
             }
         }
@@ -303,6 +351,8 @@ impl Patches {
             pale: Some(resolver.biome(&format!("minecraft:{PALE_GARDEN}"))?.0),
             alpine_y: f64::from(sea_level) + f64::from(config.alpine_blocks),
             alpine_seed: seed.derive("surface.patches.alpine_height"),
+            snow_y: f64::from(sea_level) + f64::from(config.snow_line_blocks),
+            snow_seed: seed.derive("surface.patches.snow_height"),
         }))
     }
 
@@ -318,10 +368,14 @@ impl Patches {
             if kind == Kind::Reeds || kinds & kind.bit() == 0 {
                 continue;
             }
-            if kind == Kind::Alpine {
+            let line = match kind {
+                Kind::Alpine => Some((self.alpine_y, self.alpine_seed)),
+                Kind::Snow if kinds & HIGHLAND != 0 => Some((self.snow_y, self.snow_seed)),
+                _ => None,
+            };
+            if let Some((y, seed)) = line {
                 let s = 1.0 / ALPINE_VARIATION.1;
-                let start = self.alpine_y
-                    + ALPINE_VARIATION.0 * gradient2(self.alpine_seed, fx * s, fz * s);
+                let start = y + ALPINE_VARIATION.0 * gradient2(seed, fx * s, fz * s);
                 if f64::from(top) < start {
                     continue;
                 }

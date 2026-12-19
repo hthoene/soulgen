@@ -185,24 +185,23 @@ fn slopes_use_central_differences_inside_and_one_side_at_edges() {
     assert_eq!(slope(&tops, 15, 0), (2.0, 2));
 }
 
-/// Snow patches cover soil with snow and put frozen ponds only where their water stays: inside
-/// the chunk, with solid ground below and around it.
-#[test]
-fn snow_patches_keep_pond_water_enclosed() {
-    let names = Names::default();
+/// A hook whose only patches are of `kind`, covering `cover` of the ground.
+fn patch_hook(names: &Names, kind: Kind, cover: f64) -> SurfaceHook {
     let mut config = PatchesConfig::default();
-    for kind in [
-        &mut config.meadows,
-        &mut config.heath,
-        &mut config.moss,
-        &mut config.reeds,
-        &mut config.alpine,
-        &mut config.salt_flats,
+    for (k, options) in [
+        (Kind::Meadow, &mut config.meadows),
+        (Kind::Heath, &mut config.heath),
+        (Kind::Moss, &mut config.moss),
+        (Kind::Reeds, &mut config.reeds),
+        (Kind::Alpine, &mut config.alpine),
+        (Kind::Salt, &mut config.salt_flats),
+        (Kind::Snow, &mut config.snow),
+        (Kind::Pool, &mut config.pools),
     ] {
-        kind.enabled = false;
+        options.enabled = k == kind;
+        options.cover = cover;
     }
-    config.snow.cover = 0.9;
-    let patches = Patches::new(&config, WorldSeed::new(7), &names, 63).unwrap();
+    let patches = Patches::new(&config, WorldSeed::new(7), names, 63).unwrap();
     let model = Arc::new(
         Model::new(
             &crate::config::schema()
@@ -212,15 +211,34 @@ fn snow_patches_keep_pond_water_enclosed() {
         )
         .unwrap(),
     );
-    let hook = SurfaceHook::new(
+    SurfaceHook::new(
         &model,
         ColumnOwner::unique(),
         SurfaceConfig::default(),
         WorldSeed::new(7),
-        &names,
+        names,
         patches.map(Arc::new),
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// Whether the water at `(x, y, z)` stays: inside the chunk, with solid ground below and
+/// around it.
+fn enclosed_water(chunk: &mut OwnedChunk, air: u32, x: usize, y: i32, z: usize) -> bool {
+    (1..15).contains(&x)
+        && (1..15).contains(&z)
+        && block(chunk, x, y - 1, z) != air
+        && [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)]
+            .iter()
+            .all(|&(nx, nz)| block(chunk, nx, y, nz) != air)
+}
+
+/// Snow patches cover soil with snow and put frozen ponds only where their water stays: inside
+/// the chunk, with solid ground below and around it.
+#[test]
+fn snow_patches_keep_pond_water_enclosed() {
+    let names = Names::default();
+    let hook = patch_hook(&names, Kind::Snow, 0.9);
     let (water, ice, snow, air) = (
         names.id("minecraft:water"),
         names.id("minecraft:ice"),
@@ -240,11 +258,7 @@ fn snow_patches_keep_pond_water_enclosed() {
                 }
                 counts[1] += 1;
                 assert_eq!(top, ice);
-                assert!((1..15).contains(&x) && (1..15).contains(&z));
-                assert_ne!(block(&mut chunk, x, 118, z), air);
-                for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
-                    assert_ne!(block(&mut chunk, nx, 119, nz), air);
-                }
+                assert!(enclosed_water(&mut chunk, air, x, 119, z));
             }
         }
     }
@@ -252,6 +266,43 @@ fn snow_patches_keep_pond_water_enclosed() {
         counts[0] > 1000 && counts[1] > 0,
         "snow, pond water: {counts:?}"
     );
+}
+
+/// Pools hold enclosed water on beds of clay, or of sand on sandstone (the water-side blocks
+/// Vanilla's disks give the biomes they lie in).
+#[test]
+fn pools_keep_water_enclosed_on_clay_or_sand() {
+    let names = Names::default();
+    let hook = patch_hook(&names, Kind::Pool, 0.9);
+    let (water, clay, sand, sandstone, air) = (
+        names.id("minecraft:water"),
+        names.id("minecraft:clay"),
+        names.id("minecraft:sand"),
+        names.id("minecraft:sandstone"),
+        names.id("minecraft:air"),
+    );
+    let mut beds = [0; 2];
+    for i in 0..16 {
+        let mut chunk = chunk(&names, ChunkPos { x: 300 + i, z: 90 }, |_, _| 120, MIN_Y);
+        hook.run(&mut chunk.data());
+        for z in 0..16 {
+            for x in 0..16 {
+                if block(&mut chunk, x, 120, z) != water {
+                    continue;
+                }
+                assert!(enclosed_water(&mut chunk, air, x, 120, z));
+                match block(&mut chunk, x, 119, z) {
+                    b if b == clay => beds[0] += 1,
+                    b if b == sand => {
+                        assert_eq!(block(&mut chunk, x, 118, z), sandstone);
+                        beds[1] += 1;
+                    }
+                    b => panic!("pool bed {b}"),
+                }
+            }
+        }
+    }
+    assert!(beds[0] > 0 && beds[1] > 0, "clay, sand: {beds:?}");
 }
 
 /// Badlands terracotta gets red sand on flats and in washes, about the share asked for; a

@@ -1,5 +1,5 @@
 //! Patches: variety inside every biome (`docs/design/fantasy-nature.md`, section 3.2). Flower
-//! meadows, heath, moss carpets, reed beds, alpine meadows, salt flats and snow features lie in
+//! meadows, heath, moss carpets, reed beds, pools, alpine meadows, salt flats and snow features lie in
 //! patches of their own noise over the biomes they belong to; they never change the biome.
 //!
 //! [`Patches`] says which patch a column lies in, from its position, biome and height: a pure
@@ -32,7 +32,7 @@ const fn patch(cover: f64, size_blocks: u32) -> PatchOptions {
 
 soulgen_config::options! {
     /// Patches that bring variety inside every biome: flower meadows, heath, moss, reed beds,
-    /// alpine meadows, salt flats and snow. Only Vanilla blocks; every biome keeps its own.
+    /// pools, alpine meadows, salt flats and snow. Only Vanilla blocks; every biome keeps its own.
     pub struct PatchesConfig {
         /// Whether biomes get patches at all.
         pub enabled: bool = true;
@@ -48,6 +48,10 @@ soulgen_config::options! {
         /// Reed beds: sugar cane and firefly bushes on the shores of rivers and lakes, lily
         /// pads and seagrass in their shallows, in every land biome Vanilla has sugar cane in.
         pub reeds: PatchOptions = patch(0.5, 28);
+        /// Pools: small shallow ponds on flat ground, on beds of clay or of sand over sandstone,
+        /// with reeds and firefly bushes at their rims, in grasslands, savannas, meadows,
+        /// forests, bamboo jungles and windswept hills, which have little other water.
+        pub pools: PatchOptions = patch(0.08, 40);
         /// Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
         /// mountain forests.
         pub alpine: PatchOptions = patch(0.6, 48);
@@ -56,8 +60,9 @@ soulgen_config::options! {
         /// Salt flats: white crusts of calcite with cracks and thin sheets of water on flat
         /// ground of deserts and badlands.
         pub salt_flats: PatchOptions = patch(0.2, 128);
-        /// Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-        /// biomes; on high ground of taigas and windswept biomes too.
+        /// Snow: snow blocks under drifts of snow layers, and small frozen ponds, some on
+        /// clay, in snowy biomes and frozen peaks; on high ground of taigas and windswept
+        /// biomes too.
         pub snow: PatchOptions = patch(0.3, 40);
         /// How high above the sea snow patches begin in taigas and windswept biomes, blocks
         /// (it varies by 12 either way); snowy biomes have them at any height.
@@ -75,13 +80,15 @@ pub(crate) enum Kind {
     Alpine,
     Salt,
     Snow,
+    Pool,
 }
 
 impl Kind {
     /// Every kind; the ground kinds in the order they win where patches overlap.
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Salt,
         Self::Snow,
+        Self::Pool,
         Self::Alpine,
         Self::Moss,
         Self::Heath,
@@ -89,7 +96,7 @@ impl Kind {
         Self::Reeds,
     ];
 
-    const fn bit(self) -> u8 {
+    const fn bit(self) -> u16 {
         1 << self as u8
     }
 
@@ -102,6 +109,7 @@ impl Kind {
             Self::Alpine => &config.alpine,
             Self::Salt => &config.salt_flats,
             Self::Snow => &config.snow,
+            Self::Pool => &config.pools,
         }
     }
 
@@ -195,10 +203,30 @@ impl Kind {
                 "ice_spikes",
                 "grove",
                 "snowy_slopes",
+                "frozen_peaks",
             ],
+            Self::Pool => &POOLS,
         }
     }
 }
+
+/// The biomes with pools: those whose Vanilla water-side blocks (clay, sand, firefly bushes)
+/// find little other water in SoulGen's landscape.
+const POOLS: [&str; 13] = [
+    "plains",
+    "sunflower_plains",
+    "meadow",
+    "savanna",
+    "savanna_plateau",
+    "birch_forest",
+    "old_growth_birch_forest",
+    "dark_forest",
+    "taiga",
+    "bamboo_jungle",
+    "windswept_hills",
+    "windswept_forest",
+    "windswept_gravelly_hills",
+];
 
 /// The biomes that get snow patches only above the snow line: cold, but not snowy everywhere.
 /// Vanilla snows on them only far higher than SoulGen's ground in them reaches.
@@ -210,7 +238,7 @@ const HIGHLAND_SNOW: [&str; 5] = [
     "windswept_gravelly_hills",
 ];
 /// The bit of [`HIGHLAND_SNOW`] biomes in [`Patches::kinds_of`], after the kinds' bits.
-const HIGHLAND: u8 = 1 << Kind::ALL.len();
+const HIGHLAND: u16 = 1 << Kind::ALL.len();
 
 /// The biome whose moss is pale.
 const PALE_GARDEN: &str = "pale_garden";
@@ -287,9 +315,9 @@ impl Field {
 #[derive(Debug)]
 pub(crate) struct Patches {
     /// Per kind (in the order of [`Kind`]), `None` where switched off.
-    fields: [Option<Field>; 7],
+    fields: [Option<Field>; Kind::ALL.len()],
     /// Per biome id: the kinds of patches it has ([`Kind::bit`]) and [`HIGHLAND`].
-    kinds_of: Vec<u8>,
+    kinds_of: Vec<u16>,
     pale: Option<u32>,
     /// The height alpine meadows begin at, as Y.
     alpine_y: f64,
@@ -310,7 +338,7 @@ impl Patches {
         if !config.enabled {
             return Ok(None);
         }
-        let mut fields = [None; 7];
+        let mut fields = [None; Kind::ALL.len()];
         let mut kinds_of = Vec::new();
         for kind in Kind::ALL {
             let options = kind.options(config);

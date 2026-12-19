@@ -2194,6 +2194,32 @@ About the width of one patch, blocks.
 
 Type `u32`, default `28`, range `8..=512`.
 
+### `surface.patches.pools`
+
+Pools: small shallow ponds on flat ground, on beds of clay or of sand over sandstone,
+with reeds and firefly bushes at their rims, in grasslands, savannas, meadows,
+forests, bamboo jungles and windswept hills, which have little other water.
+
+Table (`PatchOptions`).
+
+### `surface.patches.pools.enabled`
+
+Whether this kind of patch appears.
+
+Type `bool`, default `true`.
+
+### `surface.patches.pools.cover`
+
+About the share of its biomes' ground the patches cover.
+
+Type `f64`, default `0.08`, range `0.0..=0.9`.
+
+### `surface.patches.pools.size_blocks`
+
+About the width of one patch, blocks.
+
+Type `u32`, default `40`, range `8..=512`.
+
 ### `surface.patches.alpine`
 
 Alpine meadows: bands of flowers and grass on high ground of meadows, hills and
@@ -2252,8 +2278,9 @@ Type `u32`, default `128`, range `8..=512`.
 
 ### `surface.patches.snow`
 
-Snow: snow blocks under drifts of snow layers, and small frozen ponds in snowy
-biomes; on high ground of taigas and windswept biomes too.
+Snow: snow blocks under drifts of snow layers, and small frozen ponds, some on
+clay, in snowy biomes and frozen peaks; on high ground of taigas and windswept
+biomes too.
 
 Table (`PatchOptions`).
 

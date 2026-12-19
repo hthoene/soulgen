@@ -11,6 +11,8 @@
 //!   landform), sampled per column and per area without a server, and the roles of the modules
 //!   that make them; [`course`] the shape of a river along a reach.
 //! - [`sculpt`]: sparse 3D shapes in the terrain density (floating islands, arches).
+//! - [`object`]: large objects of blocks (giant trees, crystal fields), drawn by every chunk
+//!   they overlap.
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
@@ -30,6 +32,7 @@ pub mod error;
 pub mod field;
 pub mod headless;
 pub mod hook;
+pub mod object;
 pub mod pipeline;
 pub mod pos;
 pub mod role;

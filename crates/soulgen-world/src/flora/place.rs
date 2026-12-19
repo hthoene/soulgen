@@ -1,0 +1,251 @@
+//! Where trees stand: the populate hook.
+//!
+//! The chunk is divided into 4×4-block cells, each holding at most one tree at a point jittered
+//! inside it, so trees keep a natural spacing without a global view. A cell's tree grows if
+//!
+//! 1. the cell is not next to a giant site (giants stand in a small clearing),
+//! 2. the ground at its point is soil (or water over soil for species standing in water) with
+//!    room above, not steeper than the limit,
+//! 3. a draw against the summed densities of the species in the biome there (the surface biome
+//!    and the cave biomes 12 and 28 blocks below) succeeds; the species is then drawn by its
+//!    share of that density.
+//!
+//! All draws come from hashes of the world's tree seed and the cell, so a cell decides the same
+//! whenever its chunk is populated. Trees are grown into the 3×3 chunks around their chunk:
+//! they reach up to 16 blocks beyond its border.
+
+use soulgen_core::chunk::ChunkData;
+use soulgen_core::hook::{Hook, Step};
+use soulgen_core::tree::{Canvas, Form, Kinds, Spot, Tree};
+use soulgen_noise::hash::{self, mix64};
+
+use super::Member;
+
+/// Blocks per cell side, and cells per chunk side.
+const CELL: i32 = 4;
+const CELLS: i32 = 16 / CELL;
+/// Cells per chunk: the most trees a chunk can hold.
+const CELLS_PER_CHUNK: f64 = 16.0;
+/// Deepest water a scan passes before it gives up on the column.
+const MAX_WATER: u8 = 8;
+/// Depths below the ground at which cave biomes count for the ground above.
+const CAVE_DEPTHS: [i32; 2] = [12, 28];
+
+/// The trees of a world: its species and where they grow.
+#[derive(Debug)]
+pub(super) struct Trees {
+    kinds: Kinds,
+    members: Vec<Member>,
+    /// Trees per chunk of each member by biome id: `density[biome * members + member]`.
+    density: Vec<f64>,
+    seed: u64,
+    giants: f64,
+    max_slope: i32,
+}
+
+/// The ground found at a tree's point.
+#[derive(Debug, Clone, Copy)]
+struct Ground {
+    /// Y of the top ground block.
+    y: i32,
+    spot: Spot,
+    /// Water blocks above it.
+    water: u8,
+}
+
+impl Trees {
+    pub(super) fn new(
+        kinds: Kinds,
+        members: Vec<Member>,
+        seed: u64,
+        (giants, max_slope): (f64, i32),
+    ) -> Self {
+        let biomes = members
+            .iter()
+            .flat_map(|m| m.biomes.iter().map(|(b, _)| b.0 as usize + 1))
+            .max()
+            .unwrap_or(0);
+        let mut density = vec![0.0; biomes * members.len()];
+        for (i, member) in members.iter().enumerate() {
+            for &(biome, trees) in &member.biomes {
+                if let Some(d) = density.get_mut(biome.0 as usize * members.len() + i) {
+                    *d += trees;
+                }
+            }
+        }
+        Self {
+            kinds,
+            members,
+            density,
+            seed,
+            giants,
+            max_slope,
+        }
+    }
+
+    /// Whether the cell `(gx, gz)` is a giant site: by its own draw, unless a neighbouring
+    /// giant site draws higher.
+    fn giant_site(&self, gx: i32, gz: i32) -> bool {
+        let own = self.site_draw(gx, gz);
+        if own >= self.giants {
+            return false;
+        }
+        neighbours(gx, gz).all(|(nx, nz)| {
+            let other = self.site_draw(nx, nz);
+            other >= self.giants || other > own
+        })
+    }
+
+    /// Whether a neighbour of the cell is a giant site candidate (its clearing).
+    fn near_giant(&self, gx: i32, gz: i32) -> bool {
+        neighbours(gx, gz).any(|(nx, nz)| self.site_draw(nx, nz) < self.giants)
+    }
+
+    fn site_draw(&self, gx: i32, gz: i32) -> f64 {
+        hash::unit(mix64(hash::at2(self.seed, gx, gz) ^ 0x5157))
+    }
+
+    /// The tree of cell `(gx, gz)`, with its member, if one grows there.
+    fn tree(&self, canvas: &Canvas<'_, '_>, gx: i32, gz: i32) -> Option<(Tree, &Member)> {
+        let giant = self.giant_site(gx, gz);
+        if !giant && self.near_giant(gx, gz) {
+            return None;
+        }
+        let h = hash::at2(self.seed, gx, gz);
+        let x = gx * CELL + jitter(h);
+        let z = gz * CELL + jitter(h >> 8);
+        let ground = Self::ground(canvas, x, z)?;
+        let y = ground.y + 1 + i32::from(ground.water);
+        let biome = canvas.biome(x, y, z)?;
+        let caves = CAVE_DEPTHS.map(|d| canvas.biome(x, ground.y - d, z).unwrap_or(biome));
+        let (member, index) = self.choose(h, [biome, caves[0], caves[1]])?;
+        if !member.needs.ground.contains(&ground.spot) || ground.water > member.needs.water {
+            return None;
+        }
+        if ground.water == 0 && !self.gentle(canvas, x, z, ground.y) {
+            return None;
+        }
+        let draw = |salt: u64| hash::unit(mix64(h ^ salt));
+        let form = if giant && draw(0x61) < member.giant {
+            Form::Giant
+        } else if draw(0xfa) < member.fallen {
+            Form::Fallen
+        } else {
+            Form::Standing
+        };
+        let size = if giant { 1.0 } else { draw(0x5e) };
+        let tree = Tree {
+            x,
+            y,
+            z,
+            water: ground.water,
+            seed: mix64(h ^ u64::try_from(index).unwrap_or(0)),
+            #[expect(clippy::cast_possible_truncation, reason = "a unit value")]
+            size: size as f32,
+            form,
+            biome,
+        };
+        Some((tree, member))
+    }
+
+    /// The species drawn for a cell by the densities in `biomes` (surface first), with its
+    /// index; `None` if the cell stays empty.
+    fn choose(&self, h: u64, biomes: [u32; 3]) -> Option<(&Member, usize)> {
+        let n = self.members.len();
+        let density = |member: usize| {
+            biomes
+                .iter()
+                .filter_map(|&b| self.density.get(b as usize * n + member))
+                .fold(0.0_f64, |a, &d| a.max(d))
+        };
+        let total: f64 = (0..n).map(density).sum();
+        let draw = hash::unit(mix64(h ^ 0xde75)) * CELLS_PER_CHUNK;
+        if draw >= total {
+            return None;
+        }
+        // Denser than a tree per cell: every cell grows one, species by their shares.
+        let mut pick = draw * (total / CELLS_PER_CHUNK).max(1.0);
+        for i in 0..n {
+            pick -= density(i);
+            if pick < 0.0 {
+                return self.members.get(i).map(|m| (m, i));
+            }
+        }
+        None
+    }
+
+    /// The ground at `(x, z)`: scanning down from the sky through air, plants and trees, past
+    /// up to [`MAX_WATER`] blocks of water; `None` if something else comes first or the block
+    /// above the ground (or water) is taken.
+    fn ground(canvas: &Canvas<'_, '_>, x: i32, z: i32) -> Option<Ground> {
+        let (min_y, max_y) = canvas.y_range();
+        let mut y = max_y;
+        // Skip the open sky in steps of 4, then scan block by block from the last air.
+        while y - 4 > min_y && canvas.spot(x, y - 4, z) == Spot::Air {
+            y -= 4;
+        }
+        let mut water = 0_u8;
+        while y > min_y {
+            let spot = canvas.spot(x, y, z);
+            match spot {
+                Spot::Water => {
+                    water += 1;
+                    if water > MAX_WATER {
+                        return None;
+                    }
+                }
+                s if s.is_ground() => {
+                    // Other trees' blocks above count as free: the decision must not depend on
+                    // which neighbour grew first.
+                    let above = canvas.spot(x, y + 1 + i32::from(water), z);
+                    return above.is_open().then_some(Ground { y, spot: s, water });
+                }
+                s if s.is_open() && water == 0 => {}
+                _ => return None,
+            }
+            y -= 1;
+        }
+        None
+    }
+
+    /// Whether the ground 2 blocks around `(x, z)` lies within the slope limit of `y`.
+    fn gentle(&self, canvas: &Canvas<'_, '_>, x: i32, z: i32, y: i32) -> bool {
+        let limit = self.max_slope;
+        [(2, 0), (-2, 0), (0, 2), (0, -2)].iter().all(|&(dx, dz)| {
+            canvas
+                .ground(x + dx, z + dz, y + limit + 1, y - limit - 1)
+                .is_some_and(|(g, _)| (g - y).abs() <= limit)
+        })
+    }
+}
+
+impl Hook for Trees {
+    fn step(&self) -> Step {
+        Step::Populate
+    }
+
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        let (cx, cz) = (chunk.pos.x, chunk.pos.z);
+        let mut canvas = Canvas::new(chunk, &self.kinds);
+        for j in 0..CELLS {
+            for i in 0..CELLS {
+                if let Some((tree, member)) = self.tree(&canvas, cx * CELLS + i, cz * CELLS + j) {
+                    member.species.grow(&tree, &mut canvas);
+                }
+            }
+        }
+    }
+}
+
+/// The 8 cells around `(gx, gz)`.
+fn neighbours(gx: i32, gz: i32) -> impl Iterator<Item = (i32, i32)> {
+    (-1..=1)
+        .flat_map(move |dz| (-1..=1).map(move |dx| (dx, dz)))
+        .filter(|&(dx, dz)| dx != 0 || dz != 0)
+        .map(move |(dx, dz)| (gx + dx, gz + dz))
+}
+
+/// A position inside a cell from the low bits of `h`.
+fn jitter(h: u64) -> i32 {
+    i32::try_from(h % 4).unwrap_or(0)
+}

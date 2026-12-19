@@ -14,3 +14,8 @@ soulgen-noise.workspace = true
 
 [lints]
 workspace = true
+
+# Micro benchmark of the populate step with trees: `cargo bench -p soulgen-world`.
+[[bench]]
+name = "trees"
+harness = false

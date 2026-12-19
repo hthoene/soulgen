@@ -12,6 +12,7 @@
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
+//! - [`tree`]: the tree species role and the canvas trees grow on in the populate step.
 //! - [`testing`]: golden and determinism test helpers.
 //!
 //! The crate knows nothing of Soulshale: the plugin adapts it, the tools run it directly.
@@ -32,5 +33,6 @@ pub mod role;
 pub mod scratch;
 pub mod seed;
 pub mod testing;
+pub mod tree;
 
 pub use error::{Error, Result};

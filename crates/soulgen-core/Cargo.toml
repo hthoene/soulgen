@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 soulgen-noise.workspace = true
 
 [lints]

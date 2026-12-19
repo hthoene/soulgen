@@ -82,8 +82,6 @@ pub(crate) fn render(
     let registry = Registry::default();
     let area = view.area;
     let chunk_list: Vec<(i32, i32)> = area.chunks().collect();
-    let chunks_x =
-        usize::try_from((area.x1() - 1).div_euclid(16) - area.x0.div_euclid(16) + 1).unwrap_or(1);
     let mut chunks: Vec<Option<ChunkIds>> = (0..chunk_list.len()).map(|_| None).collect();
     let init = || (Loader::default(), Resolver::new(&registry));
     let work = |(loader, resolver): &mut (Loader, Resolver<'_>), job: usize| {
@@ -92,7 +90,22 @@ pub(crate) fn render(
     parallel(chunk_list.len(), threads, init, work, |job, ids| {
         chunks[job] = Some(ids);
     });
-    let air = Resolver::new(&registry).air();
+    let chunks = chunks.into_iter().flatten().collect();
+    render_chunks(&registry, chunks, view, out)
+}
+
+/// Renders the view of already resolved chunks (every chunk of the area, in the order of
+/// [`Area::chunks`]) to a PNG file.
+pub(crate) fn render_chunks(
+    registry: &Registry,
+    chunks: Vec<ChunkIds>,
+    view: View,
+    out: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let area = view.area;
+    let chunks_x =
+        usize::try_from((area.x1() - 1).div_euclid(16) - area.x0.div_euclid(16) + 1).unwrap_or(1);
+    let air = Resolver::new(registry).air();
     let materials = registry.materials();
     let (vw, vd) = if view.rotate % 2 == 1 {
         (area.depth as usize, area.width as usize)
@@ -102,7 +115,7 @@ pub(crate) fn render(
     let volume = Volume {
         area,
         rotate: view.rotate % 4,
-        chunks: chunks.into_iter().flatten().collect(),
+        chunks,
         chunks_x,
         air,
         vw,

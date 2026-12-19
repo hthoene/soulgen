@@ -314,6 +314,7 @@ dependencies = [
 name = "soulgen-core"
 version = "0.1.0"
 dependencies = [
+ "rustc-hash",
  "soulgen-noise",
 ]
 

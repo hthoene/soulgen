@@ -27,17 +27,23 @@ use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
-/// The pipeline of a world: the world model's terrain and climate as density functions.
+/// The pipeline of a world: the world model's terrain and climate as density functions, and
+/// the trees.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
 ) -> soulgen_core::Result<Pipeline> {
-    let _ = resolver;
     let model = Arc::new(model::Model::new(config, seed)?);
     let mut pipeline = Pipeline::default();
     for density in terrain::densities(&model) {
         pipeline.add_density(density);
+    }
+    let trees = config
+        .section::<flora::TreesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    if let Some(hook) = flora::build(&trees, seed, resolver)? {
+        pipeline.add_hook(hook);
     }
     Ok(pipeline)
 }

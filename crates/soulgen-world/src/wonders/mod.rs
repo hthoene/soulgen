@@ -215,8 +215,8 @@ soulgen_config::options! {
         /// Share of volcanoes whose crater holds a lava lake; the others hold a lake of water.
         /// Lava never flows and keeps 8 blocks from anything that burns.
         pub volcano_lava: f64 = 0.6, 0.0..=1.0;
-        /// Cenotes (natural, highlight): open sinkholes with a clear pool in warm, humid karst
-        /// and jungle; size: the width of the opening.
+        /// Cenotes (natural, highlight): open sinkholes with a clear pool in warm and mild karst,
+        /// plains and hills (jungle, savanna, forest); size: the width of the opening.
         pub cenotes: KindOptions = KindOptions {
             frequency: 3.0,
             ..built(20, 60)

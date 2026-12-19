@@ -14,7 +14,7 @@ fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
         (Field::Height, 0x9ba7_f1ed_3046_21df),
-        (Field::WaterLevel, 0xbde8_d08a_b08d_6939),
+        (Field::WaterLevel, 0xb013_f0a1_27e1_9ebc),
         (Field::River, 0x3123_a8c7_bc50_3355),
         (Field::Temperature, 0xdf8d_2967_8318_5144),
         (Field::Landform, 0x691b_aac0_ab43_22f8),

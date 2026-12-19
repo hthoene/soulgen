@@ -2,7 +2,8 @@
 //! ([`soulgen_core::field`]). Tools sample it without a server; the terrain reads it per chunk.
 //!
 //! Per column: continents give continentalness and the base height, climate the biome inputs,
-//! the landforms add their blended shapes, hydrology sets the water level and carves valleys.
+//! the landforms add their blended shapes, hydrology sets the water level, carves valleys and
+//! lowers the ridges input along rivers.
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
@@ -15,12 +16,14 @@ use crate::{climate, continents, hydrology};
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
 pub const SEA_LEVEL: i32 = 63;
 
-/// Fields that need the landforms and hydrology; the climate fields need neither.
+/// Fields that need the landforms and hydrology; of the climate fields only the ridges do
+/// (rivers lower them).
 const SHAPED: FieldSet = FieldSet::of(&[
     Field::Height,
     Field::WaterLevel,
     Field::River,
     Field::Landform,
+    Field::Ridges,
 ]);
 
 /// The world model of one world: immutable, shared by every thread.
@@ -39,6 +42,9 @@ impl Model {
         let continents = config
             .section::<continents::ContinentsConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let climate = config
+            .section::<climate::ClimateConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let landforms = config
             .section::<LandformsConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
@@ -50,7 +56,7 @@ impl Model {
                 seed,
                 sea_level,
             )),
-            climate: Box::new(climate::NoiseClimate::new(seed)),
+            climate: Box::new(climate::ZonedClimate::new(&climate, seed)),
             landforms: Landforms::new(&landforms, seed),
             hydrology: Box::new(hydrology::SeaOnly::new(sea_level)),
         })
@@ -79,6 +85,7 @@ impl Model {
         out.height = ground - water.carve.max(0.0);
         out.water_level = water.level;
         out.river = water.river;
+        out.climate.ridges = climate::along_river(out.climate.ridges, water.river);
         out
     }
 }

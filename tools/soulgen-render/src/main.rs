@@ -4,13 +4,15 @@
 //! soulgen-render maps    <world> [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only surface,biomes,height] [--out DIR]
 //! soulgen-render section <world> --from X,Z --to X,Z [--ymin Y] [--ymax Y] [--zoom N] [--out FILE]
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
-//! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--out DIR]
+//! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
+//! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
 //! ```
 #![forbid(unsafe_code)]
 
 mod args;
 mod biome;
 mod canvas;
+mod census;
 mod column;
 mod fields;
 mod font;
@@ -18,9 +20,10 @@ mod iso;
 mod maps;
 mod material;
 mod section;
+mod table;
 mod world;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use args::Args;
@@ -42,13 +45,23 @@ USAGE:
       Isometric 3D view (default centre 0,0, size 256, 4 pixels per block edge, seen from
       the south-east; --rotate turns the view by quarter turns; FILE iso.png).
   soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
-                         [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]] [--out DIR]
+                         [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]]
+                         [--vanilla DIR] [--out DIR]
       Maps of SoulGen's world model, no server or world needed: DIR/<map>.png. MAPS: height,
-      water, landform, climate (= temperature, humidity, continentalness, erosion, ridges) or
-      any field (river, water_level, ...); default height,water,temperature,humidity,landform.
-      Default seed 0, configuration the defaults, area 8192 blocks around 0,0, scale fits into
-      2048 pixels. With --from and --to also DIR/section.png: a cut through the model's ground
+      water, landform, biomes (needs --vanilla), climate (= temperature, humidity,
+      continentalness, erosion, ridges) or any field (river, water_level, ...); default
+      height,water,temperature,humidity,landform. Default seed 0, configuration the defaults,
+      area 8192 blocks around 0,0, scale fits into 2048 pixels. With --from and --to also DIR/section.png: a cut through the model's ground
       and water along that line (default zoom 1 pixel per block).
+  soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
+                         [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
+      Biome census of SoulGen's world model: share, patch sizes and distance to the nearest
+      patch of every biome Vanilla's table chooses, at the surface and in caves, as Markdown
+      (FILE, default: printed). Default area 32768 blocks around 0,0, scale fits into 2048
+      columns.
+
+  --vanilla DIR     Vanilla's data from scripts/vanilla-data.sh (its biome table)
+  --dimension NAME  the dimension's biome table (default overworld)
 
   --threads N   worker threads (default: all cores)
 ";
@@ -75,8 +88,12 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         None => std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
     };
     let started = Instant::now();
-    if args.command == "fields" {
-        let out = render_fields(&args, threads)?;
+    if args.command == "fields" || args.command == "census" {
+        let out = if args.command == "fields" {
+            render_fields(&args, threads)?
+        } else {
+            census(&args, threads)?
+        };
         println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
         return Ok(());
     }
@@ -129,8 +146,10 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The `fields` command: maps of the world model; returns the folder written.
-fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::error::Error>> {
+type Error = Box<dyn std::error::Error>;
+
+/// The world model of `--seed` and `--config`, and the seed.
+fn model(args: &Args) -> Result<(soulgen_world::model::Model, i64), Error> {
     let config = match &args.config {
         Some(path) => {
             soulgen_world::config::schema().load(path, &std::fs::read_to_string(path)?)?
@@ -140,6 +159,68 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::err
     let seed = args.seed.unwrap_or(0);
     let model =
         soulgen_world::model::Model::new(&config, soulgen_core::seed::WorldSeed::new(seed))?;
+    Ok((model, seed))
+}
+
+/// The biome table of `--vanilla` and `--dimension`, if `--vanilla` is given.
+fn table(args: &Args) -> Result<Option<table::BiomeTable>, Error> {
+    let dimension = args.dimension.as_deref().unwrap_or("overworld");
+    args.vanilla
+        .as_deref()
+        .map(|dir| table::BiomeTable::load(Path::new(dir), dimension))
+        .transpose()
+}
+
+/// The `census` command: returns where the report went.
+fn census(args: &Args, threads: usize) -> Result<String, Error> {
+    let (model, seed) = model(args)?;
+    let table = table(args)?.ok_or("census needs --vanilla DIR (scripts/vanilla-data.sh)")?;
+    let area = args
+        .area()?
+        .unwrap_or_else(|| Area::centered((0, 0), (32768, 32768)));
+    let step = args
+        .scale
+        .unwrap_or_else(|| area.width.max(area.depth).div_ceil(2048))
+        .max(1);
+    let grid = soulgen_core::field::Grid {
+        x0: area.x0,
+        z0: area.z0,
+        width: area.width.div_ceil(step) as usize,
+        depth: area.depth.div_ceil(step) as usize,
+        step: i32::try_from(step)?,
+    };
+    let config = args.config.as_deref().unwrap_or("defaults");
+    let heading = format!(
+        "# Biome census\n\nSeed {seed}, configuration {config}, dimension {}; X {}..{}, Z {}..{}, \
+         one column every {step} blocks ({} columns). Distances are from the inner half of the \
+         area.\n",
+        args.dimension.as_deref().unwrap_or("overworld"),
+        area.x0,
+        area.x1(),
+        area.z0,
+        area.z1(),
+        grid.width * grid.depth,
+    );
+    let request = census::Request {
+        grid,
+        threads,
+        table: &table,
+        heading,
+    };
+    let report = census::run(&model, &request);
+    if let Some(path) = &args.out {
+        std::fs::write(path, report)?;
+        Ok(path.clone())
+    } else {
+        print!("{report}");
+        Ok("the census".to_owned())
+    }
+}
+
+/// The `fields` command: maps of the world model; returns the folder written.
+fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
+    let (model, seed) = model(args)?;
+    let table = table(args)?;
     let area = args
         .area()?
         .unwrap_or_else(|| Area::centered((0, 0), (8192, 8192)));
@@ -159,6 +240,7 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::err
             area.z1(),
             if blocks_per_pixel == 1 { "" } else { "S" }
         ),
+        table: table.as_ref(),
     };
     let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
     fields::render(&model, &request, &dir)?;

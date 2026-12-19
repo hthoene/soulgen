@@ -22,6 +22,8 @@ pub(crate) struct Args {
     pub(crate) seed: Option<i64>,
     pub(crate) config: Option<String>,
     pub(crate) only: Option<String>,
+    pub(crate) vanilla: Option<String>,
+    pub(crate) dimension: Option<String>,
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -63,11 +65,16 @@ impl Args {
                 "only" => args.only = Some(value.clone()),
                 "seed" => args.seed = Some(one(value, flag)?),
                 "config" => args.config = Some(value.clone()),
+                "vanilla" => args.vanilla = Some(value.clone()),
+                "dimension" => args.dimension = Some(value.clone()),
                 _ => return Err(format!("unknown option --{flag}").into()),
             }
         }
-        // `fields` draws from the generator, not from a world folder.
-        if positional.first().is_some_and(|c| c == "fields") {
+        // `fields` and `census` draw from the generator, not from a world folder.
+        if positional
+            .first()
+            .is_some_and(|c| c == "fields" || c == "census")
+        {
             positional.push(String::new());
         }
         let [command, world] =

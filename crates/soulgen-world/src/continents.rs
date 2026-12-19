@@ -451,7 +451,7 @@ fn smooth_min(a: f64, b: f64, softness: f64) -> f64 {
 }
 
 /// `table` (rising first values) at `v`, linear between its points, flat beyond its ends.
-fn interpolate(table: &[(f64, f64)], v: f64) -> f64 {
+pub(crate) fn interpolate(table: &[(f64, f64)], v: f64) -> f64 {
     let i = table
         .iter()
         .position(|(at, _)| *at > v)

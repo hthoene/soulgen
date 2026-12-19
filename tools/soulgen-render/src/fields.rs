@@ -6,10 +6,12 @@ use std::path::Path;
 
 use soulgen_core::field::{ColumnSample, Field, FieldMaps, FieldSet, Grid, WorldModel};
 
+use crate::biome;
 use crate::canvas::{BACKGROUND, Canvas};
 use crate::maps::{contour_band, ramp, share, with_footer, with_legend};
 use crate::material::{Rgb, as_f32, mix, scale};
 use crate::section::{Cut, WORLD_MAX, WORLD_MIN, line, save_columns};
+use crate::table::BiomeTable;
 use crate::world::{Area, Id, Registry, Resolver};
 
 /// The maps drawn when `--only` is not given.
@@ -38,6 +40,8 @@ pub(crate) enum Map {
     Water,
     /// The dominant landform, with a legend.
     Landform,
+    /// The surface biomes Vanilla's table chooses from the climate, with a legend.
+    Biomes,
     /// One field on a colour scale.
     Scalar(Field),
 }
@@ -48,6 +52,7 @@ impl Map {
             Self::Height => "height",
             Self::Water => "water",
             Self::Landform => "landform",
+            Self::Biomes => "biomes",
             Self::Scalar(field) => field.name(),
         }
     }
@@ -59,13 +64,23 @@ impl Map {
             Self::Height => base,
             Self::Water => base.with(Field::WaterLevel).with(Field::River),
             Self::Landform => base.with(Field::Landform),
+            Self::Biomes => base.union(FieldSet::of(&BIOME_INPUTS)),
             Self::Scalar(field) => base.with(field),
         }
     }
 }
 
-/// The maps named in `only` (comma-separated: `height`, `water`, `landform`, `climate` or any
-/// field name), the default set if `None`.
+/// The climate fields in the order Vanilla's biome table takes them.
+pub(crate) const BIOME_INPUTS: [Field; 5] = [
+    Field::Temperature,
+    Field::Humidity,
+    Field::Continentalness,
+    Field::Erosion,
+    Field::Ridges,
+];
+
+/// The maps named in `only` (comma-separated: `height`, `water`, `landform`, `biomes`,
+/// `climate` or any field name), the default set if `None`.
 pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
     let mut maps = Vec::new();
     for name in only.unwrap_or(DEFAULT_MAPS).split(',').map(str::trim) {
@@ -73,6 +88,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
             "height" => vec![Map::Height],
             "water" => vec![Map::Water],
             "landform" => vec![Map::Landform],
+            "biomes" => vec![Map::Biomes],
             "climate" => vec![
                 Map::Scalar(Field::Temperature),
                 Map::Scalar(Field::Humidity),
@@ -84,7 +100,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
                 let field = Field::from_name(other).ok_or_else(|| {
                     let fields: Vec<&str> = Field::ALL.iter().map(|f| f.name()).collect();
                     format!(
-                        "unknown field map {other} (height, water, landform, climate, {})",
+                        "unknown field map {other} (height, water, landform, biomes, climate, {})",
                         fields.join(", ")
                     )
                 })?;
@@ -109,6 +125,8 @@ pub(crate) struct Request<'a> {
     pub(crate) threads: usize,
     /// Written under the pictures.
     pub(crate) caption: String,
+    /// Vanilla's biome table, for the biome map.
+    pub(crate) table: Option<&'a BiomeTable>,
 }
 
 /// Samples the fields of `request` from `model` and writes one PNG per map into `out_dir`.
@@ -137,6 +155,10 @@ pub(crate) fn render(
             Map::Height => height(&fields),
             Map::Water => water(&fields, model.sea_level()),
             Map::Landform => landform(&fields, model),
+            Map::Biomes => biomes(
+                &fields,
+                request.table.ok_or("the biome map needs --vanilla DIR")?,
+            ),
             Map::Scalar(field) => scalar(&fields, *field),
         };
         with_footer(&picture, &request.caption)
@@ -375,6 +397,41 @@ fn landform(fields: &FieldMaps, model: &dyn WorldModel) -> Canvas {
             let count = counts.get(usize::from(k)).copied().unwrap_or(0);
             let percent = share(count, total) * 100.0;
             (color(k), format!("{name} {percent:.1}%"))
+        })
+        .collect();
+    with_legend(&map, &rows)
+}
+
+fn biomes(fields: &FieldMaps, table: &BiomeTable) -> Canvas {
+    let grid = fields.grid();
+    let layer = table.layer(0.0);
+    let names = table.names();
+    let mut counts = vec![0_u64; names.len()];
+    let mut ids = Vec::with_capacity(grid.width * grid.depth);
+    for j in 0..grid.depth {
+        let rows = BIOME_INPUTS.map(|f| fields.row(f, j));
+        for i in 0..grid.width {
+            let id = layer.biome(rows.map(|r| r.get(i).copied().unwrap_or(0.0)));
+            if let Some(n) = counts.get_mut(usize::from(id)) {
+                *n += 1;
+            }
+            ids.push(id);
+        }
+    }
+    let color = |id: u16| biome::colors(names.get(usize::from(id)).map_or("", String::as_str)).map;
+    let map = draw(fields, 0.4, |i, j| color(ids[j * grid.width + i]));
+    let total = counts.iter().sum::<u64>().max(1);
+    let mut order: Vec<usize> = (0..names.len()).filter(|b| counts[*b] > 0).collect();
+    order.sort_by(|a, b| counts[*b].cmp(&counts[*a]).then(a.cmp(b)));
+    let rows: Vec<(Rgb, String)> = order
+        .into_iter()
+        .map(|b| {
+            let name = names[b].strip_prefix("minecraft:").unwrap_or(&names[b]);
+            let percent = share(counts[b], total) * 100.0;
+            (
+                biome::colors(&names[b]).map,
+                format!("{name} {percent:.1}%"),
+            )
         })
         .collect();
     with_legend(&map, &rows)

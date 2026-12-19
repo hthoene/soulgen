@@ -102,6 +102,19 @@ out in the deep ocean get one.
 
 Type `f64`, default `0.2`, range `0.0..=1.0`.
 
+## `[climate]`
+
+Climate: temperature, humidity and the other inputs from which Vanilla's biome table
+chooses each biome, and how large biomes are.
+
+### `climate.biome_scale`
+
+How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
+Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+biome of each kind is about this factor farther away than in Vanilla.
+
+Type `f64`, default `3.0`, range `0.5..=8.0`.
+
 ## `[landforms]`
 
 Landforms: the shapes of land and how they merge. Where each one grows follows the

@@ -195,7 +195,7 @@ Oceans are what lies between continents, so they are large by construction.
 
 | Guarantee | How | Checked by |
 |---|---|---|
-| Every Vanilla biome exists | Vanilla's biome table chooses; SoulGen's climate inputs must cover its whole parameter space, including cave biomes (lush, dripstone, deep dark), peaks and mushroom fields | biome census of a large area per default seed (tool, ROADMAP W6) |
+| Every Vanilla biome exists | Vanilla's biome table chooses; SoulGen's climate inputs must cover its whole parameter space, including cave biomes (lush, dripstone, sulfur, ice caves, deep dark), peaks and mushroom fields | biome census of a large area per default seed (`soulgen-render census`; on a pregenerated world: ROADMAP W6) |
 | Every block of each biome appears in it | surface rules, features, ore veins stay Vanilla's; what SoulGen replaces (trees) uses at least the same blocks (logs, leaves, vines, cocoa, bee nests, mangrove roots, propagules, moss, ...) | coverage checker (#5) on a generated test world against the Vanilla inventory |
 | Every structure, sitting correctly | built-in structures with SoulGen's biomes, heights and beards (section 1) | `/locate` of every structure on a test world |
 | Wealth not easy | Vanilla ore features scaled by the feature rules: diamonds 0.5× by default, every ore configurable; ore veins and loot unchanged | ore counts per volume against a Vanilla world |

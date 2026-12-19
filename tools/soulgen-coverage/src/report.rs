@@ -1,5 +1,6 @@
 //! The coverage report of a scanned world: per biome the inventory blocks found and missing,
-//! blocks the inventory does not expect, and the ores per chunk against Vanilla's baseline.
+//! blocks the inventory does not expect, each biome's share and nearest distance to spawn, and
+//! the ores per chunk against Vanilla's baseline with the ore rules.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,12 +13,22 @@ use crate::scan::{BiomeCounts, Scan};
 /// Blocks the report never lists as unexpected.
 const IGNORED: &[&str] = &["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
 
-/// The smallest Vanilla sample of a biome (in chunk volumes) whose missing blocks count as rare
-/// in the biome; smaller samples tell too little.
-pub(crate) const MIN_SAMPLE_CHUNKS: f64 = 100.0;
-
 /// Blocks per chunk column of the Overworld (16 × 16 × 384), for per-volume numbers.
 const CHUNK_VOLUME: f64 = 16.0 * 16.0 * 384.0;
+
+/// The diamond ore blocks, counted together for the diamond rule.
+const DIAMONDS: &[&str] = &["minecraft:diamond_ore", "minecraft:deepslate_diamond_ore"];
+
+/// The fewest blocks of an ore the Vanilla rate predicts for the world before its absence counts
+/// as missing; below, the world is too small to tell.
+const MIN_EXPECTED_ORES: f64 = 10.0;
+
+/// The rules for a world's ores against the Vanilla baseline.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct OreRules {
+    /// The highest ratio of diamond ore per chunk to Vanilla's.
+    pub(crate) diamond_max: f64,
+}
 
 /// What a Vanilla world measured (`data/vanilla/baseline.toml`): ores per chunk and every
 /// block's count per biome.
@@ -96,7 +107,7 @@ fn ore_counts(scan: &Scan) -> BTreeMap<String, OreCount> {
 }
 
 /// The totals of a report, for the exit status and the summary.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct Totals {
     /// Inventory biomes that do not occur in the world.
     pub(crate) missing_biomes: usize,
@@ -107,12 +118,22 @@ pub(crate) struct Totals {
     pub(crate) missing_rare: usize,
     /// Blocks found in the world that no biome of the inventory has.
     pub(crate) unknown_blocks: usize,
+    /// Ores of the baseline the world lacks although Vanilla's rate predicts some.
+    pub(crate) missing_ores: usize,
+    /// Diamond ore per chunk against Vanilla's (`None` without a baseline).
+    pub(crate) diamond_ratio: Option<f64>,
+    /// Whether the diamond ratio is above the rule's maximum.
+    pub(crate) too_many_diamonds: bool,
 }
 
 impl Totals {
-    /// Whether the world has every biome and every block Vanilla has in it.
+    /// Whether the world has every biome, every block Vanilla has in it and every ore, and
+    /// keeps the diamond rule.
     pub(crate) fn complete(self) -> bool {
-        self.missing_biomes == 0 && self.missing_blocks == 0
+        self.missing_biomes == 0
+            && self.missing_blocks == 0
+            && self.missing_ores == 0
+            && !self.too_many_diamonds
     }
 }
 
@@ -132,10 +153,10 @@ fn check<'a>(
     counts: &'a BiomeCounts,
     baseline: Option<&Baseline>,
 ) -> BiomeCheck<'a> {
-    // Without a large enough Vanilla sample of the biome every block counts as one it has.
-    let sample = baseline
-        .and_then(|b| b.biomes.get(biome))
-        .filter(|counts| counts.chunks >= MIN_SAMPLE_CHUNKS);
+    // Without a Vanilla sample of the biome every block counts as one it has. A block Vanilla's
+    // sample lacks in the biome is not required there, however small the sample: Vanilla's own
+    // worlds would fail otherwise.
+    let sample = baseline.and_then(|b| b.biomes.get(biome));
     let in_vanilla = |block: &str| sample.is_none_or(|counts| counts.blocks.contains_key(block));
     let (missing, rare) = entry
         .natural
@@ -165,18 +186,26 @@ pub(crate) fn render(
     scan: &Scan,
     inventory: &Inventory,
     baseline: Option<&Baseline>,
+    rules: OreRules,
     world: &str,
 ) -> (String, Totals) {
     let mut totals = Totals::default();
     let mut table = String::from(
-        "## Biomes\n\n| Biome | Volume (chunks) | Natural found | Missing | Missing, rare | \
-         From elsewhere |\n|---|---:|---:|---:|---:|---:|\n",
+        "## Biomes\n\n*Share*: of the world's volume. *Nearest*: blocks from spawn to the \
+         nearest chunk with the biome.\n\n\
+         | Biome | Volume (chunks) | Share | Nearest | Natural found | Missing | Missing, rare | \
+         From elsewhere |\n|---|---:|---:|---:|---:|---:|---:|---:|\n",
     );
+    let world_volume: u64 = scan.biomes.values().map(|counts| counts.volume).sum();
     let mut details = String::new();
     for (biome, entry) in &inventory.biomes {
         let Some(counts) = scan.biomes.get(biome) else {
             totals.missing_biomes += 1;
-            let _ = writeln!(table, "| {} | 0 | – | not in world | – | – |", short(biome));
+            let _ = writeln!(
+                table,
+                "| {} | 0 | 0 % | – | – | not in world | – | – |",
+                short(biome)
+            );
             continue;
         };
         let result = check(biome, entry, counts, baseline);
@@ -185,9 +214,11 @@ pub(crate) fn render(
         let found = entry.natural.len() - result.missing.len() - result.rare.len();
         let _ = writeln!(
             table,
-            "| {} | {:.1} | {found}/{} | {} | {} | {} |",
+            "| {} | {:.1} | {:.2} % | {:.0} | {found}/{} | {} | {} | {} |",
             short(biome),
             ratio(counts.volume, 1) / CHUNK_VOLUME,
+            ratio(counts.volume, world_volume) * 100.0,
+            counts.nearest(),
             entry.natural.len(),
             result.missing.len(),
             result.rare.len(),
@@ -206,11 +237,12 @@ pub(crate) fn render(
     }
     for biome in scan.biomes.keys() {
         if !inventory.biomes.contains_key(biome) {
-            let _ = writeln!(table, "| {biome} (not in inventory) | | | | | |");
+            let _ = writeln!(table, "| {biome} (not in inventory) | | | | | | | |");
         }
     }
     let unknown = unknown_blocks(scan, inventory);
     totals.unknown_blocks = unknown.len();
+    let checks = checks(scan, inventory, baseline, rules, &mut totals);
 
     let mut out = String::new();
     let _ = write!(
@@ -226,12 +258,12 @@ pub(crate) fn render(
     for message in &scan.error_messages {
         let _ = writeln!(out, "- read error: {message}");
     }
+    out.push_str(&checks);
     let _ = write!(
         out,
         "**Summary:** {} of {} biomes in the world. Natural blocks not found in their biome: \
          {} that Vanilla has there (*missing*), {} that the Vanilla sample lacks there too \
-         (*missing, rare*; only for biomes sampled with at least {MIN_SAMPLE_CHUNKS} chunk \
-         volumes). {} blocks of the world are in no biome of the inventory.\n\n\
+         (*missing, rare*; see the baseline's volume of the biome). {} blocks of the world are in no biome of the inventory.\n\n\
          *From elsewhere*: found in a biome, neither natural nor from its structures there \
          (features and structures reaching over a biome border, or gaps of the inventory).\n\n",
         inventory.biomes.len() - totals.missing_biomes,
@@ -247,6 +279,41 @@ pub(crate) fn render(
     out.push_str(&table);
     let _ = write!(out, "\n## Details\n\n{details}");
     (out, totals)
+}
+
+/// The check lines: every biome, every natural block, every ore, the diamond rule.
+fn checks(
+    scan: &Scan,
+    inventory: &Inventory,
+    baseline: Option<&Baseline>,
+    rules: OreRules,
+    totals: &mut Totals,
+) -> String {
+    let mut checks = String::from("## Checks\n\n");
+    check_line(
+        &mut checks,
+        "Biomes",
+        totals.missing_biomes == 0,
+        &format!(
+            "{} of {} Vanilla biomes in the world",
+            inventory.biomes.len() - totals.missing_biomes,
+            inventory.biomes.len()
+        ),
+    );
+    check_line(
+        &mut checks,
+        "Natural blocks per biome",
+        totals.missing_blocks == 0,
+        &format!(
+            "{} missing that Vanilla has there; {} more the Vanilla sample lacks too (not counted)",
+            totals.missing_blocks, totals.missing_rare
+        ),
+    );
+    if let Some(baseline) = baseline {
+        ore_rules(&mut checks, scan, baseline, rules, totals);
+    }
+    checks.push('\n');
+    checks
 }
 
 /// Blocks of the world that no biome of the inventory has, with their counts.
@@ -271,8 +338,8 @@ fn unknown_blocks(scan: &Scan, inventory: &Inventory) -> Vec<String> {
 
 fn ores(out: &mut String, scan: &Scan, baseline: Option<&Baseline>) {
     out.push_str(
-        "## Ores\n\nBlocks per chunk (16 × 16 × 384) and per million blocks, the heights they \
-         were found at, and the ratio to the Vanilla baseline.\n\n\
+        "## Ores\n\nBlocks per chunk (16 × 16 × 384) and per million blocks, the heights they were found \
+         at, and the ratio to the Vanilla baseline.\n\n\
          | Ore | Total | Per chunk | Per million | Heights | Vanilla per chunk | Ratio |\n\
          |---|---:|---:|---:|---|---:|---:|\n",
     );
@@ -307,6 +374,80 @@ fn ores(out: &mut String, scan: &Scan, baseline: Option<&Baseline>) {
         );
     }
     out.push('\n');
+}
+
+/// Checks that no ore of the baseline is missing and that diamonds stay at most
+/// `rules.diamond_max` of Vanilla's rate, and writes both as check lines.
+fn ore_rules(
+    out: &mut String,
+    scan: &Scan,
+    baseline: &Baseline,
+    rules: OreRules,
+    totals: &mut Totals,
+) {
+    let chunks = ratio(scan.chunks, 1);
+    let mut missing = Vec::new();
+    let mut too_few_chunks = Vec::new();
+    for (block, vanilla) in &baseline.ores {
+        if scan
+            .ores
+            .get(block)
+            .is_some_and(|rows| rows.values().any(|&n| n > 0))
+        {
+            continue;
+        }
+        if vanilla.per_chunk * chunks >= MIN_EXPECTED_ORES {
+            missing.push(short(block));
+        } else {
+            too_few_chunks.push(short(block));
+        }
+    }
+    totals.missing_ores = missing.len();
+    let diamonds: u64 = DIAMONDS
+        .iter()
+        .filter_map(|block| scan.ores.get(*block))
+        .flat_map(BTreeMap::values)
+        .sum();
+    let vanilla: f64 = DIAMONDS
+        .iter()
+        .filter_map(|block| baseline.ores.get(*block))
+        .map(|count| count.per_chunk)
+        .sum();
+    let diamond_ratio = if vanilla > 0.0 {
+        ratio(diamonds, scan.chunks) / vanilla
+    } else {
+        0.0
+    };
+    totals.diamond_ratio = Some(diamond_ratio);
+    totals.too_many_diamonds = diamond_ratio > rules.diamond_max;
+    check_line(
+        out,
+        "Diamonds",
+        !totals.too_many_diamonds,
+        &format!(
+            "{diamond_ratio:.2} × Vanilla per chunk (rule: at most {:.2} ×)",
+            rules.diamond_max
+        ),
+    );
+    let mut detail = if missing.is_empty() {
+        format!("all {} found", baseline.ores.len() - too_few_chunks.len())
+    } else {
+        format!("missing: {}", missing.join(", "))
+    };
+    if !too_few_chunks.is_empty() {
+        let _ = write!(
+            detail,
+            "; world too small to expect {} (not counted)",
+            too_few_chunks.join(", ")
+        );
+    }
+    check_line(out, "Every Vanilla ore", missing.is_empty(), &detail);
+}
+
+/// One line of the checks: `- <name>: pass|FAIL — <detail>`.
+fn check_line(out: &mut String, name: &str, pass: bool, detail: &str) {
+    let verdict = if pass { "pass" } else { "FAIL" };
+    let _ = writeln!(out, "- {name}: {verdict} — {detail}");
 }
 
 fn list(out: &mut String, title: &str, blocks: &[impl AsRef<str>]) {

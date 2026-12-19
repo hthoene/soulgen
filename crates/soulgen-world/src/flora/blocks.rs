@@ -71,6 +71,16 @@ const GROUND_DECOR: [&str; 4] = [
     "pale_moss_carpet",
 ];
 
+/// What the dressing of cliffs ([`crate::nature`]) hangs and sets: decorations, so that trees
+/// meet them the same way in any order.
+const CLIFF_DECOR: [&str; 5] = [
+    "minecraft:cave_vines[age=25,berries=false]",
+    "minecraft:cave_vines[age=25,berries=true]",
+    "minecraft:cave_vines_plant[berries=false]",
+    "minecraft:cave_vines_plant[berries=true]",
+    "minecraft:big_dripleaf[facing=north,tilt=none,waterlogged=false]",
+];
+
 /// Tall plants (both halves count as plants).
 const TALL_PLANTS: [&str; 6] = [
     "tall_grass",
@@ -165,6 +175,9 @@ pub(crate) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
     }
     for layers in 1..=8 {
         add(state("snow", &format!("layers={layers}")), Spot::Decor, 0)?;
+    }
+    for text in CLIFF_DECOR {
+        add(text.into(), Spot::Decor, 0)?;
     }
     for level in 0..16 {
         add(state("water", &format!("level={level}")), Spot::Water, 0)?;

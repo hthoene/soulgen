@@ -3,7 +3,7 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
-//! [`terrain`] → [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in
+//! [`terrain`] → [`surface`] → [`nature`] → [`flora`] → `geothermal`; [`tuning`] adjusts the built-in
 //! features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
 //! of every fantasy element. [`model`] composes the
 //! first ones into the world model's 2D fields, which tools sample without a server.
@@ -17,6 +17,7 @@ pub mod continents;
 pub mod depth;
 pub mod fantasy;
 pub mod flora;
+mod geothermal;
 pub mod hydrology;
 pub mod landforms;
 pub mod model;
@@ -41,7 +42,7 @@ use soulgen_core::tree::{Clearings, Disc};
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
 /// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms of the
-/// wonders, the plants of the surface's patches,
+/// wonders, the plants of the surface's patches, the hot springs, sinter terraces and vents,
 /// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
 /// footprints, the spawn keeps away from them.
 pub fn build(
@@ -56,10 +57,11 @@ pub fn build(
         .section::<surface::SurfaceConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
+    let wonders_config = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let wonders = wonders::Wonders::new(
-        &config
-            .section::<wonders::WondersConfig>()
-            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
+        &wonders_config,
         &config
             .section::<fantasy::FantasyConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
@@ -121,6 +123,14 @@ pub fn build(
     }
     if let Some(patches) = patches {
         pipeline.add_hook(Box::new(flora::PatchPlants::new(patches, seed, resolver)?));
+    }
+    if let Some(hook) = geothermal::build(
+        wonders.as_ref(),
+        wonders_config.volcano_vents,
+        resolver,
+        model.clone(),
+    )? {
+        pipeline.add_hook(hook);
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));

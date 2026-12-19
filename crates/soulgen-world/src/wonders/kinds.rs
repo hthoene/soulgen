@@ -25,7 +25,7 @@ pub(super) struct Entry {
 }
 
 /// Every built-in kind; their indices are the kinds of [`super::Wonder`].
-pub(super) const REGISTRY: [Entry; 16] = [
+pub(super) const REGISTRY: [Entry; 17] = [
     Entry {
         options: |c| &c.floating_islands,
         kind: &FLOATING_ISLANDS,
@@ -89,6 +89,10 @@ pub(super) const REGISTRY: [Entry; 16] = [
     Entry {
         options: |c| &c.great_canyon,
         kind: &GREAT_CANYON,
+    },
+    Entry {
+        options: |c| &c.sinter_terraces,
+        kind: &SINTER_TERRACES,
     },
 ];
 
@@ -384,6 +388,29 @@ const HOT_SPRINGS: Profile = Profile {
     other: 0.0,
     sizes: (16, 90),
     radius: (5, 6),
+};
+
+const SINTER_TERRACES: Profile = Profile {
+    name: "sinter_terraces",
+    tier: WonderTier::Highlight,
+    fantasy: true,
+    ground: WonderGround::Land,
+    // Not where the pools freeze over.
+    temperature: (-0.15, 1.0),
+    humidity: ANY,
+    max_erosion: 1.0,
+    landforms: &[
+        ("hills", 1.0),
+        ("escarpments", 0.8),
+        ("mountains", 0.6),
+        ("plateaus", 0.6),
+        ("mesas", 0.5),
+        ("canyons", 0.3),
+        ("plains", 0.2),
+    ],
+    other: 0.0,
+    sizes: (16, 120),
+    radius: (6, 10),
 };
 
 const WORLD_TREE: Profile = Profile {

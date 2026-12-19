@@ -104,6 +104,9 @@ pub enum Layer {
     /// sand and rock, never what trees or features placed above the ground. Rock features keep
     /// off the ground of what carves, so the two never meet.
     Carve,
+    /// Water filling a basin dug or walled for it (a hot spring's pool): replaces air, plants,
+    /// decorations and the natural ground, never trees, water or unknown blocks.
+    Fill,
 }
 
 /// The [`Spot`] of every block state a world's trees care about; every other state is
@@ -363,6 +366,9 @@ impl<'c, 'd> Canvas<'c, 'd> {
             )
             | (Layer::Clear, Spot::Plant | Spot::Decor) => true,
             (Layer::Carve, s) => s.is_ground() || s == Spot::Rock,
+            (Layer::Fill, s) => {
+                s.is_ground() || matches!(s, Spot::Air | Spot::Plant | Spot::Decor | Spot::Rock)
+            }
             (Layer::Log, Spot::Log) => !grown && lower,
             (Layer::Core, Spot::Log) => !grown || lower,
             (Layer::Leaves(distance), Spot::Leaves) => {

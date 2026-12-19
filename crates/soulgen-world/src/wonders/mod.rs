@@ -217,9 +217,9 @@ soulgen_config::options! {
         /// Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
         /// width of the glowing part.
         pub glowing_lakes: KindOptions = kind(30, 80);
-        /// Hot springs (fantasy, highlight): steaming pools and geysers with calcite rims in
-        /// cold mountains and plateaus; size: the spread of the basin.
-        pub hot_springs: KindOptions = kind(20, 60);
+        /// Hot springs (fantasy, highlight): steaming pools with calcite and terracotta rims
+        /// and geyser cones in cold mountains and plateaus; size: the spread of the basin.
+        pub hot_springs: KindOptions = built(20, 60);
         /// The world tree (fantasy, legendary): one tree of 80 blocks and more; size: the
         /// height.
         pub world_tree: KindOptions = built(80, 120);
@@ -232,6 +232,13 @@ soulgen_config::options! {
         /// A great canyon (natural, legendary): a gorge across hot, dry land with bridges;
         /// size: the length.
         pub great_canyon: KindOptions = kind(600, 1200);
+        /// Sinter terraces (fantasy, highlight): white calcite pools stepping down a slope from
+        /// a steaming spring in hills, mountains, savannas and badlands; size: the length of
+        /// the cascade.
+        pub sinter_terraces: KindOptions = built(30, 80);
+        /// Steaming vents on the flanks of volcanoes, per 100 blocks of a volcano's width: 0
+        /// none.
+        pub volcano_vents: f64 = 2.0, 0.0..=10.0;
     }
 }
 

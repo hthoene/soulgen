@@ -1435,7 +1435,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_islands.frequency`
 
@@ -1467,7 +1467,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.giant_arches.frequency`
 
@@ -1499,7 +1499,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.sea_stacks.frequency`
 
@@ -1851,7 +1851,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.floating_archipelago.frequency`
 
@@ -1935,6 +1935,57 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.overhangs`
+
+Overhangs (natural, notable): rock shelves sticking out of the edges of high cliffs
+in mountains, canyons, plateaus and coasts.
+
+Table (`OverhangOptions`).
+
+### `wonders.overhangs.enabled`
+
+Whether shelves stick out of cliffs.
+
+Type `bool`, default `true`.
+
+### `wonders.overhangs.cell_blocks`
+
+Blocks per cell side of their grid: at most one shelf per cell, where a cliff runs
+through it.
+
+Type `i32`, default `64`, range `32..=4096`.
+
+### `wonders.overhangs.chance`
+
+Share of the cells a cliff runs through that get a shelf.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `wonders.overhangs.min_drop_blocks`
+
+Least drop below a cliff's edge for a shelf, in blocks.
+
+Type `i32`, default `14`, range `12..=128`.
+
+### `wonders.overhangs.min_reach_blocks`
+
+Least reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `5`, range `3..=24`.
+
+### `wonders.overhangs.max_reach_blocks`
+
+Most reach of a shelf out over its cliff, in blocks.
+
+Type `i32`, default `11`, range `3..=24`.
+
+### `wonders.waterfall_caves`
+
+Waterfall caves (natural, notable): a hollow behind the curtain of every river
+waterfall of 12 blocks and more that falls free into its pool.
+
+Type `bool`, default `true`.
 
 ## `[surface]`
 

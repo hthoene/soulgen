@@ -23,6 +23,10 @@ pub enum Role {
     Erosion,
     /// See [`crate::field::Field::Ridges`].
     Ridges,
+    /// Vanilla's `depth` biome input, per block: how deep a position lies in units of 128
+    /// blocks below the level from which the biome table counts its cave biomes, negative
+    /// above it.
+    Depth,
 }
 
 /// Regular grid of block positions: `count` points per axis (X, Y, Z) from `min`, `step` blocks

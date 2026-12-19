@@ -13,6 +13,7 @@
 pub mod climate;
 pub mod config;
 pub mod continents;
+pub mod depth;
 pub mod flora;
 pub mod hydrology;
 pub mod landforms;

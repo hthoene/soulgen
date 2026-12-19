@@ -55,6 +55,7 @@ pub fn build(
         pipeline.add_density(density);
     }
     pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
+    pipeline.add_hook(Box::new(terrain::WaterSeal::new(&model, resolver)?));
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     pipeline.add_hook(Box::new(surface::SurfaceHook::new(

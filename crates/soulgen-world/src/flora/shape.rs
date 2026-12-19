@@ -514,6 +514,7 @@ pub(crate) fn fallen(
         if !c.spot(px, y, pz).is_open()
             || !c.spot(px, y - 1, pz).is_ground()
             || c.cleared(px, pz, 2)
+            || c.on_lane(px, pz, 1.0)
         {
             break;
         }

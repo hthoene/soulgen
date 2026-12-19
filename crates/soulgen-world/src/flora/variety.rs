@@ -344,7 +344,7 @@ pub(super) struct Patch {
 }
 
 /// Discs on a grid of square cells, at most one per cell and inside it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Discs {
     seed: u64,
     cell: i32,
@@ -410,6 +410,24 @@ impl Discs {
         );
         let edge = p.r * (1.0 + EDGE * wave) - inset;
         (edge > 0.0 && d2 <= edge * edge).then_some(p)
+    }
+
+    /// The share of cells holding a patch in biome `biome`.
+    pub(super) fn chance(&self, biome: u32) -> f64 {
+        self.chance.get(biome as usize).copied().unwrap_or(0.0)
+    }
+
+    /// A patch centred in the blocks `x0..=x1` by `z0..=z1` with a draw below `chance`, if
+    /// any.
+    pub(super) fn centred_in(&self, [x0, z0, x1, z1]: [i32; 4], chance: f64) -> Option<Patch> {
+        let cells = |a: i32, b: i32| a.div_euclid(self.cell)..=b.div_euclid(self.cell);
+        cells(z0, z1).find_map(|gz| {
+            cells(x0, x1).find_map(|gx| {
+                let p = self.patch(gx, gz);
+                (p.draw < chance && (x0..=x1).contains(&p.x) && (z0..=z1).contains(&p.z))
+                    .then_some(p)
+            })
+        })
     }
 
     /// Whether biome `biome` holds patch `p`.
@@ -662,6 +680,11 @@ impl Variety {
         Ok((discs, trees))
     }
 
+    /// The discs of clearings, if forests have any.
+    pub(super) fn clearings(&self) -> Option<&Discs> {
+        self.clearings.as_ref()
+    }
+
     /// Adds the blocks patches place that trees should know: bamboo grows like a stem, pumpkins
     /// lie on the ground like decorations.
     pub(super) fn add_kinds(&self, kinds: &mut Kinds) {
@@ -823,7 +846,7 @@ impl Variety {
                 let h = hash::at2(self.seed ^ 0x9a0, x, z);
                 let draw = hash::unit(h);
                 if any_thickets && self.in_thicket(x, z, biome, 0.0) {
-                    if draw < self.bamboo_density {
+                    if draw < self.bamboo_density && !c.on_lane(x, z, 1.0) {
                         self.bamboo(c, [x, y, z], h);
                     }
                     continue;

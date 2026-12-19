@@ -16,17 +16,19 @@
 //! Not here: Vanilla's own trees are switched off by the feature rules of [`VANILLA_TREES`];
 //! flowers, grass, bamboo and other vegetation stay Vanilla's.
 
-mod blocks;
+pub(crate) mod blocks;
 mod place;
 pub mod plot;
-mod shape;
+pub(crate) mod shape;
 mod species;
+
+use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::block::{BiomeId, Resolver};
 use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
-use soulgen_core::tree::{Spot, TreeSpecies};
+use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
 use blocks::Decor;
 
@@ -226,11 +228,13 @@ pub const VANILLA_TREES: [&str; 27] = [
     "minecraft:rooted_azalea_tree",
 ];
 
-/// The trees of a world as a populate hook, `None` if they are switched off.
+/// The trees of a world as a populate hook, `None` if they are switched off. Trees keep clear
+/// of `clearings`, the sites of rock features.
 pub fn build(
     config: &TreesConfig,
     seed: WorldSeed,
     resolver: &dyn Resolver,
+    clearings: Option<Arc<dyn Clearings>>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
     if !config.enabled {
         return Ok(None);
@@ -259,6 +263,7 @@ pub fn build(
         members,
         seed.derive("trees"),
         (config.giants, config.max_slope),
+        clearings,
     );
     Ok(Some(Box::new(place)))
 }

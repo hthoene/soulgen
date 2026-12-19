@@ -31,7 +31,7 @@ const LEAVES: [&str; 14] = [
 ];
 
 /// Low plants a tree may grow over (without properties: their default state).
-const PLANTS: [&str; 26] = [
+const PLANTS: [&str; 22] = [
     "short_grass",
     "fern",
     "dead_bush",
@@ -54,6 +54,12 @@ const PLANTS: [&str; 26] = [
     "open_eyeblossom",
     "closed_eyeblossom",
     "red_shrub",
+];
+
+/// What lies on the ground and is placed as a decoration as well: every block placed with
+/// [`Layer::Decor`](soulgen_core::tree::Layer::Decor) must be a decoration, else which of two
+/// decorations stays would depend on the order of placing.
+const GROUND_DECOR: [&str; 4] = [
     "brown_mushroom",
     "red_mushroom",
     "moss_carpet",
@@ -134,8 +140,11 @@ pub(crate) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
             add(state(name, &format!("half={half}")), Spot::Plant, 0)?;
         }
     }
+    for name in GROUND_DECOR {
+        add(state(name, ""), Spot::Decor, 0)?;
+    }
     for layers in 1..=8 {
-        add(state("snow", &format!("layers={layers}")), Spot::Plant, 0)?;
+        add(state("snow", &format!("layers={layers}")), Spot::Decor, 0)?;
     }
     for level in 0..16 {
         add(state("water", &format!("level={level}")), Spot::Water, 0)?;

@@ -1,0 +1,274 @@
+//! Where rock features stand: one candidate per 48-block cell at most, kept inside its cell, of
+//! a kind and size drawn by the landform there. A pure function of the seed, the configuration
+//! and the world model: the same whichever chunk asks.
+
+use std::sync::Arc;
+
+use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
+use soulgen_core::tree::{Clearings, Disc};
+use soulgen_noise::hash::{self, mix64};
+
+use super::NatureConfig;
+
+/// Blocks per cell side: three chunks.
+pub(super) const CELL: i32 = 48;
+/// The largest radius of a feature, in blocks.
+pub(super) const MAX_RADIUS: i32 = 12;
+/// How far a site keeps from its cell's border: its radius and the ground it looks at.
+const INSET: i32 = MAX_RADIUS + 2;
+/// Chunks per cell.
+const CHUNKS_PER_CELL: f64 = 9.0;
+
+/// A kind of rock feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A group of half-sunk boulders.
+    Boulders,
+    /// A lone big boulder.
+    Erratic,
+    /// Stacked rock slabs.
+    Tor,
+    /// A rock needle or hoodoo.
+    Spire,
+    /// A natural arch.
+    Arch,
+    /// Broken rock below a cliff.
+    Scree,
+}
+
+impl Kind {
+    /// Every kind, in the order of [`NatureConfig::features`].
+    pub const ALL: [Self; 6] = [
+        Self::Boulders,
+        Self::Erratic,
+        Self::Tor,
+        Self::Spire,
+        Self::Arch,
+        Self::Scree,
+    ];
+
+    /// Its section's name in the configuration.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Boulders => "boulders",
+            Self::Erratic => "erratics",
+            Self::Tor => "tors",
+            Self::Spire => "spires",
+            Self::Arch => "arches",
+            Self::Scree => "scree",
+        }
+    }
+
+    /// The sizes it may have, in blocks: what fits [`MAX_RADIUS`].
+    pub const fn sizes(self) -> (i32, i32) {
+        match self {
+            Self::Boulders => (2, 10),
+            Self::Erratic | Self::Tor => (3, 14),
+            Self::Spire => (5, 32),
+            Self::Arch => (8, 18),
+            Self::Scree => (4, 12),
+        }
+    }
+
+    /// The radius of the ground a feature of `size` covers.
+    fn radius(self, size: i32) -> i32 {
+        let r = match self {
+            // The largest boulder and smaller ones around it.
+            Self::Boulders => size * 3 / 4 + 2,
+            Self::Erratic => size / 2 + 2,
+            // Tors: slabs of about half the height wide and loose blocks around them.
+            Self::Tor | Self::Arch => size / 2 + 3,
+            // A base of up to 3.5 blocks, leaning up to an eighth of the height.
+            Self::Spire => 5 + size / 8,
+            Self::Scree => size,
+        };
+        r.clamp(2, MAX_RADIUS)
+    }
+}
+
+/// Weights of the kinds (in the order of [`Kind::ALL`]) by landform, and a factor on the size of
+/// boulders, erratics and tors: rugged landforms have more and larger rocks.
+const LANDFORMS: [(&str, [f64; 6], f64); 8] = [
+    ("plains", [0.35, 1.0, 0.0, 0.0, 0.0, 0.0], 0.6),
+    ("hills", [0.7, 0.4, 1.0, 0.0, 0.0, 0.25], 0.8),
+    ("mountains", [1.0, 0.0, 0.3, 0.6, 0.1, 1.0], 1.0),
+    ("great_peaks", [0.6, 0.0, 0.0, 0.8, 0.0, 1.0], 1.0),
+    ("plateaus", [0.5, 0.1, 0.7, 0.3, 0.6, 0.6], 0.9),
+    ("mesas", [0.3, 0.0, 0.0, 1.0, 1.0, 0.7], 0.9),
+    ("canyons", [0.4, 0.0, 0.0, 0.8, 0.8, 0.8], 0.9),
+    ("karst", [0.5, 0.0, 0.3, 1.0, 0.7, 0.3], 0.8),
+];
+/// Weights and size factor of a landform not in [`LANDFORMS`].
+const OTHER_LANDFORM: ([f64; 6], f64) = ([0.5, 0.0, 0.0, 0.0, 0.0, 0.0], 0.8);
+
+/// One rock feature to grow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Site {
+    /// Block X of its centre.
+    pub x: i32,
+    /// Block Z of its centre.
+    pub z: i32,
+    /// The radius of the ground it covers.
+    pub r: i32,
+    /// What it is.
+    pub kind: Kind,
+    /// Its size in blocks (see [`NatureConfig`]).
+    pub size: i32,
+    /// How blocky its rocks are, `0` round to `1` box-like: from the landform.
+    pub blocky: f64,
+    /// Everything random about it comes from here.
+    pub seed: u64,
+}
+
+/// The rock feature sites of a world.
+#[derive(Debug)]
+pub struct Sites {
+    model: Arc<dyn WorldModel>,
+    seed: u64,
+    /// Per landform index: the chance of each kind per cell and the size factor.
+    landforms: Vec<([f64; 6], f64)>,
+    /// The chances of a landform the model does not name.
+    other: ([f64; 6], f64),
+    /// The highest summed chance of any landform: cells drawing above it hold nothing.
+    most: f64,
+    /// Smallest and largest size of each kind.
+    sizes: [(i32, i32); 6],
+}
+
+impl Sites {
+    /// The sites of the rock features of `config`, drawn from `seed`, on `model`.
+    pub fn new(config: &NatureConfig, seed: u64, model: Arc<dyn WorldModel>) -> Self {
+        let features = config.features();
+        let chances = |(weights, factor): ([f64; 6], f64)| {
+            let mut out = [0.0; 6];
+            for ((o, w), (_, options)) in out.iter_mut().zip(weights).zip(features) {
+                if options.enabled {
+                    *o = w * options.frequency * CHUNKS_PER_CELL / 100.0;
+                }
+            }
+            (out, factor)
+        };
+        let landforms: Vec<([f64; 6], f64)> = (0..)
+            .map_while(|i| model.landform_name(i))
+            .map(|name| {
+                let row = LANDFORMS
+                    .iter()
+                    .find(|(n, _, _)| *n == name)
+                    .map_or(OTHER_LANDFORM, |&(_, w, f)| (w, f));
+                chances(row)
+            })
+            .collect();
+        let other = chances(OTHER_LANDFORM);
+        let most = landforms
+            .iter()
+            .chain([&other])
+            .map(|(c, _)| c.iter().sum::<f64>())
+            .fold(0.0, f64::max)
+            .min(1.0);
+        Self {
+            model,
+            seed,
+            landforms,
+            other,
+            most,
+            sizes: features.map(|(_, o)| (o.min_size, o.max_size)),
+        }
+    }
+
+    /// Whether any site can exist.
+    pub fn any(&self) -> bool {
+        self.most > 0.0
+    }
+
+    /// The site of cell `(gx, gz)`, if it holds one.
+    pub fn site(&self, gx: i32, gz: i32) -> Option<Site> {
+        let h = hash::at2(self.seed, gx, gz);
+        let draw = hash::unit(mix64(h ^ 0x517e));
+        if draw >= self.most {
+            return None;
+        }
+        let span = u64::try_from(CELL - 2 * INSET + 1).unwrap_or(1);
+        let x = gx * CELL + INSET + i32::try_from(h % span).unwrap_or(0);
+        let z = gz * CELL + INSET + i32::try_from((h >> 20) % span).unwrap_or(0);
+        let mut sample = [ColumnSample::default()];
+        let fields = FieldSet::of(&[
+            Field::Height,
+            Field::WaterLevel,
+            Field::River,
+            Field::Landform,
+        ]);
+        self.model.sample(&[[x, z]], fields, &mut sample);
+        let [column] = sample;
+        if column.river > 0.0 || column.water_level > column.height - 1.0 {
+            return None;
+        }
+        let (chances, factor) = self
+            .landforms
+            .get(usize::from(column.landform))
+            .copied()
+            .unwrap_or(self.other);
+        let mut pick = draw;
+        let mut chosen = None;
+        for (kind, chance) in Kind::ALL.into_iter().zip(chances) {
+            if pick < chance {
+                chosen = Some(kind);
+                break;
+            }
+            pick -= chance;
+        }
+        let kind = chosen?;
+        let i = Kind::ALL.iter().position(|&k| k == kind).unwrap_or(0);
+        let (low, high) = self.sizes.get(i).copied().unwrap_or((3, 6));
+        let mut size = f64::from(low) + f64::from(high - low + 1) * hash::unit(mix64(h ^ 0x5123));
+        if matches!(kind, Kind::Boulders | Kind::Erratic | Kind::Tor) {
+            size = (size * factor).max(f64::from(low));
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "sizes stay below 33")]
+        let size = (size.floor() as i32).clamp(low, high);
+        Some(Site {
+            x,
+            z,
+            r: kind.radius(size),
+            kind,
+            size,
+            // Mountains and peaks have angular rocks, plains round ones.
+            blocky: (1.0 - (1.0 - factor) * 2.5).clamp(0.0, 1.0),
+            seed: mix64(h ^ 0x0b0d),
+        })
+    }
+
+    /// The site whose centre lies in chunk `(cx, cz)`, if any.
+    pub fn of_chunk(&self, cx: i32, cz: i32) -> Option<Site> {
+        let site = self.site((cx * 16).div_euclid(CELL), (cz * 16).div_euclid(CELL))?;
+        (site.x.div_euclid(16) == cx && site.z.div_euclid(16) == cz).then_some(site)
+    }
+
+    /// Every site of the cells reaching into the blocks `x0..=x1` by `z0..=z1`, by the cells'
+    /// order.
+    pub fn around(&self, [x0, z0, x1, z1]: [i32; 4]) -> impl Iterator<Item = Site> + '_ {
+        let cells =
+            |a: i32, b: i32| (a - MAX_RADIUS).div_euclid(CELL)..=(b + MAX_RADIUS).div_euclid(CELL);
+        let xs = cells(x0, x1);
+        cells(z0, z1)
+            .flat_map(move |gz| xs.clone().map(move |gx| (gx, gz)))
+            .filter_map(|(gx, gz)| self.site(gx, gz))
+            .filter(move |s| {
+                s.x + s.r >= x0 && s.x - s.r <= x1 && s.z + s.r >= z0 && s.z - s.r <= z1
+            })
+    }
+}
+
+impl Clearings for Sites {
+    fn discs(&self, area: [i32; 4], out: &mut [Disc]) -> usize {
+        let mut n = 0;
+        for (site, slot) in self.around(area).zip(out.iter_mut()) {
+            *slot = Disc {
+                x: site.x,
+                z: site.z,
+                r: site.r,
+            };
+            n += 1;
+        }
+        n
+    }
+}

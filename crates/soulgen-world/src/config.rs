@@ -11,6 +11,7 @@ use crate::continents::ContinentsConfig;
 use crate::flora::TreesConfig;
 use crate::hydrology::RiversConfig;
 use crate::landforms::LandformsConfig;
+use crate::nature::NatureConfig;
 use crate::sites::SitesConfig;
 use crate::spawn::SpawnConfig;
 
@@ -23,6 +24,7 @@ pub fn schema() -> Schema {
         .section::<RiversConfig>()
         .section::<SitesConfig>()
         .section::<SpawnConfig>()
+        .section::<NatureConfig>()
         .section::<TreesConfig>()
         .preset(DEFAULT_PRESET, "")
 }

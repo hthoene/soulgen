@@ -1,0 +1,13 @@
+[package]
+name = "soulgen-anvil"
+description = "Read-only, zero-copy access to Anvil worlds: region files, chunks, block and biome palettes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+
+[lints]
+workspace = true

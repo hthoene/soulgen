@@ -247,3 +247,117 @@ fn options_are_validated_with_their_paths() {
     assert_eq!(trees.oak.biomes.len(), 1);
     assert_eq!(trees.birch, TreesConfig::default().birch);
 }
+
+/// What a block is to [`Plot::floating`]: part of a tree's body (what must hang together from
+/// the ground up), free space, or anything else (ground, decorations).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Body,
+    Open,
+    Other,
+}
+
+fn part(name: &str) -> Part {
+    let name = name.trim_start_matches("minecraft:");
+    let name = name.split('[').next().unwrap();
+    if name.ends_with("_log")
+        || name.ends_with("_wood")
+        || name.ends_with("_leaves")
+        || name.ends_with("_mushroom_block")
+        || matches!(name, "mushroom_stem" | "mangrove_roots" | "creaking_heart")
+    {
+        Part::Body
+    } else if matches!(name, "air" | "cave_air" | "water") {
+        Part::Open
+    } else {
+        Part::Other
+    }
+}
+
+impl Plot {
+    /// Tree body blocks not connected (across faces, edges and corners) to a body block resting
+    /// on the ground, or reaching into it, at the plot's surface.
+    fn floating(&self) -> Vec<[usize; 3]> {
+        let parts: Vec<Part> = (0..)
+            .map_while(|id| self.names.block_name(id))
+            .map(|n| part(&n))
+            .collect();
+        let span = usize::try_from(self.size).unwrap() * 16;
+        let h = plot::HEIGHT as usize;
+        let index = |[x, y, z]: [usize; 3]| (y * span + z) * span + x;
+        let mut grid = vec![Part::Open; span * span * h];
+        for (pos, chunk) in &self.chunks {
+            let (x0, z0) = (
+                usize::try_from(pos.x).unwrap() * 16,
+                usize::try_from(pos.z).unwrap() * 16,
+            );
+            for (i, &b) in chunk.blocks.iter().enumerate() {
+                let p = [x0 + i % 16, i / 256, z0 + i / 16 % 16];
+                grid[index(p)] = parts[b as usize];
+            }
+        }
+        let at = |[x, y, z]: [usize; 3], [dx, dy, dz]: [isize; 3]| -> Option<[usize; 3]> {
+            let q = [
+                x.checked_add_signed(dx)?,
+                y.checked_add_signed(dy)?,
+                z.checked_add_signed(dz)?,
+            ];
+            (q[0] < span && q[1] < h && q[2] < span).then_some(q)
+        };
+        let surface = usize::try_from(plot::SURFACE).unwrap();
+        let mut seen = vec![false; grid.len()];
+        let mut stack = Vec::new();
+        for y in 0..=surface + 1 {
+            for z in 0..span {
+                for x in 0..span {
+                    let p = [x, y, z];
+                    let resting = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+                        .into_iter()
+                        .any(|d| at(p, d).is_some_and(|q| grid[index(q)] == Part::Other));
+                    if grid[index(p)] == Part::Body && resting {
+                        seen[index(p)] = true;
+                        stack.push(p);
+                    }
+                }
+            }
+        }
+        while let Some(p) = stack.pop() {
+            for d in (0..27).map(|i: isize| [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1]) {
+                if let Some(q) = at(p, d)
+                    && grid[index(q)] == Part::Body
+                    && !seen[index(q)]
+                {
+                    seen[index(q)] = true;
+                    stack.push(q);
+                }
+            }
+        }
+        (0..grid.len())
+            .filter(|&i| grid[i] == Part::Body && !seen[i])
+            .map(|i| [i % span, i / (span * span), i / span % span])
+            .collect()
+    }
+}
+
+#[test]
+fn no_tree_part_floats() {
+    let mut cases: Vec<(&str, TreesConfig, &str, Ground)> = CASES
+        .iter()
+        .map(|&(species, biome, ground, _)| (species, only(species), biome, ground))
+        .collect();
+    for biome in ["dark_forest", "jungle"] {
+        cases.push(("all", TreesConfig::default(), biome, Ground::Grass));
+    }
+    let mut problems = Vec::new();
+    for (species, config, biome, ground) in &cases {
+        let floating = plot(config, biome, *ground).floating();
+        if !floating.is_empty() {
+            problems.push(format!(
+                "{species} in {biome}: {} floating blocks, e.g. {:?}",
+                floating.len(),
+                &floating[..floating.len().min(4)]
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+}

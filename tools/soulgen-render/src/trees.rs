@@ -6,6 +6,7 @@ use std::path::Path;
 
 use rustc_hash::FxHashMap;
 use soulgen_anvil::SECTION_BLOCKS;
+use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
 use soulgen_world::flora::TreesConfig;
 use soulgen_world::flora::plot::{GALLERY, Plot, SURFACE};
@@ -33,15 +34,16 @@ pub(crate) fn render(
         config.only(species);
         let plot = Plot::new(&config, WorldSeed::new(seed), (PLOT, biome), ground)
             .map_err(|e| e.to_string())?;
-        let chunks = resolve(&registry, &plot);
         let size = (PLOT - 2) * 16;
+        let area = Area {
+            x0: 16,
+            z0: 16,
+            width: size.cast_unsigned(),
+            depth: size.cast_unsigned(),
+        };
+        let chunks = resolve(&registry, &plot, area);
         let view = View {
-            area: Area {
-                x0: 16,
-                z0: 16,
-                width: size.cast_unsigned(),
-                depth: size.cast_unsigned(),
-            },
+            area,
             ymin: Some(SURFACE - 6),
             ymax: None,
             block: zoom,
@@ -68,12 +70,14 @@ pub(crate) fn render(
     }
 }
 
-/// The material ids of the plot's inner chunks, in the order of [`Area::chunks`].
-fn resolve(registry: &Registry, plot: &Plot) -> Vec<ChunkIds> {
+/// The material ids of the plot's chunks in `area`, in the order of [`Area::chunks`] (row by
+/// row, as the view expects them).
+fn resolve(registry: &Registry, plot: &Plot, area: Area) -> Vec<ChunkIds> {
     let mut resolver = Resolver::new(registry);
     let mut ids: FxHashMap<(u32, u32), Id> = FxHashMap::default();
     let mut out = Vec::new();
-    for pos in plot.inner() {
+    for (x, z) in area.chunks() {
+        let pos = ChunkPos { x, z };
         let Some(chunk) = plot.chunks.get(&pos) else {
             continue;
         };

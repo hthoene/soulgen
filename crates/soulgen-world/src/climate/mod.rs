@@ -129,9 +129,9 @@ soulgen_config::options! {
     /// chooses each biome, and how large biomes are.
     pub struct ClimateConfig {
         /// How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-        /// Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
+        /// Vanilla's sizes, 2 biomes twice as wide (four times the area). The nearest
         /// biome of each kind is about this factor farther away than in Vanilla.
-        pub biome_scale: f64 = 3.0, 0.5..=12.0;
+        pub biome_scale: f64 = 2.0, 0.5..=12.0;
         /// Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
         /// 300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
         /// forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds

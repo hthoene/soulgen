@@ -116,11 +116,12 @@ pub(super) fn objects(
         seed: w.seed,
         params: Role::Floor.params(&[param_f(hollow.r), param_f(hollow.deep)]),
     });
-    spires(w, &hollow, area, model, found);
-    geodes(w, &hollow, area, model, found);
+    // The grotto first: spires standing on its ramp reach down to it.
     if let Some(cave) = grotto::of_field(w, &hollow, model) {
         found(cave);
     }
+    spires(w, &hollow, area, model, found);
+    geodes(w, &hollow, area, model, found);
 }
 
 /// The spire of grid cell `(cx, cz)` in field `w`, if one stands there: its foot, height,

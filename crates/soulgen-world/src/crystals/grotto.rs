@@ -4,8 +4,8 @@
 //! is dug open to the sky, so nothing is left hanging.
 //!
 //! The way into the slope is the one of [`DIRECTIONS`] directions the model's ground rises most
-//! along. A crystal field's grotto opens on its rim, only where a hillside rises beside the
-//! field; a dripstone grotto opens at its wonder's centre.
+//! along. A crystal field's grotto opens on its rim, its ramp coming down from the field's
+//! floor; a dripstone grotto opens at its wonder's centre.
 
 use std::f64::consts::TAU;
 
@@ -34,8 +34,8 @@ const BANK_SLOPE: f64 = 1.2;
 const MAX_RAMP: i32 = 10;
 /// The directions a grotto may run into its slope.
 const DIRECTIONS: u8 = 8;
-/// Share of crystal fields with a hillside beside them that have a grotto.
-const FIELD_GROTTOS: f64 = 0.75;
+/// Share of crystal fields with a grotto.
+const FIELD_GROTTOS: f64 = 0.6;
 /// Salts of a grotto's draws.
 const GROTTO: u64 = 0x6a07;
 const LINING: u64 = 0x1171;
@@ -211,6 +211,14 @@ fn steepest(
         .max_by_key(Slope::rise)
 }
 
+/// The floor and the ramp's climb of a grotto `height` blocks high whose mouth opens at
+/// `entry` (the lowest air block in front of it) and whose slope reaches `back` behind it:
+/// sunk below `entry` where the slope is too low for its roof.
+fn sink(entry: i32, back: i32, height: f64) -> (i32, i32) {
+    let y0 = entry.min(back - round(height) - ROOF).max(entry - MAX_RAMP);
+    (y0, entry - y0)
+}
+
 /// The objects of dripstone grotto `w`: the grotto, opening at the wonder's centre.
 pub(super) fn objects(w: &Wonder, model: &dyn WorldModel, found: &mut dyn FnMut(Object)) {
     let mut rng = Rng::new(mix64(w.seed ^ GROTTO));
@@ -221,10 +229,7 @@ pub(super) fn objects(w: &Wonder, model: &dyn WorldModel, found: &mut dyn FnMut(
     let Some(s) = steepest(model, (w.x, w.z), 0.0, (4.0, 0.7 * length), phase) else {
         return;
     };
-    let front = top(&s.front) + 1;
-    let y0 = front
-        .min(top(&s.back) - round(height) - ROOF)
-        .max(front - MAX_RAMP);
+    let (y0, ramp) = sink(top(&s.front) + 1, top(&s.back), height);
     let g = Grotto {
         x: s.mouth.0,
         z: s.mouth.1,
@@ -233,7 +238,7 @@ pub(super) fn objects(w: &Wonder, model: &dyn WorldModel, found: &mut dyn FnMut(
         length,
         half,
         height,
-        ramp: front - y0,
+        ramp,
         seed: w.seed,
     };
     if g.above_water(&[&s.front, &s.at, &s.back]) {
@@ -241,7 +246,9 @@ pub(super) fn objects(w: &Wonder, model: &dyn WorldModel, found: &mut dyn FnMut(
     }
 }
 
-/// The grotto of crystal field `w` with hollow `hollow`, if a hillside rises beside it.
+/// The grotto of crystal field `w` with hollow `hollow`, if it has one: opening on the rim
+/// into the ground beside the field, entered down a ramp from the floor where that ground is
+/// too low for its roof.
 pub(super) fn of_field(w: &Wonder, hollow: &Hollow, model: &dyn WorldModel) -> Option<Object> {
     let mut rng = Rng::new(mix64(w.seed ^ GROTTO));
     if !rng.chance(FIELD_GROTTOS) {
@@ -258,7 +265,8 @@ pub(super) fn of_field(w: &Wonder, hollow: &Hollow, model: &dyn WorldModel) -> O
         (2.0, 0.7 * length),
         phase,
     )?;
-    let y0 = top(&s.at) - hollow.depth(s.mouth.0, s.mouth.1) + 1;
+    let entry = top(&s.at) - hollow.depth(s.mouth.0, s.mouth.1) + 1;
+    let (y0, ramp) = sink(entry, top(&s.back), height);
     let g = Grotto {
         x: s.mouth.0,
         z: s.mouth.1,
@@ -267,10 +275,10 @@ pub(super) fn of_field(w: &Wonder, hollow: &Hollow, model: &dyn WorldModel) -> O
         length,
         half,
         height,
-        ramp: 0,
+        ramp,
         seed: mix64(w.seed ^ GROTTO),
     };
-    (top(&s.back) - y0 >= round(height) + ROOF && g.above_water(&[&s.at, &s.back]))
+    g.above_water(&[&s.at, &s.back])
         .then(|| g.object(Role::CrystalGrotto))
 }
 

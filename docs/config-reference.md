@@ -2139,6 +2139,13 @@ Whether river banks get patches of sand, gravel or mud by the water.
 
 Type `bool`, default `true`.
 
+### `surface.river_rims`
+
+Whether the green ground rivers bring into deserts frays at its edge: grass thins
+out into coarse dirt and sand, with tufts of grass beyond, instead of a sharp line.
+
+Type `bool`, default `true`.
+
 ### `surface.badlands_sand`
 
 About the share of the badlands' ground that is red sand: their flats, washes and

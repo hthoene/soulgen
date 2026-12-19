@@ -15,7 +15,7 @@ fn field_goldens() {
     for (field, golden) in [
         (Field::Height, 0xae51_0452_8aa7_ffc8),
         (Field::WaterLevel, 0x1018_3a1c_1d85_9570),
-        (Field::River, 0x5431_938f_49e0_2980),
+        (Field::River, 0x1b1b_ad50_cbe9_3663),
         (Field::Temperature, 0xdf8d_2967_8318_5144),
         (Field::Landform, 0x691b_aac0_ab43_22f8),
     ] {

@@ -269,6 +269,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_path_to_error"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+dependencies = [
+ "itoa",
+ "serde",
+ "serde_core",
+]
+
+[[package]]
 name = "serde_spanned"
 version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,6 +306,7 @@ name = "soulgen-config"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_path_to_error",
  "toml",
 ]
 
@@ -357,17 +369,17 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.34"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#42cdacdbf78b984bfa073066f969be67066ae20d"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#42cdacdbf78b984bfa073066f969be67066ae20d"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#10475a4d082b2ef3aaa90047323e3efe168d04d7"
+source = "git+https://github.com/hthoene/soulshale.git?branch=soulgen-integration#42cdacdbf78b984bfa073066f969be67066ae20d"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

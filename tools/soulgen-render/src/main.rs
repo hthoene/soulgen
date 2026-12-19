@@ -131,8 +131,9 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 /// The `fields` command: maps of the world model; returns the folder written.
 fn render_fields(args: &Args, threads: usize) -> Result<String, Box<dyn std::error::Error>> {
     let config = match &args.config {
-        Some(path) => soulgen_config::Config::from_toml(&std::fs::read_to_string(path)?)
-            .map_err(|e| format!("{path}: {e}"))?,
+        Some(path) => {
+            soulgen_world::config::schema().load(path, &std::fs::read_to_string(path)?)?
+        }
         None => soulgen_config::Config::default(),
     };
     let seed = args.seed.unwrap_or(0);

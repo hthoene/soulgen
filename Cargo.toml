@@ -21,9 +21,11 @@ soulgen-world = { path = "crates/soulgen-world" }
 # Soulshale's `soulgen-integration` branch (`dev` plus SoulGen's open Soulshale PRs, made by
 # `scripts/soulshale-integration.sh`) until those PRs are merged and released.
 soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "soulgen-integration" }
-# Configuration files (TOML) into typed structs.
+# Configuration files (TOML) into typed structs, and pinned configurations written back.
 serde = { version = "1", features = ["derive"] }
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }
+# Paths of type errors in configuration files (`rivers.depth.max: invalid type ...`).
+serde_path_to_error = "0.1"
 # Region files (Anvil chunks are zlib-compressed) and Vanilla's gzip structure templates; the
 # pure-Rust zlib-rs backend is the fastest.
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }

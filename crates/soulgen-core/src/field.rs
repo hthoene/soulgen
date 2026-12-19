@@ -28,8 +28,8 @@ pub enum Field {
     Temperature,
     /// Vanilla's `vegetation` (humidity) biome input, `-1..=1`.
     Humidity,
-    /// Vanilla's `continentalness` biome input, `-1..=1`: below `-0.19` ocean, above `-0.11`
-    /// inland.
+    /// Vanilla's `continentalness` biome input, `-1.2..=1`: below `-1.05` mushroom fields,
+    /// below `-0.455` deep ocean, below `-0.19` ocean, above `-0.11` inland.
     Continentalness,
     /// Vanilla's `erosion` biome input, `-1..=1`: low values are rugged, high values flat.
     Erosion,
@@ -127,7 +127,8 @@ impl FieldSet {
     }
 }
 
-/// The climate of a column: the inputs of Vanilla's biome table, each `-1..=1`.
+/// The climate of a column: the inputs of Vanilla's biome table, each `-1..=1` (continentalness
+/// down to `-1.2`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClimateSample {
     /// See [`Field::Temperature`].

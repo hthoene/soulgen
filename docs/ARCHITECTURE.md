@@ -178,11 +178,15 @@ flowchart TB
 
 Oceans are what lies between continents, so they are large by construction.
 
-- Profile from the coast distance (computed on the continent lattice): beach or cliff,
-  continental shelf (sea level −5 to −25), slope, deep ocean floor (−35 to −55), with trenches,
-  seamounts and volcanic islands from noise.
+- Profile from the coast distance (from the continent cell's shape, `t = f1 / f2` bent by
+  warping and coast noise): beach or cliff, continental shelf (sea level −5 to −25), slope, deep
+  ocean floor (−35 to −55), with trenches, seamounts and volcanic islands from noise. A soft
+  limit keeps continents' coasts and a pull near the cell border keeps their shelves inside the
+  cell, so neighbouring cells meet on the same deep floor without seams.
 - Ocean biomes follow from SoulGen's continentalness (deep vs. normal) and temperature (warm,
-  lukewarm, cold, frozen); mushroom islands come from rare spots of very low continentalness.
+  lukewarm, cold, frozen). At sea continentalness follows the water depth (shelf: ocean, beyond
+  the slope: deep ocean), on land the coast distance; mushroom islands are rare islands far out
+  in the deep ocean whose surroundings get continentalness −1.15 (below −1.05: mushroom fields).
 - Structures need: deep ocean areas wide enough for monuments, floors for shipwrecks and ruins
   (the host derives `OCEAN_FLOOR_WG` from the blocks).
 - Coral reefs, kelp, seagrass, icebergs are Vanilla features of those biomes and stay.

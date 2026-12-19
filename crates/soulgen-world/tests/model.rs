@@ -1,5 +1,5 @@
 //! Golden and determinism tests of the world model's fields. The placeholder modules
-//! (continents, climate, landforms, hydrology) change these goldens when they are replaced.
+//! (climate, landforms, hydrology) change these goldens when they are replaced.
 
 use soulgen_config::Config;
 use soulgen_core::field::{Field, FieldMaps, FieldSet, Grid, WorldModel};
@@ -13,7 +13,7 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0xe537_3404_c0fa_4131),
+        (Field::Height, 0xf2ed_0aa8_b685_1e55),
         (Field::WaterLevel, 0x6305_c991_37d8_bf52),
         (Field::Temperature, 0xecc6_f374_08af_f867),
         (Field::Landform, 0xffd8_f3c6_7f13_7f9c),

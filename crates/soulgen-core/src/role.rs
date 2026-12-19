@@ -13,11 +13,14 @@ use crate::field::ClimateSample;
 /// What the continents module says about a column.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ContinentSample {
-    /// Vanilla's `continentalness` biome input, `-1..=1`: below `-0.19` ocean, above `-0.11`
-    /// inland.
+    /// Vanilla's `continentalness` biome input, `-1.2..=1`: below `-1.05` mushroom fields,
+    /// below `-0.455` deep ocean, below `-0.19` ocean, above `-0.11` inland.
     pub continentalness: f32,
     /// The large-scale ground height, in blocks: ocean floors, shelves, the rise inland.
     pub base_height: f32,
+    /// About how far the nearest coast is, in blocks: positive inland, negative at sea. Far
+    /// from every coast it stays at a module-defined limit.
+    pub coast_distance: f32,
 }
 
 /// Where land and ocean are and how high land rises at large scale.

@@ -23,6 +23,11 @@
 //! factor in each direction. Rivers are not this module's: off rivers the ridges input stays
 //! out of the table's valley level, and [`along_river`] lowers it into that level where the
 //! hydrology runs a river, so the table chooses `river` and `frozen_river` exactly there.
+//!
+//! Rare [`Glades`] set the humidity input inside small rounded patches, so the table chooses a
+//! neighbouring biome there (a flower forest in a forest, a meadow in a taiga).
+
+mod glades;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::field::ClimateSample;
@@ -32,6 +37,7 @@ use soulgen_noise::hash::mix64;
 use soulgen_noise::{Fractal, FractalParams, Warp};
 
 use crate::continents::interpolate;
+pub(crate) use glades::Glades;
 
 /// Temperature levels by share of the world (cumulative share → input): below `-0.8` (ice
 /// caves under frozen seas), frozen, cold, temperate, warm and hot.
@@ -126,6 +132,12 @@ soulgen_config::options! {
         /// Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
         /// biome of each kind is about this factor farther away than in Vanilla.
         pub biome_scale: f64 = 3.0, 0.5..=12.0;
+        /// Share of 640-block cells that hold a sub-biome glade: a rounded patch, about 150 to
+        /// 300 blocks across, of a neighbouring biome inside a large one (a flower forest in a
+        /// forest, plains or a meadow in a taiga, a cherry grove in wooded hills). A cell holds
+        /// none where no glade fits inside one biome, away from its borders, or where its biome
+        /// has no glades. 0 turns them off.
+        pub glades: f64 = 1.0, 0.0..=1.0;
     }
 }
 
@@ -353,7 +365,11 @@ mod tests {
     const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 
     fn climate(scale: f64) -> ZonedClimate {
-        ZonedClimate::new(&ClimateConfig { biome_scale: scale }, SEED)
+        let config = ClimateConfig {
+            biome_scale: scale,
+            ..ClimateConfig::default()
+        };
+        ZonedClimate::new(&config, SEED)
     }
 
     /// The climate far inland, where the coast does not change it.

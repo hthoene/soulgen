@@ -4,13 +4,14 @@
 //!
 //! Memory per generation thread: the column cache holds at most [`COLUMN_SLOTS`] chunks of
 //! [`MAX_FIELDS`] `f32` fields (64 KiB), the lattice cache [`LATTICE_SLOTS`] points of
-//! [`LATTICE_FIELDS`] fields (56 KiB), the value buffer as many `f64` as the largest batch asked
-//! for. All grow on first use and are kept for the life of the thread.
+//! [`LATTICE_FIELDS`] fields (60 KiB), the value buffer as many `f64` as the largest batch asked
+//! for, the sculpture buffer as many sculptures as the most one batch reached. All grow on first use and are kept for the life of the thread.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::pos::ChunkPos;
+use crate::sculpt::Placed;
 
 /// Columns of a chunk.
 pub const COLUMNS: usize = 16 * 16;
@@ -20,7 +21,7 @@ pub const MAX_FIELDS: usize = 16;
 /// reach (cell corners on the chunk's far edge belong to the next chunk).
 pub const COLUMN_SLOTS: usize = 4;
 /// The most 2D fields cached per lattice point.
-pub const LATTICE_FIELDS: usize = 8;
+pub const LATTICE_FIELDS: usize = 9;
 /// Lattice points the lattice cache holds: a window of 32 × 32 points in which no two share a
 /// slot, so every point a chunk and its neighbours read stays cached while they generate.
 pub const LATTICE_SLOTS: usize = 1 << (2 * LATTICE_WINDOW_BITS);
@@ -51,6 +52,7 @@ pub struct Scratch {
     columns: ColumnCache,
     lattice: LatticeCache,
     values: Vec<f64>,
+    placed: Vec<Placed>,
 }
 
 impl Scratch {
@@ -59,6 +61,7 @@ impl Scratch {
             columns: ColumnCache::new(),
             lattice: LatticeCache::new(),
             values: Vec::new(),
+            placed: Vec::new(),
         }
     }
 
@@ -70,6 +73,12 @@ impl Scratch {
     /// The lattice cache.
     pub fn lattice(&mut self) -> &mut LatticeCache {
         &mut self.lattice
+    }
+
+    /// The lattice cache and a buffer of sculptures, borrowed together; the buffer's contents
+    /// are left over from earlier use.
+    pub fn lattice_and_sculptures(&mut self) -> (&mut LatticeCache, &mut Vec<Placed>) {
+        (&mut self.lattice, &mut self.placed)
     }
 
     /// A buffer of `len` values; its contents are left over from earlier use.

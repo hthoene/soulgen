@@ -89,8 +89,8 @@ pub(crate) trait Sights: Sync {
     fn around(&self, area: [i32; 4], out: &mut Vec<Sight>);
 }
 
-/// The natural rock features: tors, erratics, spires and arches (boulders and scree are ground
-/// cover, not sights). Arches and spires of at least 14 blocks are notable.
+/// The natural rock features: tors, erratics, spires, arches and termite mounds (boulders and
+/// scree are ground cover, not sights). Arches and spires of at least 14 blocks are notable.
 impl Sights for Sites {
     fn around(&self, area: [i32; 4], out: &mut Vec<Sight>) {
         for site in Sites::around(self, area) {
@@ -98,7 +98,7 @@ impl Sights for Sites {
                 Kind::Boulders | Kind::Scree => continue,
                 Kind::Arch => Tier::Notable,
                 Kind::Spire if site.size >= 14 => Tier::Notable,
-                Kind::Erratic | Kind::Tor | Kind::Spire => Tier::Small,
+                Kind::Erratic | Kind::Tor | Kind::Spire | Kind::Mounds => Tier::Small,
             };
             out.push(Sight {
                 x: site.x,

@@ -1,5 +1,5 @@
-//! Growing the rock features of [`super::sites`]: boulders, erratics, tors, spires, arches and
-//! scree.
+//! Growing the rock features of [`super::sites`]: boulders, erratics, tors, spires, arches,
+//! scree and termite mounds.
 //!
 //! A feature first reads the ground of every column it may touch; water or a block that is not
 //! natural ground (a structure) anywhere in reach, and it does not grow. Every column it fills
@@ -18,6 +18,8 @@ use crate::flora::shape::{Rng, f, round};
 /// How far beyond a site's radius its ground must be dry and natural: keeps rock off river
 /// banks and shores.
 const MARGIN: i32 = 3;
+/// Blocks of air the middle of an arch's span keeps above the ground.
+const ARCH_CLEARANCE: f64 = 2.0;
 /// Columns along a side of the ground a feature reads.
 const SIDE: i32 = 2 * (MAX_RADIUS + MARGIN) + 1;
 const COLUMNS: usize = (SIDE * SIDE) as usize;
@@ -118,12 +120,17 @@ impl Mason<'_, '_, '_> {
     }
 
     /// After filling `lo..=top` of a column with ground `h`: clears the ground above rock that
-    /// ends at the ground, caps rock that rises above it.
+    /// ends at the ground, clears plants off rock that rises above it and caps it.
     fn finish(&mut self, x: i32, z: i32, h: i32, (lo, top): (i32, i32)) {
         if top == h && lo <= h {
             self.palettes.clear(self.c, [x, h + 1, z]);
-        } else if top > h
-            && let Some((cap, share)) = self.palette.cap
+            return;
+        }
+        if top < h {
+            return;
+        }
+        self.palettes.clear_plants(self.c, [x, top + 1, z]);
+        if let Some((cap, share)) = self.palette.cap
             && hash::unit(at3(self.seed ^ 0xca95, x, top + 1, z)) < share
         {
             self.c.place(x, top + 1, z, cap, Layer::Decor);
@@ -237,6 +244,7 @@ pub(super) fn grow(site: &Site, c: &mut Canvas<'_, '_>, palettes: &Palettes) {
         Kind::Spire => spire(&mut mason, site, h, banded, &mut rng),
         Kind::Arch => arch(&mut mason, site, &mut rng),
         Kind::Scree => scree(&mut mason, site, h, &mut rng),
+        Kind::Mounds => mounds(&mut mason, site, &mut rng),
     }
 }
 
@@ -279,7 +287,7 @@ fn boulders(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, rng: &mut Rng) {
         support: true,
         crack: None,
     };
-    let sink = rng.range(0.25, 0.4);
+    let sink = rng.range(0.15, 0.3);
     let main = Blob {
         centre: [
             main.centre[0],
@@ -449,6 +457,54 @@ fn spire(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, banded: bool, rng: &mut
     }
 }
 
+/// Termite mounds: a tall one and up to three smaller ones around it, slender cones of coarse
+/// dirt and terracotta on gentle ground.
+fn mounds(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
+    if relief(m.ground, site, site.r) > 3 {
+        return;
+    }
+    let palettes = m.palettes;
+    let count = rng.int(1, if site.size >= 5 { 4 } else { 2 });
+    for i in 0..count {
+        let (cx, cz, height) = if i == 0 {
+            (f(site.x), f(site.z), f(site.size))
+        } else {
+            let dir = direction(rng);
+            let dist = rng.range(2.5, f(site.r) - 1.5);
+            (
+                f(site.x) + dir[0] * dist,
+                f(site.z) + dir[1] * dist,
+                (f(site.size) * rng.range(0.35, 0.75)).max(2.0),
+            )
+        };
+        let base = rng.range(1.5, 2.3) + height * 0.1;
+        let reach = round(base + 1.0);
+        let (x0, z0) = (round(cx), round(cz));
+        for dz in -reach..=reach {
+            for dx in -reach..=reach {
+                let (x, z) = (x0 + dx, z0 + dz);
+                let Some(g) = m.ground.at(x, z) else {
+                    continue;
+                };
+                let (px, pz) = (f(x) - cx, f(z) - cz);
+                let d = (px * px + pz * pz).sqrt() + 0.3 * noise(m.seed, x, g, z);
+                if d >= base {
+                    continue;
+                }
+                let t = 1.0 - d / base;
+                let rise = round(height * t * t.sqrt());
+                if rise < 1 {
+                    continue;
+                }
+                let seed = m.seed;
+                m.fill(x, z, (g, g + rise), &|y| {
+                    palettes.mound.get(super::palette::at3(seed, x, y, z))
+                });
+            }
+        }
+    }
+}
+
 fn arch(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
     let span = f(site.size);
     let dir = direction(rng);
@@ -460,20 +516,19 @@ fn arch(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
         f(site.x) + dir[0] * span / 2.0,
         f(site.z) + dir[1] * span / 2.0,
     ];
-    let (Some(ga), Some(gb), Some(gm)) = (
+    let (Some(ga), Some(gb)) = (
         m.ground.at(round(a[0]), round(a[1])),
         m.ground.at(round(b[0]), round(b[1])),
-        m.ground.at(site.x, site.z),
     ) else {
         return;
     };
     let rise = span * rng.range(0.45, 0.6) + 2.0;
     let (ya, yb) = (f(ga) - 1.0, f(gb) - 1.0);
-    // Both feet on about the same level, room under the span.
-    if (ga - gb).abs() > 4 || f64::midpoint(ya, yb) + rise - f(gm) < 4.0 {
+    let thick = rng.range(1.3, 1.9);
+    // Both feet on about the same level.
+    if (ga - gb).abs() > 4 {
         return;
     }
-    let thick = rng.range(1.3, 1.9);
     let curve = |t: f64| {
         [
             a[0] + (b[0] - a[0]) * t,
@@ -482,6 +537,17 @@ fn arch(m: &mut Mason<'_, '_, '_>, site: &Site, rng: &mut Rng) {
         ]
     };
     let radius = |t: f64| thick * (1.0 + 0.9 * (1.0 - 4.0 * t * (1.0 - t)));
+    // The middle of the span high above the ground under it: no arch buried in a hillside.
+    let open = (3..=7).all(|i| {
+        let t = f(i) / 10.0;
+        let p = curve(t);
+        m.ground
+            .at(round(p[0]), round(p[2]))
+            .is_some_and(|g| p[1] - radius(t) - f(g) >= ARCH_CLEARANCE)
+    });
+    if !open {
+        return;
+    }
     let reach = round(span / 2.0 + thick * 1.9) + 1;
     let (y0, y1) = (
         round(ya.min(yb)) - 1,
@@ -541,26 +607,37 @@ const AROUND: [[i32; 2]; 8] = [
 ];
 
 fn scree(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, rng: &mut Rng) {
-    // The cliff: the direction in which the ground rises most within 6 blocks.
-    let mut best = (0, [0, 0]);
-    for d in AROUND {
-        for k in 3..=6 {
-            if let Some(y) = m.ground.at(site.x + d[0] * k, site.z + d[1] * k)
-                && y - h > best.0
-            {
-                best = (y - h, d);
+    // The foot of the highest cliff near the site, and the direction in which the ground
+    // rises most within 6 blocks of it.
+    let mut best = (0, [0, 0], [site.x, site.z], h);
+    let near = site.r / 2;
+    for oz in (-near..=near).step_by(2) {
+        for ox in (-near..=near).step_by(2) {
+            let (x, z) = (site.x + ox, site.z + oz);
+            let Some(foot) = m.ground.at(x, z) else {
+                continue;
+            };
+            for d in AROUND {
+                for k in 3..=6 {
+                    if let Some(y) = m.ground.at(x + d[0] * k, z + d[1] * k)
+                        && y - foot > best.0
+                    {
+                        best = (y - foot, d, [x, z], foot);
+                    }
+                }
             }
         }
     }
-    if best.0 < 6 {
+    let (rise, up, [fx, fz], h) = best;
+    if rise < 6 {
         return;
     }
-    let len = f(best.1[0] * best.1[0] + best.1[1] * best.1[1]).sqrt();
-    let down = [-f(best.1[0]) / len, -f(best.1[1]) / len];
+    let len = f(up[0] * up[0] + up[1] * up[1]).sqrt();
+    let down = [-f(up[0]) / len, -f(up[1]) / len];
     let r = site.r;
     for dz in -r..=r {
         for dx in -r..=r {
-            let (x, z) = (site.x + dx, site.z + dz);
+            let (x, z) = (fx + dx, fz + dz);
             let Some(g) = m.ground.at(x, z) else {
                 continue;
             };
@@ -595,8 +672,8 @@ fn scree(m: &mut Mason<'_, '_, '_>, site: &Site, h: i32, rng: &mut Rng) {
         let along = rng.range(1.5, f(r) - 2.0);
         let side = rng.range(-1.5, 1.5);
         let (bx, bz) = (
-            f(site.x) + down[0] * along - down[1] * side,
-            f(site.z) + down[1] * along + down[0] * side,
+            f(fx) + down[0] * along - down[1] * side,
+            f(fz) + down[1] * along + down[0] * side,
         );
         let Some(g) = m.ground.at(round(bx), round(bz)) else {
             continue;

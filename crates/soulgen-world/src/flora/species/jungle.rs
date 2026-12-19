@@ -35,7 +35,7 @@ pub(crate) fn build(
     at: &Build<'_>,
 ) -> soulgen_core::Result<(Box<dyn TreeSpecies>, Needs)> {
     let r = at.resolver;
-    let wood = Wood::new(r, "jungle", "jungle")?;
+    let wood = at.wood("jungle", "jungle")?;
     let jungle = Jungle {
         bush: wood.with_leaves(&Wood::new(r, "oak", "oak")?),
         wood,

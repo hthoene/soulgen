@@ -7,9 +7,10 @@ use soulgen_noise::hash;
 
 use crate::flora::blocks::{Decor, block, kinds as tree_kinds};
 
-/// Natural ground the features stand on besides what trees know. Cobblestone stays unknown:
-/// it marks structures (and Vanilla's own forest rocks).
-const MORE_GROUND: [&str; 8] = [
+/// Natural ground the features stand on besides what trees know: rock and ores bared at the
+/// surface (sulfur caves' too), the ground of deserts and badlands, and Vanilla's mossy forest
+/// rocks. Cobblestone stays unknown: it marks structures.
+const MORE_GROUND: [&str; 26] = [
     "sandstone",
     "red_sandstone",
     "orange_terracotta",
@@ -18,16 +19,98 @@ const MORE_GROUND: [&str; 8] = [
     "red_terracotta",
     "white_terracotta",
     "light_gray_terracotta",
+    "powder_snow",
+    "mossy_cobblestone",
+    "coal_ore",
+    "iron_ore",
+    "copper_ore",
+    "gold_ore",
+    "redstone_ore[lit=false]",
+    "lapis_ore",
+    "diamond_ore",
+    "emerald_ore",
+    "deepslate_coal_ore",
+    "deepslate_iron_ore",
+    "deepslate_copper_ore",
+    "deepslate_gold_ore",
+    "deepslate_redstone_ore[lit=false]",
+    "deepslate_lapis_ore",
+    "sulfur",
+    "cinnabar",
 ];
 
-/// What trees and rock features see, with the ground of deserts and badlands.
+/// Vanilla's vegetation that features grow over like the plants trees know, with every value
+/// of its properties: a feature clears what stands on its rock.
+const MORE_PLANTS: [(&str, &[Property]); 13] = [
+    (
+        "wildflowers",
+        &[("facing", &SIDES), ("flower_amount", &AMOUNTS)],
+    ),
+    (
+        "pink_petals",
+        &[("facing", &SIDES), ("flower_amount", &AMOUNTS)],
+    ),
+    (
+        "bamboo",
+        &[
+            ("age", &["0", "1"]),
+            ("leaves", &["large", "none", "small"]),
+            ("stage", &["0", "1"]),
+        ],
+    ),
+    ("bamboo_sapling", &[]),
+    ("sweet_berry_bush", &[("age", AGES.split_at(4).0)]),
+    ("sugar_cane", &[("age", AGES.split_at(16).0)]),
+    ("cactus", &[("age", AGES.split_at(16).0)]),
+    ("cactus_flower", &[]),
+    ("melon", &[]),
+    ("pumpkin", &[]),
+    ("pale_hanging_moss", &[("tip", &BOOLS)]),
+    ("cave_vines_plant", &[("berries", &BOOLS)]),
+    ("cave_vines", &[("age", &AGES), ("berries", &BOOLS)]),
+];
+
+/// A block property and every value it takes.
+type Property = (&'static str, &'static [&'static str]);
+
+const SIDES: [&str; 4] = ["north", "east", "south", "west"];
+const AMOUNTS: [&str; 4] = ["1", "2", "3", "4"];
+const BOOLS: [&str; 2] = ["false", "true"];
+const AGES: [&str; 26] = [
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+    "17", "18", "19", "20", "21", "22", "23", "24", "25",
+];
+
+/// What trees and rock features see, with the ground and vegetation trees do not know.
 pub(super) fn kinds(resolver: &dyn Resolver) -> Result<Kinds> {
     let mut kinds = tree_kinds(resolver)?;
     for name in MORE_GROUND {
-        kinds.add(block(resolver, name, "")?, Spot::Rock, 0);
+        let (name, properties) = name
+            .strip_suffix(']')
+            .and_then(|n| n.split_once('['))
+            .unwrap_or((name, ""));
+        kinds.add(block(resolver, name, properties)?, Spot::Rock, 0);
+    }
+    for (name, properties) in MORE_PLANTS {
+        let mut states = vec![String::new()];
+        for (key, values) in properties {
+            states = states
+                .iter()
+                .flat_map(|s| {
+                    let sep = if s.is_empty() { "" } else { "," };
+                    values.iter().map(move |v| format!("{s}{sep}{key}={v}"))
+                })
+                .collect();
+        }
+        for properties in states {
+            kinds.add(block(resolver, name, &properties)?, Spot::Plant, 0);
+        }
     }
     Ok(kinds)
 }
+
+/// The most blocks a plant stands tall (bamboo).
+const TALLEST_PLANT: i32 = 16;
 
 /// Blocks with weights, picked by a hash.
 #[derive(Debug, Clone, Default)]
@@ -102,6 +185,8 @@ pub(super) struct Palettes {
     air: BlockId,
     /// What trees lay on the ground: leaf litter, moss, mushrooms.
     loose: Vec<BlockId>,
+    /// What termite mounds are built of.
+    pub(super) mound: Pick,
 }
 
 const NONE: u8 = u8::MAX;
@@ -197,6 +282,7 @@ impl Palettes {
             by_biome,
             air: block(resolver, "air", "")?,
             loose,
+            mound: Pick::new(resolver, &[("coarse_dirt", 5), ("terracotta", 3)])?,
         })
     }
 
@@ -296,18 +382,26 @@ impl Palettes {
         ])
     }
 
-    /// Clears plants and what trees lay on the ground at `(x, y, z)`, and a tall plant's upper
-    /// half above it.
+    /// Clears plants and what trees lay on the ground at `(x, y, z)`, and the rest of a tall
+    /// plant above it.
     pub(super) fn clear(&self, c: &mut Canvas<'_, '_>, [x, y, z]: [i32; 3]) {
         let Some(block) = c.get(x, y, z) else {
             return;
         };
-        let plant = c.spot(x, y, z) == Spot::Plant;
-        if plant || self.loose.contains(&block) {
+        if self.loose.contains(&block) {
             c.place(x, y, z, self.air, Layer::Clear);
         }
-        if plant && c.spot(x, y + 1, z) == Spot::Plant {
-            c.place(x, y + 1, z, self.air, Layer::Clear);
+        self.clear_plants(c, [x, y, z]);
+    }
+
+    /// Clears the plant at `(x, y, z)` and what stands of it above (bamboo, cactus, sugar
+    /// cane): nothing is left standing on rock it cannot grow on.
+    pub(super) fn clear_plants(&self, c: &mut Canvas<'_, '_>, [x, y, z]: [i32; 3]) {
+        for y in y..y + TALLEST_PLANT {
+            if c.spot(x, y, z) != Spot::Plant {
+                break;
+            }
+            c.place(x, y, z, self.air, Layer::Clear);
         }
     }
 

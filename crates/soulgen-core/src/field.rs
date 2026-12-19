@@ -39,11 +39,15 @@ pub enum Field {
     Ridges,
     /// The dominant landform, as its index ([`WorldModel::landform_name`]).
     Landform,
+    /// How much the column belongs to the building ground of a structure: 1 where a site
+    /// levels the ground fully, falling to 0 across its blend ring, 0 elsewhere. Natural
+    /// features keep off where it is above 0.
+    Site,
 }
 
 impl Field {
     /// Every field.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Height,
         Self::WaterLevel,
         Self::River,
@@ -53,6 +57,7 @@ impl Field {
         Self::Erosion,
         Self::Ridges,
         Self::Landform,
+        Self::Site,
     ];
 
     /// The field's name in tools and on the command line (`water_level`).
@@ -67,6 +72,7 @@ impl Field {
             Self::Erosion => "erosion",
             Self::Ridges => "ridges",
             Self::Landform => "landform",
+            Self::Site => "site",
         }
     }
 
@@ -158,6 +164,8 @@ pub struct ColumnSample {
     pub climate: ClimateSample,
     /// See [`Field::Landform`].
     pub landform: u16,
+    /// See [`Field::Site`].
+    pub site: f32,
 }
 
 impl ColumnSample {
@@ -173,6 +181,7 @@ impl ColumnSample {
             Field::Erosion => self.climate.erosion,
             Field::Ridges => self.climate.ridges,
             Field::Landform => f32::from(self.landform),
+            Field::Site => self.site,
         }
     }
 }

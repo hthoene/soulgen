@@ -9,7 +9,14 @@
 
 use std::fmt::Debug;
 
-use soulgen_noise::hash::mix64;
+use soulgen_noise::hash::{self, mix64};
+
+use crate::block::BlockId;
+use crate::field::{ColumnSample, FieldSet, WorldModel};
+use crate::object::{Extent, Ground, LargeObject, OBJECT_PARAMS, Object};
+use crate::role::Bounds;
+use crate::sculpt::{Aabb, Blend, SCULPTURE_PARAMS, Sculpt, Sculpture};
+use crate::tree::{Canvas, Layer};
 
 /// A platform-independent hash of a sequence of values, by their bits.
 #[derive(Debug, Clone, Copy)]
@@ -99,6 +106,178 @@ pub fn assert_golden(name: &str, actual: u64, golden: u64) {
         "golden \"{name}\" changed: {actual:#018x} (was {golden:#018x}); \
          if the change is deliberate, update the golden and say so in the commit"
     );
+}
+
+/// A sculpt of balls at given places, for tests of sculpts and the terrain: each sculpture's
+/// `params` are its centre and radius.
+#[derive(Debug, Clone, Default)]
+pub struct Ball(pub Vec<Sculpture>);
+
+impl Ball {
+    /// A ball sculpture around `center` with `radius` (blocks).
+    pub fn sculpture(center: [f32; 3], radius: f32, blend: Blend) -> Sculpture {
+        let mut params = [0.0; SCULPTURE_PARAMS];
+        params[..3].copy_from_slice(&center);
+        params[3] = radius;
+        Sculpture {
+            bounds: Aabb {
+                min: center.map(|c| c - radius - 1.0),
+                max: center.map(|c| c + radius + 1.0),
+            },
+            blend,
+            seed: 0,
+            params,
+        }
+    }
+}
+
+impl Sculpt for Ball {
+    fn name(&self) -> &'static str {
+        "ball"
+    }
+
+    fn sculptures(&self, area: Bounds, _: &dyn WorldModel, found: &mut dyn FnMut(Sculpture)) {
+        for s in &self.0 {
+            if s.bounds.columns().overlaps(&area) {
+                found(*s);
+            }
+        }
+    }
+
+    fn shape(&self, s: &Sculpture, pos: [f32; 3]) -> f32 {
+        let d = (0..3).map(|a| (pos[a] - s.params[a]).powi(2)).sum::<f32>();
+        s.params[3] - d.sqrt()
+    }
+}
+
+/// Large objects for tests and demos of [`crate::object`]: giant toadstools, a stem standing on
+/// the model's ground under a wavy domed cap, wider than the populate step reaches. Each
+/// object's `params` are the ground height at its centre and the radius of its cap.
+#[derive(Debug, Clone)]
+pub struct Toadstool {
+    /// The columns of the stems' centres.
+    pub at: Vec<[i32; 2]>,
+    /// The radius of the caps, in blocks (at least 4).
+    pub radius: i32,
+    /// The block of the stems.
+    pub stem: BlockId,
+    /// The block of the caps.
+    pub cap: BlockId,
+}
+
+impl Toadstool {
+    /// How far its stem reaches below the ground at its centre, at most: down a slope.
+    const ROOT: i32 = 16;
+}
+
+impl LargeObject for Toadstool {
+    fn name(&self) -> &'static str {
+        "toadstool"
+    }
+
+    fn objects(&self, area: [i32; 4], model: &dyn WorldModel, found: &mut dyn FnMut(Object)) {
+        let r = self.radius.max(4);
+        for &[x, z] in &self.at {
+            let reach = r + r / 4;
+            let near = Extent {
+                min: [x - reach, 0, z - reach],
+                max: [x + reach, 0, z + reach],
+            };
+            if !near.overlaps(area) {
+                continue;
+            }
+            let ground = model.column(x, z).height;
+            let base = block(ground);
+            let mut params = [0.0; OBJECT_PARAMS];
+            params[0] = ground;
+            params[1] = f32::from(i16::try_from(r).unwrap_or(i16::MAX));
+            found(Object {
+                extent: Extent {
+                    min: [near.min[0], base - Self::ROOT, near.min[2]],
+                    max: [near.max[0], base + 3 * r, near.max[2]],
+                },
+                seed: hash::at2(0x70ad, x, z),
+                params,
+            });
+        }
+    }
+
+    fn draw(&self, object: &Object, ground: &Ground<'_>, canvas: &mut Canvas<'_, '_>) {
+        let Some([x0, z0, x1, z1]) = object.extent.within(canvas.clip()) else {
+            return;
+        };
+        let e = &object.extent;
+        let (r, base) = (object.params[1], block(object.params[0]));
+        let (cx, cz) = (
+            i32::midpoint(e.min[0], e.max[0]),
+            i32::midpoint(e.min[2], e.max[2]),
+        );
+        let crown = base + 2 * block(r);
+        let phase = hash::unit(object.seed);
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let (dx, dz) = (f64::from(x - cx), f64::from(z - cz));
+                let d = dx.hypot(dz);
+                if d <= f64::from(r) / 4.0 {
+                    let floor = ground
+                        .height(x, z)
+                        .map_or(base, block)
+                        .max(base - Self::ROOT);
+                    for y in floor..crown {
+                        canvas.place(x, y, z, self.stem, Layer::Log);
+                    }
+                }
+                // The cap's rim waves around it: five lobes, turned by the object's seed.
+                let angle = dz.atan2(dx) + std::f64::consts::TAU * phase;
+                let rim = f64::from(r) * (1.0 + 0.2 * (5.0 * angle).sin());
+                if d <= rim {
+                    let top =
+                        crown + block32((1.0 - (d / rim).powi(2)).sqrt() * f64::from(r) * 0.7);
+                    for y in (top - 2).max(crown)..=top {
+                        canvas.place(x, y, z, self.cap, Layer::Log);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The block holding height `y`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights stay far inside i32"
+)]
+fn block(y: f32) -> i32 {
+    y.floor() as i32
+}
+
+/// The block holding `v`, from a 64-bit value.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "heights stay far inside i32"
+)]
+fn block32(v: f64) -> i32 {
+    v.floor() as i32
+}
+
+/// A world model whose ground lies flat at the given height, for tests that need one.
+#[derive(Debug, Clone, Copy)]
+pub struct FlatModel(pub i16);
+
+impl WorldModel for FlatModel {
+    fn sea_level(&self) -> i32 {
+        63
+    }
+
+    fn landform_name(&self, _: u16) -> Option<&str> {
+        None
+    }
+
+    fn sample(&self, positions: &[[i32; 2]], _: FieldSet, out: &mut [ColumnSample]) {
+        for o in out.iter_mut().take(positions.len()) {
+            o.height = f32::from(self.0);
+        }
+    }
 }
 
 /// Checks that `f` gives every position the same value whether the positions are visited in

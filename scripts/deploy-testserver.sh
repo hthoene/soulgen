@@ -20,6 +20,8 @@ mkdir -p "$stage/plugins/soulshale-distant" "$stage/plugins/soulgen"
 cp "$src/target/release-fast/soulshale" "$stage/"
 cp "$distant_src/plugin.toml" \
     "$distant_src/target/release-fast/libsoulshale_distant.so" "$stage/plugins/soulshale-distant/"
+# The settings the plugin ships, so install.sh can bring the server's config.toml up to date.
+cp "$distant_src/config.toml" "$stage/plugins/soulshale-distant/config.shipped.toml"
 cp "$root/crates/soulgen-plugin/plugin.toml" \
     "$root/target/release/libsoulgen_plugin.so" "$stage/plugins/soulgen/"
 cp "$root"/scripts/testserver/{install.sh,control.py,soulshale.service} "$stage/"

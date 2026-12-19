@@ -5,19 +5,23 @@
 //! interpolated between, through the per-thread lattice cache: each lattice point is computed
 //! once and shared by all density functions and batches that reach it, whichever chunk they
 //! generate, and by the water hook ([`water`]). The terrain is a height field: solid below the
-//! model's height, air above.
+//! model's height, air above; the model's sculpts change its 3D density inside their bounds.
+//! Each lattice point also caches whether a sculpture reaches its cell, so only those cells
+//! look for sculptures and pay for their shapes.
 
 use std::sync::Arc;
 
 use soulgen_core::density::{Density, Grid, Role};
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
+use soulgen_core::role::Bounds;
 use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, with_scratch};
+use soulgen_core::sculpt::Placed;
 
 use crate::model::Model;
 
 mod water;
 
-pub(crate) use water::WaterHook;
+pub(crate) use water::{WaterHook, WaterSeal};
 
 /// The column fields the density functions and the water hook read, in cache order (at most
 /// [`LATTICE_FIELDS`]).
@@ -35,7 +39,10 @@ pub(crate) const FIELDS: [Field; 8] = [
 pub(crate) const HEIGHT: usize = 0;
 pub(crate) const WATER_LEVEL: usize = 6;
 pub(crate) const RIVER: usize = 7;
-const _: () = assert!(FIELDS.len() <= LATTICE_FIELDS);
+/// The lattice value after [`FIELDS`]: 1 where a sculpture's bounds reach the lattice cell
+/// (the columns from the point to the next one along X and Z), else 0.
+const SCULPTED: usize = FIELDS.len();
+const _: () = assert!(SCULPTED < LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
@@ -102,10 +109,35 @@ impl ModelDensity {
         let height = v.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1);
         for (i, o) in (0..).zip(out.iter_mut()) {
             let depth = height - crate::as_f32(grid.coordinate(1, i));
-            let slope = if depth < 0.0 { AIR_SLOPE } else { SOLID_SLOPE };
-            *o = (depth * slope).clamp(min, max);
+            *o = terrain_density(depth).clamp(min, max);
         }
     }
+
+    /// [`Self::column`] of the terrain at column `[x, z]`, changed by the sculptures `placed`.
+    fn sculpted_column(
+        &self,
+        grid: &Grid,
+        at: [i32; 2],
+        v: f32,
+        placed: &[Placed],
+        out: &mut [f32],
+    ) {
+        let (min, max) = self.bounds();
+        let height = v.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1);
+        let sculpts = self.model.sculpts();
+        let (x, z) = (crate::as_f32(at[0]), crate::as_f32(at[1]));
+        for (i, o) in (0..).zip(out.iter_mut()) {
+            let y = crate::as_f32(grid.coordinate(1, i));
+            let depth = sculpts.depth(placed, [x, y, z], height - y);
+            *o = terrain_density(depth).clamp(min, max);
+        }
+    }
+}
+
+/// The terrain density `depth` blocks below the ground (negative: above it).
+#[inline(always)]
+fn terrain_density(depth: f32) -> f32 {
+    depth * if depth < 0.0 { AIR_SLOPE } else { SOLID_SLOPE }
 }
 
 impl Density for ModelDensity {
@@ -133,9 +165,11 @@ impl Density for ModelDensity {
             return;
         }
         let field = self.field();
+        let terrain = self.role == Role::Terrain;
         let mut columns = out.chunks_exact_mut(cy);
         with_scratch(|scratch| {
-            let cache = scratch.lattice();
+            let (cache, placed) = scratch.lattice_and_sculptures();
+            let mut collected = false;
             for z in 0..grid.count[2] {
                 let bz = grid.coordinate(2, z);
                 for x in 0..grid.count[0] {
@@ -143,13 +177,25 @@ impl Density for ModelDensity {
                     let (i, j) = (bx >> LATTICE_SHIFT, bz >> LATTICE_SHIFT);
                     let mut point = |di: i32, dj: i32| {
                         let at = [i + di, j + dj];
-                        cache.get_or_fill(self.owner, at, |values| fill(&self.model, at, values))
-                            [field]
+                        let p = cache
+                            .get_or_fill(self.owner, at, |values| fill(&self.model, at, values));
+                        (p[field], p[SCULPTED] != 0.0)
                     };
-                    let v = [point(0, 0), point(1, 0), point(0, 1), point(1, 1)];
-                    if let Some(out) = columns.next() {
-                        let (dx, dz) = (bx - (i << LATTICE_SHIFT), bz - (j << LATTICE_SHIFT));
-                        self.column(grid, bilinear(v, dx, dz), out);
+                    let (v0, sculpted) = point(0, 0);
+                    let v = [v0, point(1, 0).0, point(0, 1).0, point(1, 1).0];
+                    let Some(out) = columns.next() else { continue };
+                    let (dx, dz) = (bx - (i << LATTICE_SHIFT), bz - (j << LATTICE_SHIFT));
+                    let v = bilinear(v, dx, dz);
+                    if terrain && sculpted {
+                        if !collected {
+                            placed.clear();
+                            let model = &*self.model;
+                            model.sculpts().collect(columns_of(grid), model, placed);
+                            collected = true;
+                        }
+                        self.sculpted_column(grid, [bx, bz], v, placed, out);
+                    } else {
+                        self.column(grid, v, out);
                     }
                 }
             }
@@ -192,7 +238,18 @@ pub(crate) fn lattice_point(
     })
 }
 
-/// Computes the [`FIELDS`] of lattice point `at` (in lattice units).
+/// The rectangle of columns `grid` covers.
+fn columns_of(grid: &Grid) -> Bounds {
+    let last = |axis: usize| f64::from(grid.coordinate(axis, grid.count[axis].saturating_sub(1)));
+    Bounds {
+        x0: f64::from(grid.min[0]),
+        z0: f64::from(grid.min[2]),
+        x1: last(0),
+        z1: last(2),
+    }
+}
+
+/// Computes the [`FIELDS`] of lattice point `at` (in lattice units) and [`SCULPTED`].
 fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
     let mut sample = [ColumnSample::default()];
     model.sample(
@@ -202,6 +259,17 @@ fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
     );
     for (o, field) in values.iter_mut().zip(FIELDS) {
         *o = sample[0].get(field);
+    }
+    let sculpts = model.sculpts();
+    if !sculpts.is_empty() {
+        let [x, z] = at.map(|c| f64::from(c << LATTICE_SHIFT));
+        let cell = Bounds {
+            x0: x,
+            z0: z,
+            x1: x + f64::from(LATTICE),
+            z1: z + f64::from(LATTICE),
+        };
+        values[SCULPTED] = f32::from(u8::from(sculpts.reach(cell, model)));
     }
 }
 
@@ -264,5 +332,70 @@ mod tests {
         assert!(terrain[0] > 0.0);
         densities[1].sample(&point(height[0].ceil() as i32 + 1), &mut terrain);
         assert!(terrain[0] < 0.0);
+    }
+
+    /// A sculpture changes the terrain density inside its bounds only, never the surface, and
+    /// batches agree with single positions.
+    #[test]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::float_cmp,
+        reason = "test heights and indices are small; values must stay exactly as they were"
+    )]
+    fn sculptures_change_the_terrain_inside_their_bounds() {
+        use soulgen_core::sculpt::{Blend, Sculpts};
+        use soulgen_core::testing::Ball;
+
+        let (model, plain) = densities_of(7);
+        let ground = model.column(-32, 1008).height;
+        let y = -64 + 8 * ((ground as i32 + 60 + 64) / 8);
+        let center = [-32.0, crate::as_f32(y), 1008.0];
+        let ball = Ball::sculpture(center, 12.0, Blend::Add);
+        let config = crate::config::schema()
+            .resolve(DEFAULT_PRESET, None)
+            .unwrap();
+        let sculpted = Model::new(&config, WorldSeed::new(7))
+            .unwrap()
+            .with_sculpts(Sculpts::new(vec![Box::new(Ball(vec![ball]))]));
+        let sculpted = densities(&Arc::new(sculpted), ColumnOwner::unique());
+        let grid = Grid {
+            min: [-48, -64, 992],
+            step: [4, 8, 4],
+            count: [9, 49, 9],
+        };
+        let sample = |density: &dyn Density| {
+            let mut out = vec![0.0; grid.len()];
+            density.sample(&grid, &mut out);
+            out
+        };
+        assert_eq!(sample(&*plain[0]), sample(&*sculpted[0]), "surface");
+        let (before, after) = (sample(&*plain[1]), sample(&*sculpted[1]));
+        let mut changed = 0;
+        for (k, (b, a)) in before.iter().zip(&after).enumerate() {
+            let (yi, column) = (k % 49, k / 49);
+            let pos = [
+                grid.coordinate(0, (column % 9) as u32),
+                grid.coordinate(1, yi as u32),
+                grid.coordinate(2, (column / 9) as u32),
+            ]
+            .map(crate::as_f32);
+            if ball.bounds.contains(pos) && a != b {
+                assert!(a > b, "{pos:?}");
+                changed += 1;
+            } else {
+                assert_eq!(a, b, "{pos:?}");
+            }
+        }
+        assert!(changed > 20, "{changed}");
+        let mut one = [0.0];
+        let at = Grid {
+            min: [-32, y, 1008],
+            step: [1, 1, 1],
+            count: [1, 1, 1],
+        };
+        sculpted[1].sample(&at, &mut one);
+        assert_eq!(one[0], 12.0 * SOLID_SLOPE);
+        assert_eq!(after[(4 * 9 + 4) * 49 + ((y + 64) / 8) as usize], one[0]);
     }
 }

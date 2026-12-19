@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use soulgen_config::{Options, Problems, Schema};
-use soulgen_core::field::{ColumnSample, FieldSet};
+use soulgen_core::field::{ClimateSample, ColumnSample, FieldSet};
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::testing::FieldHash;
@@ -31,6 +31,12 @@ impl WorldModel for Stub {
         for o in out.iter_mut().take(positions.len()) {
             *o = ColumnSample {
                 height: 70.0,
+                // A savanna's climate: warm and dry (only termite mounds ask).
+                climate: ClimateSample {
+                    temperature: 0.3,
+                    humidity: -0.5,
+                    ..ClimateSample::default()
+                },
                 ..ColumnSample::default()
             };
         }
@@ -48,6 +54,7 @@ fn only(kind: Kind) -> NatureConfig {
         (3, &mut config.spires),
         (4, &mut config.arches),
         (5, &mut config.scree),
+        (6, &mut config.mounds),
     ] {
         options.frequency = 11.0;
     }
@@ -61,7 +68,7 @@ fn pipeline(plot: &Plot, config: &NatureConfig, landform: &'static str, trees: b
     pipeline.add_hook(hook.unwrap());
     if trees {
         let trees = TreesConfig::default();
-        let hook = crate::flora::build(&trees, SEED, &plot.names, clearings).unwrap();
+        let hook = crate::flora::build(&trees, SEED, &plot.names, clearings, None).unwrap();
         pipeline.add_hook(hook.unwrap());
     }
     pipeline
@@ -119,7 +126,7 @@ fn hash(plot: &Plot) -> u64 {
 }
 
 /// Each kind on a landform and biome it suits: `(kind, landform, biome, terraces)`.
-const CASES: [(Kind, &str, &str, bool); 7] = [
+const CASES: [(Kind, &str, &str, bool); 8] = [
     (
         Kind::Boulders,
         "mountains",
@@ -132,6 +139,7 @@ const CASES: [(Kind, &str, &str, bool); 7] = [
     (Kind::Spire, "mesas", "badlands", false),
     (Kind::Arch, "mesas", "desert", false),
     (Kind::Scree, "mountains", "snowy_slopes", true),
+    (Kind::Mounds, "plains", "savanna", false),
 ];
 
 #[test]
@@ -241,6 +249,96 @@ fn no_rock_grows_in_water_or_on_structures() {
         // The western half is water, the structure's chunk stays untouched.
         assert!(pos.x >= PLOT / 2, "rock in the water at {x}, {z}");
         assert_ne!(pos, structure);
+    }
+}
+
+#[test]
+fn rock_grows_among_vanilla_vegetation_and_every_kind_gets_its_share() {
+    // Wildflowers, bamboo and bared coal ore all over the ground: natural, not a structure.
+    let plot = || {
+        let mut plot = bare("bamboo_jungle", false);
+        let flowers = plot
+            .names
+            .block_id("minecraft:wildflowers[facing=north,flower_amount=3]")
+            .0;
+        let bamboo = plot
+            .names
+            .block_id("minecraft:bamboo[age=1,leaves=large,stage=0]")
+            .0;
+        let ore = plot.names.block_id("minecraft:coal_ore").0;
+        let surface = usize::try_from(SURFACE).unwrap();
+        for chunk in plot.chunks.values_mut() {
+            for i in (0..256).step_by(3) {
+                chunk.blocks[(surface + 1) * 256 + i] = flowers;
+            }
+            for i in (1..256).step_by(7) {
+                chunk.blocks[surface * 256 + i] = ore;
+                chunk.blocks[(surface + 1) * 256 + i] = 0;
+            }
+            for i in (2..256).step_by(11) {
+                for y in 1..=6 {
+                    chunk.blocks[(surface + y) * 256 + i] = bamboo;
+                }
+            }
+        }
+        plot
+    };
+    let before = plot();
+    let mut after = plot();
+    let pipeline = pipeline(&after, &only(Kind::Boulders), "mountains", false);
+    let inner = after.inner();
+    after.populate(&pipeline, inner);
+    let bamboo = after
+        .names
+        .block_id("minecraft:bamboo[age=1,leaves=large,stage=0]")
+        .0;
+    let changed = changes(&before, &after);
+    let rock: BTreeSet<[i32; 3]> = changed
+        .iter()
+        .filter(|&(_, &b)| {
+            after
+                .names
+                .block_name(b)
+                .is_some_and(|n| n.contains("stone"))
+        })
+        .map(|(&p, _)| p)
+        .collect();
+    assert!(rock.len() > 100, "{} rock blocks", rock.len());
+    // No bamboo is left standing on the rock.
+    for [x, y, z] in &rock {
+        let chunk = &after.chunks[&ChunkPos {
+            x: x.div_euclid(16),
+            z: z.div_euclid(16),
+        }];
+        let i = (usize::try_from(y + 1).unwrap() * 16 + usize::try_from(z.rem_euclid(16)).unwrap())
+            * 16
+            + usize::try_from(x.rem_euclid(16)).unwrap();
+        assert_ne!(chunk.blocks[i], bamboo, "bamboo on rock at {x} {y} {z}");
+    }
+
+    // Every rock feature at its highest frequency: the kinds that come last are drawn too.
+    let mut config = NatureConfig::default();
+    for (_, options) in config.features() {
+        assert!(options.enabled);
+    }
+    for options in [
+        &mut config.boulders,
+        &mut config.erratics,
+        &mut config.tors,
+        &mut config.spires,
+        &mut config.arches,
+        &mut config.scree,
+    ] {
+        options.frequency = 11.0;
+    }
+    let sites = Sites::new(&config, 9, Arc::new(Stub("mesas")));
+    let kinds: BTreeSet<&str> = (-10..10)
+        .flat_map(|gz| (-10..10).map(move |gx| (gx, gz)))
+        .filter_map(|(gx, gz)| sites.site(gx, gz))
+        .map(|s| s.kind.name())
+        .collect();
+    for kind in ["boulders", "spires", "arches", "scree"] {
+        assert!(kinds.contains(kind), "{kind} missing in {kinds:?}");
     }
 }
 

@@ -109,7 +109,7 @@ impl Plot {
         seed: WorldSeed,
     ) -> soulgen_core::Result<Pipeline> {
         let mut pipeline = Pipeline::default();
-        if let Some(hook) = build(config, seed, &self.names, None)? {
+        if let Some(hook) = build(config, seed, &self.names, None, None)? {
             pipeline.add_hook(hook);
         }
         Ok(pipeline)

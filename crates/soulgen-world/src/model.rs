@@ -4,13 +4,15 @@
 //! Per column: continents give continentalness and the base height, climate the biome inputs,
 //! the landforms add their blended shapes, structure sites level the ground where Vanilla's
 //! surface structures may start, hydrology sets the water level, carves valleys and
-//! lowers the ridges input along rivers.
+//! lowers the ridges input along rivers. Its sculpts add 3D shapes to the terrain density
+//! ([`crate::terrain`]), not to the fields.
 
 use soulgen_config::Config;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::role::{
     Bounds, Climate, ColumnContext, Continents, Hydrology, Land, WaterBodies,
 };
+use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
 use crate::hydrology::{Drainage, RiversConfig};
@@ -31,6 +33,9 @@ const SHAPED: FieldSet = FieldSet::of(&[
     Field::Ridges,
 ]);
 
+/// Only the structure sites: neither climate nor landforms needed.
+const SITE_ONLY: FieldSet = FieldSet::of(&[Field::Site]);
+
 /// Blocks a site's ground counts higher for the drainage, which then routes rivers around
 /// structure sites (a river whose valley a site blocks still breaks through).
 const SITE_OBSTACLE_BLOCKS: f32 = 24.0;
@@ -41,9 +46,11 @@ pub struct Model {
     sea_level: i32,
     continents: Box<dyn Continents>,
     climate: Box<dyn Climate>,
+    glades: Option<climate::Glades>,
     landforms: Landforms,
     sites: Sites,
     hydrology: Box<dyn Hydrology>,
+    sculpts: Sculpts,
 }
 
 impl Model {
@@ -73,18 +80,49 @@ impl Model {
                 sea_level,
             )),
             climate: Box::new(climate::ZonedClimate::new(&climate, seed)),
+            glades: climate::Glades::new(&climate, seed),
             landforms: Landforms::new(&landforms, seed),
             sites: Sites::new(&sites, seed, sea_level),
             hydrology: Box::new(Drainage::new(&rivers, seed, sea_level)),
+            sculpts: Sculpts::default(),
         })
     }
 
+    /// The model with `sculpts` in place of its sculpts.
+    #[must_use]
+    pub fn with_sculpts(mut self, sculpts: Sculpts) -> Self {
+        self.sculpts = sculpts;
+        self
+    }
+
+    /// The sculpts: 3D shapes the terrain adds to its density.
+    pub fn sculpts(&self) -> &Sculpts {
+        &self.sculpts
+    }
+
     fn column_at(&self, x: i32, z: i32, fields: FieldSet, near: &Near) -> ColumnSample {
+        let site = if fields.contains(Field::Site) {
+            self.sites.weight(x, z, near)
+        } else {
+            0.0
+        };
+        if fields == SITE_ONLY {
+            return ColumnSample {
+                site,
+                ..ColumnSample::default()
+            };
+        }
         let at = self.context(f64::from(x), f64::from(z));
         let mut out = ColumnSample {
             climate: at.climate,
+            site,
             ..ColumnSample::default()
         };
+        if let Some(glades) = &self.glades
+            && let Some(humidity) = glades.humidity(at.x, at.z, |x, z| self.context(x, z))
+        {
+            out.climate.humidity = humidity;
+        }
         if !fields.contains_any(SHAPED) {
             return out;
         }
@@ -101,7 +139,8 @@ impl Model {
 }
 
 impl Model {
-    /// What continents and climate say about the column at `(x, z)`.
+    /// What continents and climate say about the column at `(x, z)`. Glades are not part of
+    /// it: they set only the biome input, so the drainage's rain stays as the climate makes it.
     fn context(&self, x: f64, z: f64) -> ColumnContext {
         let continent = self.continents.sample(x, z);
         ColumnContext {
@@ -157,7 +196,7 @@ impl WorldModel for Model {
     }
 
     fn sample(&self, positions: &[[i32; 2]], fields: FieldSet, out: &mut [ColumnSample]) {
-        let shaped = fields.contains_any(SHAPED);
+        let shaped = fields.contains_any(SHAPED.with(Field::Site));
         let (mut near, mut near_chunk) = (Near::default(), None);
         for ([x, z], o) in positions.iter().zip(out) {
             let chunk = (x >> 4, z >> 4);

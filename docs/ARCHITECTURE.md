@@ -165,14 +165,28 @@ flowchart TB
 - **Depth and width**: from the river's flow (its catchment, weighted by rainfall), growing
   with its square root: small streams 2–4 blocks wide and 2–3 deep, big rivers 20–40 wide and
   8–12 deep in a wider valley with a floodplain. Configurable in `[rivers]`.
+- **Courses**: river nodes wander sideways with a slow noise and are smoothed along the river
+  (upstream: the tributary with the most flow), so courses lose the lattice's steps. Each reach
+  is a Hermite curve whose tangents are shared at the nodes (Catmull-Rom: from the main
+  tributary to the receiver), swung by a meander that vanishes at both ends: wide on flat
+  land, none on steep land, never tighter than the river is wide (`soulgen_core::course`).
 - **Water levels**: Minecraft water is flat. A river is a chain of flat reaches; gentle slopes
   become one-block steps (small rapids), drops above the waterfall threshold become waterfalls
-  with a plunge pool. Below sea level the built-in aquifer fills the channel with the sea.
+  with a plunge pool: the level holds until the fall and drops at once, the valley walls step
+  down with it. Below sea level the built-in aquifer fills the channel with the sea.
+- **Water**: the noise hook cuts each channel to its bed along the exact course (the terrain's
+  4-block lattice only hints at narrow streams), fills it to the river's level, fills lakes and
+  channel edges where the terrain lies below the water, and marks water above a step in the
+  level for post-processing (S3), so rapids and waterfalls flow when the chunk is full.
 - **Lakes**: depressions the flood fills that are large and deep enough (smaller ones are cut
   open and drain as rivers); their level is the outlet's height, lowered to the land sampled
   along their shore, and their shoreline follows the terrain. River levels are likewise kept
   below the land sampled along each reach, so water stands above the ground nowhere.
-- **Mouths**: the river widens into an estuary at the coast; deltas are a later option.
+- **Mouths**: the river widens into an estuary at the coast (`rivers.estuary_widening`).
+  Where its level is near the sea's, neither banks nor channel floors raise the ground, so
+  the mouth opens into the sea instead of behind thin dams; deltas are a later option.
+- **Valley shapes** of neighbouring reaches meet in a smooth minimum, and floodplains bend
+  into their walls, so valleys have no creases or sharp edges.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
   chooses `river` / `frozen_river` there.
 - **Cost**: a default continent plan has about 30k lattice nodes (12 bytes each, about

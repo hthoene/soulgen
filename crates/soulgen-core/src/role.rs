@@ -98,6 +98,8 @@ pub trait Landform: Send + Sync + fmt::Debug {
 pub trait Land: Sync {
     /// The column at block `(x, z)` and its ground height (continents and landforms).
     fn column(&self, x: f64, z: f64) -> (ColumnContext, f32);
+    /// The continent cell of block `(x, z)` ([`ContinentSample::cell`]), cheaply.
+    fn cell(&self, x: f64, z: f64) -> [i32; 2];
     /// See [`Continents::land_bounds`].
     fn land_bounds(&self, cell: [i32; 2]) -> Option<Bounds>;
 }
@@ -114,25 +116,36 @@ pub struct WaterSample {
     pub carve: f32,
 }
 
-/// A straight piece of a river between two nodes of its continent's drainage lattice; the
-/// water flows from `from` to `to`.
+/// A piece of a river between two nodes of its continent's drainage lattice; the water flows
+/// from `from` to `to` along a curved course ([`crate::course`]).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Reach {
     /// Upstream end, block `[x, z]`.
     pub from: [f64; 2],
     /// Downstream end, block `[x, z]`.
     pub to: [f64; 2],
+    /// The course's direction at `from` and at `to` (Hermite tangents, blocks per whole
+    /// reach). Reaches meeting at a node share its tangent, so a river bends smoothly.
+    pub tangent: [[f64; 2]; 2],
+    /// How far the course swings sideways from its smooth line, blocks: to the left of the flow
+    /// where positive. The swing vanishes towards both ends.
+    pub meander: f32,
+    /// Whether the course swings to both sides in turn (an S) instead of once.
+    pub s_bend: bool,
     /// Water level (Y of the surface) at `from` and at `to`; never rising downstream.
     pub level: [f32; 2],
-    /// Width of the channel, blocks.
-    pub width: f32,
+    /// Width of the channel at `from` and at `to`, blocks: wider at a mouth (an estuary).
+    pub width: [f32; 2],
     /// Depth of the channel's middle below the water level, blocks.
     pub depth: f32,
     /// Strahler order: 1 for streams without tributaries, rising where two of the same order
     /// meet.
     pub order: u8,
-    /// Whether the water drops more than the waterfall threshold along the reach.
-    pub waterfall: bool,
+    /// Where along the course (`0..1`) the water falls from `level[0]` to `level[1]` at once as
+    /// a waterfall; `None` where it descends evenly (in one-block steps: small rapids).
+    pub fall: Option<f32>,
+    /// How much deeper than the channel the plunge pool below a waterfall is, blocks.
+    pub pool: f32,
 }
 
 /// A lake: where the drainage fills a depression up to its outlet.

@@ -29,11 +29,12 @@ use std::sync::Arc;
 use soulgen_config::Config;
 use soulgen_core::block::Resolver;
 use soulgen_core::pipeline::Pipeline;
+use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
-/// natural features, the trees, which switch Vanilla's off through feature rules, and its spawn
-/// finder.
+/// hook that fills rivers and lakes with water, the natural features, the trees, which switch
+/// Vanilla's off through feature rules, and its spawn finder.
 pub fn build(
     config: &Config,
     seed: WorldSeed,
@@ -43,10 +44,12 @@ pub fn build(
         .section::<spawn::SpawnConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let model = Arc::new(model::Model::new(config, seed)?);
+    let owner = ColumnOwner::unique();
     let mut pipeline = Pipeline::default();
-    for density in terrain::densities(&model) {
+    for density in terrain::densities(&model, owner) {
         pipeline.add_density(density);
     }
+    pipeline.add_hook(Box::new(terrain::WaterHook::new(&model, owner, resolver)?));
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;

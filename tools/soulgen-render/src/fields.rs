@@ -392,6 +392,9 @@ const ORDER_COLORS: [Rgb; 4] = [
 const LAKE: Rgb = [40, 120, 220];
 const WATERFALL: Rgb = [255, 70, 60];
 
+/// Pieces each reach's course is drawn with.
+const COURSE_STEPS: u32 = 8;
+
 /// The river network: reaches drawn by their width (at least a pixel) and coloured by order
 /// over the shaded height, lakes and the sea, waterfalls marked.
 fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> Canvas {
@@ -419,12 +422,20 @@ fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> 
     reaches.sort_by_key(|r| r.order);
     for reach in &reaches {
         let color = ORDER_COLORS[usize::from(reach.order.clamp(1, 4)) - 1];
-        let radius = (f64::from(reach.width) * 0.5 / s).max(0.6);
-        stroke(&mut map, pixel(reach.from), pixel(reach.to), radius, color);
+        let mut last = reach.from;
+        for k in 1..=COURSE_STEPS {
+            let t = f64::from(k) / f64::from(COURSE_STEPS);
+            let next = reach.point(t);
+            let radius = (reach.width_at(t) * 0.5 / s).max(0.6);
+            stroke(&mut map, pixel(last), pixel(next), radius, color);
+            last = next;
+        }
     }
-    for reach in reaches.iter().filter(|r| r.waterfall) {
-        let (x, y) = pixel(reach.from);
-        stroke(&mut map, (x, y), (x, y), 2.5, WATERFALL);
+    for reach in &reaches {
+        if let Some(fall) = reach.fall {
+            let (x, y) = pixel(reach.point(f64::from(fall)));
+            stroke(&mut map, (x, y), (x, y), 2.5, WATERFALL);
+        }
     }
     let mut rows: Vec<(Rgb, String)> = ORDER_COLORS
         .iter()
@@ -436,7 +447,7 @@ fn rivers(fields: &FieldMaps, model: &dyn WorldModel, request: &Request<'_>) -> 
         WATERFALL,
         format!(
             "waterfalls {}",
-            reaches.iter().filter(|r| r.waterfall).count()
+            reaches.iter().filter(|r| r.waterfall()).count()
         ),
     ));
     rows.push((BACKGROUND, format!("reaches {}", reaches.len())));

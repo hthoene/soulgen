@@ -495,6 +495,27 @@ waterfall, in blocks.
 
 Type `f64`, default `6.0`, range `1.0..=64.0`.
 
+### `rivers.plunge_pool_depth_blocks`
+
+How deep the plunge pool below a waterfall gets at most, blocks below the river's
+bed: 40 % of the fall's height, at least 2.
+
+Type `f64`, default `8.0`, range `0.0..=24.0`.
+
+### `rivers.meander`
+
+How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
+sideways by up to twice their width (a quarter of a lattice spacing at most).
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `rivers.estuary_widening`
+
+How much wider a river gets where it meets the sea, as a share of its width: its
+estuary.
+
+Type `f64`, default `1.5`, range `0.0..=4.0`.
+
 ### `rivers.min_lake_depth_blocks`
 
 Shallowest lake, in blocks: shallower depressions are cut open and drain.

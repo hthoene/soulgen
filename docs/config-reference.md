@@ -2940,6 +2940,93 @@ Trees per chunk in the grove, at least.
 
 Type `f64`, default `4.0`, range `0.0..=16.0`.
 
+### `trees.paths`
+
+Paths through jungles and the undergrowth they wind through.
+
+Table (`PathsOptions`).
+
+### `trees.paths.enabled`
+
+Whether jungles get paths and undergrowth.
+
+Type `bool`, default `true`.
+
+### `trees.paths.biomes`
+
+The biomes with paths and undergrowth.
+
+Type `Vec<String>`, default `["minecraft:jungle", "minecraft:bamboo_jungle", "minecraft:sparse_jungle"]`.
+
+### `trees.paths.spacing`
+
+Mean distance between the junctions of the network, in blocks.
+
+Type `i32`, default `44`, range `32..=512`.
+
+### `trees.paths.links`
+
+Share of neighbouring junctions joined by a path, `0..=1`; it varies in slow waves.
+Below about 0.5 the network falls apart into separate trails.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `trees.paths.width`
+
+Mean width of the tread, in blocks.
+
+Type `f64`, default `2.4`, range `1.0..=6.0`.
+
+### `trees.paths.meander`
+
+How far paths swing out from a straight line, as a share of their length.
+
+Type `f64`, default `0.22`, range `0.0..=0.4`.
+
+### `trees.paths.clearance`
+
+How far trunks keep from the edge of a path, in blocks; giants on buttress roots
+keep 4 more.
+
+Type `i32`, default `1`, range `0..=8`.
+
+### `trees.paths.clearings`
+
+Whether junctions lie in the jungle's clearings where a cell holds one, so that paths
+lead through the glades.
+
+Type `bool`, default `true`.
+
+### `trees.paths.tread`
+
+The blocks of the tread, mixed in patches.
+
+Type `Vec<TreadBlock>`, default `[{ block = "minecraft:coarse_dirt", share = 0.35 }, { block = "minecraft:podzol[snowy=false]", share = 0.25 }, { block = "minecraft:rooted_dirt", share = 0.15 }, { block = "minecraft:moss_block", share = 0.15 }, { block = "minecraft:gravel", share = 0.1 }]`.
+
+### `trees.paths.tread[].block`
+
+The block state, e.g. `minecraft:coarse_dirt`.
+
+Type `String`, default `""`.
+
+### `trees.paths.tread[].share`
+
+Its share of the tread, relative to the other blocks'.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `trees.paths.border`
+
+Share of the border of a path with a fern or bush, `0..=1`.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `trees.paths.undergrowth`
+
+Share of the open forest floor of the biomes with a fern or bush, `0..=1`.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
 ### `trees.oak`
 
 Oaks: round crowns on spreading branches, broad old giants; fallen trunks.

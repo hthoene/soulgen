@@ -123,9 +123,9 @@ soulgen_config::options! {
     /// chooses each biome, and how large biomes are.
     pub struct ClimateConfig {
         /// How much larger biomes are than Vanilla's, as a factor of their width: 1 gives
-        /// Vanilla's sizes, 6 biomes six times as wide (36 times the area). The nearest
+        /// Vanilla's sizes, 3 biomes three times as wide (nine times the area). The nearest
         /// biome of each kind is about this factor farther away than in Vanilla.
-        pub biome_scale: f64 = 6.0, 0.5..=12.0;
+        pub biome_scale: f64 = 3.0, 0.5..=12.0;
     }
 }
 

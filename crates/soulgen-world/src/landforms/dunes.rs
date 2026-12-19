@@ -93,7 +93,7 @@ impl Landform for Dunes {
         };
         let tall = (0.55 + 0.7 * stretched(&self.heights, at.x, at.z)).clamp(0.15, 1.0);
         // Smaller towards the edge of the sea: no wall where the weight changes.
-        let height = self.height * tall * self.presence(at, &site);
+        let height = self.height * tall * smoothstep(0.0, 0.5, self.presence(at, &site));
         crate::to_f32(height * dune)
     }
 }

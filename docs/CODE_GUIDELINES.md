@@ -156,9 +156,10 @@ Hot paths are density functions, hooks and everything they call per position or 
   gets a comment in the root `Cargo.toml` saying why, and passes `cargo deny check`.
 - Versions are set once in `[workspace.dependencies]`.
 - Only `soulgen-plugin` depends on Soulshale (`soulshale-plugin`). It comes from Soulshale's
-  `soulgen-integration` branch (`dev` plus SoulGen's open Soulshale PRs), so SoulGen never
-  waits for a merge: `scripts/soulshale-integration.sh` rebuilds that branch when a PR changes,
-  then `cargo update -p soulshale-plugin`. Once all are released: crates.io again.
+  `dev` branch until a Soulshale release has the plugin API SoulGen needs; then crates.io
+  again. `cargo update -p soulshale-plugin` moves the pin in `Cargo.lock` to the latest `dev`.
+  SoulGen never waits for a Soulshale PR to be merged: while one it needs is open, the
+  dependency points at a Soulshale branch that merges the open PR branches into `dev`.
 
 ## 15. Provenance
 

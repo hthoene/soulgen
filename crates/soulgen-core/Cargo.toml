@@ -11,3 +11,8 @@ soulgen-noise.workspace = true
 
 [lints]
 workspace = true
+
+# Micro benchmarks of the caches and scratch: `cargo bench -p soulgen-core`.
+[[bench]]
+name = "core"
+harness = false

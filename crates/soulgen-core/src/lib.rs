@@ -7,12 +7,16 @@
 //! - [`pipeline`]: one world's density functions and hooks, shared by every generation thread.
 //! - [`block`]: block and biome ids resolved once, by name, from whoever hosts the pipeline.
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
+//! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
+//!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
+//! - [`testing`]: golden and determinism test helpers.
 //!
 //! The crate knows nothing of Soulshale: the plugin adapts it, the tools run it directly.
 
 #![forbid(unsafe_code)]
 
 pub mod block;
+pub mod cache;
 pub mod chunk;
 pub mod density;
 pub mod error;
@@ -20,6 +24,8 @@ pub mod headless;
 pub mod hook;
 pub mod pipeline;
 pub mod pos;
+pub mod scratch;
 pub mod seed;
+pub mod testing;
 
 pub use error::{Error, Result};

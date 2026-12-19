@@ -452,13 +452,20 @@ Type `f64`, default `1.0`, range `0.0..=8.0`.
 
 Height of one step (a scarp and the rise behind it), in blocks.
 
-Type `f64`, default `40.0`, range `8.0..=96.0`.
+Type `f64`, default `48.0`, range `8.0..=96.0`.
 
 ### `landforms.escarpments.scarp`
 
 Share of a step that is the steep scarp; the rest rises gently behind it.
 
-Type `f64`, default `0.7`, range `0.2..=1.0`.
+Type `f64`, default `0.75`, range `0.2..=1.0`.
+
+### `landforms.escarpments.scarp_blocks`
+
+Width of a scarp, in blocks: narrow ones are cliff bands of bare rock, wide ones
+grassy slopes.
+
+Type `f64`, default `10.0`, range `4.0..=64.0`.
 
 ### `landforms.escarpments.size_blocks`
 
@@ -627,6 +634,51 @@ bed: 40 % of the fall's height, at least 2.
 
 Type `f64`, default `8.0`, range `0.0..=24.0`.
 
+### `rivers.cascades`
+
+Share of waterfalls dropping at least two steps that step down as terraced cascades,
+a pool below each fall, `0..=1`.
+
+Type `f64`, default `0.6`, range `0.0..=1.0`.
+
+### `rivers.cascade_step_blocks`
+
+Height of each fall of a terraced cascade, in blocks.
+
+Type `f64`, default `4.0`, range `2.0..=32.0`.
+
+### `rivers.hanging_valleys`
+
+Share of streams joining a much bigger river that keep their height: hanging valleys
+whose water falls into the main valley, `0..=1`.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `rivers.river_islands`
+
+Share of calm reaches of wide rivers that flow around an island, `0..=1`.
+
+Type `f64`, default `0.2`, range `0.0..=1.0`.
+
+### `rivers.braided`
+
+Share of stretches of rivers on moderate slopes (below mountains) that braid into
+channels between gravel bars, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `rivers.oxbows`
+
+Share of wide meander bends with an oxbow lake beside them, `0..=1`.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `rivers.deltas`
+
+Share of big rivers reaching the sea over low land that fan out into a delta, `0..=1`.
+
+Type `f64`, default `0.7`, range `0.0..=1.0`.
+
 ### `rivers.meander`
 
 How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
@@ -666,6 +718,54 @@ Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for
 default continent).
 
 Type `u32`, default `8`, range `1..=64`.
+
+## `[lakes]`
+
+Lakes in closed basins at their own level, beside the drainage's lakes (`[rivers]`):
+ponds, mountain tarns, kettle lakes in lake districts and crater lakes. Each spacing is
+the mean distance between basins of the kind where they are most common; regions vary.
+
+### `lakes.enabled`
+
+Whether basins are generated.
+
+Type `bool`, default `true`.
+
+### `lakes.pond_spacing_blocks`
+
+Mean distance between ponds in wet land, blocks; dry land has fewer, swamps more.
+
+Type `u32`, default `96`, range `48..=2048`.
+
+### `lakes.tarn_spacing_blocks`
+
+Mean distance between tarns in high land, blocks.
+
+Type `u32`, default `384`, range `128..=4096`.
+
+### `lakes.district_spacing_blocks`
+
+Mean distance between kettle lakes inside lake districts, blocks.
+
+Type `u32`, default `176`, range `128..=2048`.
+
+### `lakes.districts`
+
+Share of cool and temperate land that lies in lake districts, `0..=1`.
+
+Type `f64`, default `0.25`, range `0.0..=1.0`.
+
+### `lakes.crater_spacing_blocks`
+
+Mean distance between crater lakes, blocks.
+
+Type `u32`, default `1280`, range `1024..=16384`.
+
+### `lakes.cached_basins`
+
+Basins whose ground samples are kept in memory, about 200 bytes each.
+
+Type `u32`, default `1024`, range `64..=16384`.
 
 ## `[sites]`
 
@@ -1622,7 +1722,8 @@ Type `i32`, default `200`, range `1..=4096`.
 ### `wonders.crystal_fields`
 
 Crystal fields (fantasy, highlight): hollows with amethyst spires on calcite and
-tuff in hills and mountains; size: the width of the hollow.
+tuff, geodes cut open and a crystal grotto in the hillside beside them, in hills and
+mountains; size: the width of the hollow.
 
 Table (`KindOptions`).
 
@@ -1630,7 +1731,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.crystal_fields.frequency`
 
@@ -1653,8 +1754,9 @@ Type `i32`, default `60`, range `1..=4096`.
 
 ### `wonders.glowing_lakes`
 
-Glowing lakes (fantasy, highlight): lakes of humid land glowing at night; size: the
-width of the glowing part.
+Glowing lakes (fantasy, highlight): lakes of humid land glowing at night with sea
+pickles and glow lichen on their bed and shroomlight in their banks; size: the width
+of the glowing part.
 
 Table (`KindOptions`).
 
@@ -1662,7 +1764,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `wonders.glowing_lakes.frequency`
 
@@ -1842,6 +1944,39 @@ Type `i32`, default `600`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `1200`, range `1..=4096`.
+
+### `wonders.dripstone_grottos`
+
+Dripstone grottos (natural, highlight): a grotto dug into a slope of hills and
+mountains, opening at its foot, with dripstone, stalactites and stalagmites; size: how
+far it runs into the slope.
+
+Table (`KindOptions`).
+
+### `wonders.dripstone_grottos.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `wonders.dripstone_grottos.frequency`
+
+How often it stands where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `wonders.dripstone_grottos.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `12`, range `1..=4096`.
+
+### `wonders.dripstone_grottos.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `24`, range `1..=4096`.
 
 ### `wonders.overhangs`
 
@@ -2153,6 +2288,50 @@ How high above the sea snow patches begin in taigas and windswept biomes, blocks
 (it varies by 12 either way); snowy biomes have them at any height.
 
 Type `u32`, default `24`, range `0..=200`.
+
+### `surface.materials`
+
+Wonder surfaces: vivid strata, glacier tongues, basalt coasts, the wonders' rock.
+
+Table (`MaterialsConfig`).
+
+### `surface.materials.vivid_strata`
+
+About the share of rugged land (mountains, canyons, mesas) whose cliffs show vivid
+strata: bands of terracotta, granite, calcite, tuff and dripstone instead of the plain
+layers of their climate. 0 none.
+
+Type `f64`, default `0.4`, range `0.0..=1.0`.
+
+### `surface.materials.glaciers`
+
+About the share of the stream valleys of cold mountains that hold a glacier tongue:
+packed ice over the stream with a core of blue ice and crevasses, down to where it
+melts. 0 none.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `surface.materials.glacier_end_blocks`
+
+The lowest a glacier tongue reaches in snowy land, in blocks above the sea: many end
+up to 40 blocks higher, and in milder cold land 40 blocks higher still.
+
+Type `i32`, default `25`, range `0..=320`.
+
+### `surface.materials.basalt_coasts`
+
+About the share of the coasts of cold and temperate land where hexagonal basalt
+columns step into the sea (a fantasy element: times the fantasy intensity, none
+without fantasy). 0 none.
+
+Type `f64`, default `0.12`, range `0.0..=1.0`.
+
+### `surface.materials.wonders`
+
+Whether wonders wear their rock: volcanoes tuff slopes, basalt flows and a blackstone
+crater, hot springs calcite sinter, the sea stacks of cool coasts basalt columns.
+
+Type `bool`, default `true`.
 
 ## `[spawn]`
 

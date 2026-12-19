@@ -8,20 +8,28 @@
 //! jittered nodes) and gives the water level of rivers and lakes.
 //!
 //! Each reach runs along a curved, meandering course ([`soulgen_core::course`]) that widens
-//! into an estuary at the sea; where its water drops far, it falls at once as a waterfall into
-//! a plunge pool, and the valley walls step down with it.
+//! into an estuary at the sea; where its water drops far, it falls as a waterfall into a plunge
+//! pool or steps down a terraced cascade, and the valley walls step down with it. Some reaches
+//! take a special [`Form`]: an island, gravel braids, an oxbow lake beside a bend, a delta
+//! fanning out to the sea. Beside the drainage, [`basins`] hold ponds, tarns, kettle lakes and
+//! crater lakes at their own levels.
 
+mod basins;
 mod plan;
 
 use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::cache::Cache;
-use soulgen_core::role::{Bounds, ColumnContext, Hydrology, Land, Reach, WaterBodies, WaterSample};
+use soulgen_core::role::{
+    Bounds, ColumnContext, Form, Hydrology, Land, Reach, WaterBodies, WaterSample,
+};
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::{Fractal, FractalParams};
 
-use plan::{Kind, Plan, Settings};
+use basins::Basins;
+pub use basins::LakesConfig;
+use plan::{Forms, Kind, Plan, Settings};
 
 /// Steps of the scan for continent cells in an area, blocks: cells are far larger.
 const CELL_SCAN_BLOCKS: f64 = 1024.0;
@@ -39,6 +47,16 @@ const BLEND_BLOCKS: f64 = 6.0;
 /// Width of the raised bank beside a channel, blocks: holds the water where the land beside
 /// the river lies lower than its level.
 const BANK_BLOCKS: f64 = 2.0;
+/// River width from which reaches may take a form shaping land beyond their valley (oxbow lakes
+/// and deltas), and how far that reaches from their upstream node, blocks.
+const FORM_WIDTH: f32 = 5.0;
+const FORM_BLOCKS: f64 = 200.0;
+/// A delta: where along its reach it begins (`0..1`), how far it fans out as a share of the
+/// reach's length, its half angle, and the width of its edge, blocks.
+const DELTA_APEX: f64 = 0.3;
+const DELTA_LENGTH: f64 = 2.2;
+const DELTA_SPREAD: f64 = 0.65;
+const DELTA_EDGE: f64 = 16.0;
 
 soulgen_config::options! {
     /// Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys
@@ -80,6 +98,23 @@ soulgen_config::options! {
         /// How deep the plunge pool below a waterfall gets at most, blocks below the river's
         /// bed: 40 % of the fall's height, at least 2.
         pub plunge_pool_depth_blocks: f64 = 8.0, 0.0..=24.0;
+        /// Share of waterfalls dropping at least two steps that step down as terraced cascades,
+        /// a pool below each fall, `0..=1`.
+        pub cascades: f64 = 0.6, 0.0..=1.0;
+        /// Height of each fall of a terraced cascade, in blocks.
+        pub cascade_step_blocks: f64 = 4.0, 2.0..=32.0;
+        /// Share of streams joining a much bigger river that keep their height: hanging valleys
+        /// whose water falls into the main valley, `0..=1`.
+        pub hanging_valleys: f64 = 0.4, 0.0..=1.0;
+        /// Share of calm reaches of wide rivers that flow around an island, `0..=1`.
+        pub river_islands: f64 = 0.2, 0.0..=1.0;
+        /// Share of stretches of rivers on moderate slopes (below mountains) that braid into
+        /// channels between gravel bars, `0..=1`.
+        pub braided: f64 = 0.25, 0.0..=1.0;
+        /// Share of wide meander bends with an oxbow lake beside them, `0..=1`.
+        pub oxbows: f64 = 0.35, 0.0..=1.0;
+        /// Share of big rivers reaching the sea over low land that fan out into a delta, `0..=1`.
+        pub deltas: f64 = 0.7, 0.0..=1.0;
         /// How much rivers meander on flat land: 0 keeps their courses smooth, 1 swings them
         /// sideways by up to twice their width (a quarter of a lattice spacing at most).
         pub meander: f64 = 0.8, 0.0..=1.0;
@@ -132,6 +167,7 @@ pub(crate) struct Drainage {
     shape: Shape,
     /// Plans by continent cell; `None` for cells without land.
     plans: Cache<[i32; 2], Option<Plan>>,
+    basins: Basins,
 }
 
 /// How a river shapes the columns around it.
@@ -144,7 +180,12 @@ struct Shape {
 }
 
 impl Drainage {
-    pub(crate) fn new(config: &RiversConfig, seed: WorldSeed, sea_level: i32) -> Self {
+    pub(crate) fn new(
+        config: &RiversConfig,
+        lakes: &LakesConfig,
+        seed: WorldSeed,
+        sea_level: i32,
+    ) -> Self {
         let f = crate::to_f32;
         Self {
             enabled: config.enabled,
@@ -165,6 +206,16 @@ impl Drainage {
                 meander: f(config.meander),
                 estuary: f(config.estuary_widening),
                 pool: f(config.plunge_pool_depth_blocks),
+                valley_slope: f(config.valley_slope),
+                forms: Forms {
+                    cascade_step: f(config.cascade_step_blocks),
+                    cascades: f(config.cascades),
+                    hanging_valleys: f(config.hanging_valleys),
+                    islands: f(config.river_islands),
+                    braided: f(config.braided),
+                    oxbows: f(config.oxbows),
+                    deltas: f(config.deltas),
+                },
             },
             shape: Shape {
                 valley_slope: config.valley_slope,
@@ -179,6 +230,7 @@ impl Drainage {
                 ),
             },
             plans: Cache::new(usize::try_from(config.cached_plans).unwrap_or(8)),
+            basins: Basins::new(lakes, seed, sea_level),
         }
     }
 
@@ -202,7 +254,11 @@ impl Hydrology for Drainage {
             return self.sea();
         }
         match &*self.plan(at.continent.cell, land) {
-            Some(plan) => column(plan, &self.shape, at.x, at.z, ground),
+            Some(plan) => {
+                let mut out = column(plan, &self.shape, at.x, at.z, ground);
+                self.basins.shape(at, ground, plan, land, &mut out);
+                out
+            }
             None => self.sea(),
         }
     }
@@ -265,6 +321,10 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     }
     // The lowest valley floor and channel bed of the reaches nearby, and the highest bank.
     let (mut valley_floor, mut bed, mut bank) = (shaped, f64::INFINITY, f64::NEG_INFINITY);
+    // The water of oxbow lakes and delta channels nearby: their floor and level.
+    let mut beside: Option<(f64, f32)> = None;
+    // The highest ground a delta builds out into the sea.
+    let mut built = f64::NEG_INFINITY;
     // Valley walls rise from the water, never below the sea: they meet the ground in reach.
     let rise = (shaped - f64::from(plan.sea_level()) - 1.0).max(0.0) / shape.valley_slope;
     let widen = 1.0 + f64::from(plan.estuary());
@@ -279,12 +339,38 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
             let from = plan.position_at(ni, nj);
             let half = f64::from(node.width()) * 0.5 * widen;
             let near = valley(shape, half).min(3.0 * half + BANK_BLOCKS + rise) + longest;
-            if (from[0] - x) * (from[0] - x) + (from[1] - z) * (from[1] - z) > near * near {
+            let far = if node.width() >= FORM_WIDTH {
+                near.max(FORM_BLOCKS + longest)
+            } else {
+                near
+            };
+            let d2 = (from[0] - x) * (from[0] - x) + (from[1] - z) * (from[1] - z);
+            if d2 > far * far {
                 continue;
             }
             let Some(reach) = plan.reach_at(ni, nj, *node) else {
                 continue;
             };
+            let water = match reach.form {
+                Form::Oxbow => oxbow(&reach, x, z, shaped),
+                Form::Delta => delta(&reach, sea, x, z, shaped),
+                Form::Plain | Form::Island | Form::Braided => None,
+            };
+            if let Some((ground, water)) = water {
+                if ground > shaped {
+                    built = built.max(ground);
+                } else {
+                    valley_floor = valley_floor.min(ground);
+                }
+                if let Some((floor, level)) = water
+                    && beside.is_none_or(|(f, _)| floor < f)
+                {
+                    beside = Some((floor, level));
+                }
+            }
+            if d2 > near * near {
+                continue;
+            }
             let Some(cut) = reach_cut(&reach, shape, x, z, shaped) else {
                 continue;
             };
@@ -310,13 +396,129 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     // Channels and banks hold the water even where the land lies lower, except in a lake.
     // Near the sea's level, the sea holds the water: channels only deepen the ground there.
     let at_sea = bed.is_finite() && out.level < sea + MOUTH_BLOCKS;
-    let height = match (lake.is_some() || at_sea, bed.is_finite()) {
+    let mut height = match (lake.is_some() || at_sea, bed.is_finite()) {
         (true, _) => valley_floor.min(bed),
         (false, true) => bed,
         (false, false) => valley_floor.max(bank),
     };
+    // Deltas build land out into the sea; oxbow lakes and delta channels lie beside the
+    // rivers, below their banks.
+    if !bed.is_finite() && !bank.is_finite() && lake.is_none() {
+        height = height.max(built);
+        if let Some((floor, level)) = beside {
+            height = height.min(floor);
+            out.level = level;
+        }
+    }
     out.carve = ground - crate::to_f32(height);
     out
+}
+
+/// The land beside oxbow `reach` at `(x, z)` with `ground`: lowered to a flat floodplain around
+/// a crescent lake on the outside of its bend, the meander the river has cut off. `None` far
+/// from it; else the ground and, in the lake, its floor and level.
+fn oxbow(reach: &Reach, x: f64, z: f64, ground: f64) -> Option<(f64, Option<(f64, f32)>)> {
+    let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
+    let length = (dx * dx + dz * dz).sqrt();
+    if length <= 0.0 {
+        return None;
+    }
+    // Outwards from the bend: to the side the course swings to.
+    let side = f64::from(reach.meander.signum());
+    let normal = [dz / length * side, -dx / length * side];
+    let width = reach.width_at(0.5);
+    let radius = (1.5 * width + 8.0).clamp(14.0, 40.0);
+    let thick = (0.8 * width).clamp(8.0, 12.0);
+    let apex = reach.point(0.5);
+    let off = 1.5 * width + BANK_BLOCKS + 6.0 + radius + 0.5 * thick;
+    let center = [apex[0] + normal[0] * off, apex[1] + normal[1] * off];
+    let (vx, vz) = (x - center[0], z - center[1]);
+    let d = (vx * vx + vz * vz).sqrt();
+    let outer = radius + 0.5 * thick + 12.0;
+    if d >= outer {
+        return None;
+    }
+    let level = reach.level_at(0.5);
+    let flat = shore(level);
+    let ground = ground + (ground.min(flat) - ground) * smoothstep(outer, outer - 10.0, d);
+    // The crescent opens towards the river, where the river cut through its neck.
+    let facing = if d > 0.0 {
+        -(vx * normal[0] + vz * normal[1]) / d
+    } else {
+        1.0
+    };
+    let half = 0.5 * thick * smoothstep(0.55, 0.2, facing);
+    let r = (d - radius).abs();
+    let water = (r < half).then(|| {
+        let depth = (0.5 * f64::from(reach.depth) + 1.0).clamp(2.0, 4.0);
+        let s = r / half;
+        (f64::from(level) - 1.0 - depth * (1.0 - s * s), level)
+    });
+    Some((ground, water))
+}
+
+/// The land of delta `reach` at `(x, z)` with `ground` (the sea at `sea`): levelled just above
+/// the sea in a fan from the reach out into the shallow sea, with channels branching through
+/// it whose floors lie below the sea. `None` outside the fan; else the ground and, in a channel, its
+/// floor and the sea's level.
+fn delta(
+    reach: &Reach,
+    sea: f32,
+    x: f64,
+    z: f64,
+    ground: f64,
+) -> Option<(f64, Option<(f64, f32)>)> {
+    let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
+    let length = (dx * dx + dz * dz).sqrt();
+    if length <= 0.0 {
+        return None;
+    }
+    let [ax, az] = reach.point(DELTA_APEX);
+    let (ux, uz) = (dx / length, dz / length);
+    let (rx, rz) = (x - ax, z - az);
+    let u = rx * ux + rz * uz;
+    let v = rx * uz - rz * ux;
+    let extent = DELTA_LENGTH * length;
+    if u <= 0.0 || u >= extent {
+        return None;
+    }
+    let half = 0.5 * f64::from(reach.width[0]);
+    let fan = u * DELTA_SPREAD.tan() + half;
+    if v.abs() >= fan + DELTA_EDGE {
+        return None;
+    }
+    let sea64 = f64::from(sea);
+    let w = smoothstep(fan + DELTA_EDGE, fan, v.abs())
+        * smoothstep(0.0, 0.2 * extent, u)
+        * smoothstep(extent, 0.8 * extent, u);
+    // Low land is levelled just above the sea, and the shallow sea before it filled up to there:
+    // the delta grows out into the sea, not where it is deep.
+    let shelf = smoothstep(sea64 - 14.0, sea64 - 4.0, ground);
+    let ground = ground + (sea64 + 1.0 - ground) * w * shelf.max(f64::from(ground > sea64 + 1.0));
+    // Distributaries fan out from the apex, each wandering.
+    let seed = reach.seed();
+    // An odd number of channels: the middle one continues the river.
+    let channels = 3 + 2 * (seed % 2);
+    let mut water = None;
+    if u > 0.15 * extent {
+        let wide = (0.45 * half).max(2.0) * (1.0 - 0.4 * u / extent);
+        for k in 0..channels {
+            let h = soulgen_noise::hash::mix64(seed ^ k);
+            #[expect(clippy::cast_precision_loss, reason = "a handful of channels")]
+            let share = k as f64 / (channels - 1) as f64;
+            let jitter = 0.15 * (soulgen_noise::hash::unit(h) - 0.5);
+            let angle = DELTA_SPREAD * 0.85 * (2.0 * share - 1.0 + jitter);
+            let phase =
+                soulgen_noise::hash::unit(soulgen_noise::hash::mix64(h)) * std::f64::consts::TAU;
+            let line = u * angle.tan() + 0.1 * u * (u / 18.0 + phase).sin();
+            let s = (v - line).abs() / wide;
+            if s < 1.0 && w > 0.5 {
+                let floor = sea64 - 1.0 - 2.0 * (1.0 - s * s);
+                water = Some(water.map_or(floor, |f: f64| f.min(floor)));
+            }
+        }
+    }
+    Some((ground, water.map(|floor| (floor, sea))))
 }
 
 /// The ground at `(x, z)` shaped by a lake nearby: a basin at least a block below its level
@@ -440,6 +642,12 @@ fn soft_ramp(v: f64, k: f64) -> f64 {
     } else {
         (v + k) * (v + k) / (4.0 * k)
     }
+}
+
+/// Ground height of a shore beside still water at `level`: its top block lies level with the
+/// water's top block, so reeds and other plants that need water beside their soil grow there.
+fn shore(level: f32) -> f64 {
+    f64::from(level).floor() - 0.5
 }
 
 /// 0 at `edge0`, 1 at `edge1`, smooth between (either order).

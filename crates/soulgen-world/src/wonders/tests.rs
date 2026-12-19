@@ -79,6 +79,7 @@ fn set(config: &mut WondersConfig, name: &str, options: KindOptions) {
         "floating_archipelago" => &mut config.floating_archipelago,
         "caldera_lake" => &mut config.caldera_lake,
         "great_canyon" => &mut config.great_canyon,
+        "dripstone_grottos" => &mut config.dripstone_grottos,
         other => panic!("unknown kind {other}"),
     };
     *slot = options;
@@ -116,6 +117,9 @@ fn defaults_are_valid_and_stand_the_built_kinds() {
         "giant_trees",
         "mushroom_forests",
         "world_tree",
+        "crystal_fields",
+        "glowing_lakes",
+        "dripstone_grottos",
     ];
     let defaults = wonders(&config, &FantasyConfig::default());
     for (kind, options) in config.kinds() {

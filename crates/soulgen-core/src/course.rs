@@ -1,8 +1,11 @@
 //! The course of a river along a [`Reach`]: a Hermite curve between its nodes, swung sideways
-//! by a meander, with the width, water level, waterfall and plunge pool along it. A pure
-//! function of the reach, so every chunk and tile that sees a reach sees the same river.
+//! by a meander, with the width, water level, waterfalls and plunge pools along it, and the
+//! islands or gravel bars of its [`Form`]. A pure function of the reach, so every chunk and
+//! tile that sees a reach sees the same river.
 
-use crate::role::{Bounds, Reach};
+use soulgen_noise::hash::{at2, mix64, unit};
+
+use crate::role::{Bounds, Form, Reach};
 
 /// Straight pieces a course is measured with: about 6 blocks each on a default lattice, closer
 /// than a meander bends.
@@ -10,6 +13,16 @@ pub const SEGMENTS: usize = 16;
 
 /// Peak of [`s_swing`]'s polynomial before scaling: its value at `t ≈ 0.28`.
 const S_PEAK: f64 = 0.017_88;
+/// Where along a reach the last fall of a terraced cascade lies, `0..1`.
+pub const LAST_FALL: f64 = 0.85;
+/// How much wider a river gets around an island at most, as a share of its width.
+const ISLAND_WIDENING: f64 = 1.0;
+/// How much wider a braided river gets at most, as a share of its width.
+const BRAID_WIDENING: f64 = 1.4;
+/// A braided river's depth, as a share of the reach's.
+const BRAID_DEPTH: f64 = 0.5;
+/// Size of a braided river's gravel bars along the flow and across it, blocks.
+const BAR_BLOCKS: [f64; 2] = [32.0, 9.0];
 
 /// A reach's course as points along it, for finding the nearest point of a column.
 #[derive(Debug, Clone, Copy)]
@@ -30,10 +43,13 @@ pub struct Channel {
     pub half_width: f64,
     /// The water level there.
     pub level: f32,
-    /// The channel's floor (or the plunge pool's) if the column lies in the water, else `None`.
+    /// The channel's floor (or the plunge pool's) if the column lies in the channel, else
+    /// `None`. Above `level` on islands and gravel bars.
     pub bed: Option<f64>,
     /// Whether the column lies in a plunge pool below a waterfall.
     pub pool: bool,
+    /// The water level above the waterfall whose pool the column lies in, else `level`.
+    pub upper: f32,
 }
 
 impl Reach {
@@ -56,20 +72,59 @@ impl Reach {
         ]
     }
 
-    /// The water level at `t`: falling evenly, or all at once at a waterfall.
+    /// The water level at `t`: falling evenly, or at once at each waterfall.
     pub fn level_at(&self, t: f64) -> f32 {
         let [a, b] = self.level;
-        match self.fall {
-            Some(fall) if t < f64::from(fall) => a,
-            Some(_) => b,
+        match self.falls_above(t) {
+            Some(n) => self.step_level(n),
+            None if self.fall.is_some() => a,
             None => a + (b - a) * narrow(t),
         }
     }
 
-    /// The channel's width at `t`, blocks.
+    /// The channel's width at `t`, blocks: wider around islands and in braided reaches.
     pub fn width_at(&self, t: f64) -> f64 {
         let [a, b] = self.width.map(f64::from);
-        a + (b - a) * t * t
+        (a + (b - a) * t * t) * (1.0 + self.widening() * bulge(t))
+    }
+
+    /// Where along the course the waterfall `k` (from 0) lies.
+    pub fn fall_at(&self, k: u8) -> Option<f64> {
+        let first = f64::from(self.fall?);
+        let steps = self.steps.max(1);
+        if k >= steps {
+            return None;
+        }
+        let gap = (LAST_FALL - first).max(0.0) / f64::from(steps - 1).max(1.0);
+        Some(first + gap * f64::from(k))
+    }
+
+    /// How many waterfalls lie at or above `t` along the course, `None` if none.
+    fn falls_above(&self, t: f64) -> Option<u8> {
+        let mut n = None;
+        for k in 0..self.steps.max(1) {
+            match self.fall_at(k) {
+                Some(at) if at <= t => n = Some(k + 1),
+                _ => break,
+            }
+        }
+        n
+    }
+
+    /// The water level below the `n`th waterfall (0: above the first).
+    fn step_level(&self, n: u8) -> f32 {
+        let [a, b] = self.level;
+        let share = f32::from(n) / f32::from(self.steps.max(1));
+        a + (b - a) * share.min(1.0)
+    }
+
+    /// How much wider the channel gets in the middle of the reach, as a share of its width.
+    fn widening(&self) -> f64 {
+        match self.form {
+            Form::Island => ISLAND_WIDENING,
+            Form::Braided => BRAID_WIDENING,
+            Form::Plain | Form::Oxbow | Form::Delta => 0.0,
+        }
     }
 
     /// Whether the water falls as a waterfall along the reach.
@@ -98,7 +153,7 @@ impl Reach {
 
     /// The widest the channel or its plunge pool reaches from the course's middle line, blocks.
     pub fn reach_blocks(&self) -> f64 {
-        let widest = f64::from(self.width[0].max(self.width[1]));
+        let widest = f64::from(self.width[0].max(self.width[1])) * (1.0 + self.widening());
         widest.max(self.pool_radius())
     }
 
@@ -110,22 +165,20 @@ impl Reach {
         if x < b.x0 - pad || x > b.x1 + pad || z < b.z0 - pad || z > b.z1 + pad {
             return None;
         }
-        let (distance, t) = course.nearest(x, z);
+        let (side, t) = course.nearest_signed(x, z);
+        let distance = side.abs();
         let half_width = self.width_at(t) * 0.5;
         let pool = self.pool_at(t, x, z);
         if distance >= half_width + margin && pool.is_none() {
             return None;
         }
         let level = self.level_at(t);
-        let bed = if distance < half_width {
-            let s = distance / half_width;
-            Some(f64::from(level) - f64::from(self.depth) * (1.0 - s * s))
-        } else {
-            None
-        };
-        let (level, bed) = match pool {
-            Some(floor) => (self.level[1], Some(bed.map_or(floor, |b| b.min(floor)))),
-            None => (level, bed),
+        let bed = (distance < half_width).then(|| self.bed(t, side, half_width, level));
+        let (level, upper, bed) = match pool {
+            Some((floor, level, upper)) => {
+                (level, upper, Some(bed.map_or(floor, |b| b.min(floor))))
+            }
+            None => (level, level, bed),
         };
         Some(Channel {
             t,
@@ -134,7 +187,55 @@ impl Reach {
             level,
             bed,
             pool: pool.is_some(),
+            upper,
         })
+    }
+
+    /// The channel's floor at `t`, `side` blocks beside the course's middle line (left of the
+    /// flow where positive) inside a channel `2 half` wide with water at `level`.
+    fn bed(&self, t: f64, side: f64, half: f64, level: f32) -> f64 {
+        let (level, depth) = (f64::from(level), f64::from(self.depth));
+        let s = side.abs() / half;
+        let parabola = |depth: f64| level - depth * (1.0 - s * s);
+        match self.form {
+            Form::Island => {
+                // The island grows from the channel's floor in the middle of the widening; two
+                // arms of about the river's width run on either side of it.
+                let island = half / (1.0 + ISLAND_WIDENING) * ((bulge(t) - 0.3) / 0.7).max(0.0);
+                let d = side.abs();
+                if d < island {
+                    let u = d / island;
+                    level - 0.5 + 3.5 * (1.0 - u * u).sqrt()
+                } else if island > 0.0 {
+                    let u = (d - island) / (half - island);
+                    level - 0.5 - (depth - 0.5) * (std::f64::consts::PI * u).sin()
+                } else {
+                    parabola(depth)
+                }
+            }
+            Form::Braided => {
+                // Gravel bars stretched along the flow rise just above the water.
+                let floor = parabola(depth * BRAID_DEPTH);
+                let length = ((self.to[0] - self.from[0]).powi(2)
+                    + (self.to[1] - self.from[1]).powi(2))
+                .sqrt();
+                let n = bars(
+                    self.seed(),
+                    t * length / BAR_BLOCKS[0],
+                    side / BAR_BLOCKS[1],
+                );
+                let fade =
+                    ((0.85 - s) / 0.15).clamp(0.0, 1.0) * ((bulge(t) - 0.2) / 0.3).clamp(0.0, 1.0);
+                let bar = level - 1.0 + 14.0 * (n - 0.5);
+                floor.max(floor + (bar.min(level + 2.0) - floor) * fade)
+            }
+            Form::Plain | Form::Oxbow | Form::Delta => parabola(depth),
+        }
+    }
+
+    /// A number of the reach for its noise: the same for every chunk that sees it.
+    pub fn seed(&self) -> u64 {
+        mix64(self.from[0].to_bits() ^ self.from[1].to_bits().rotate_left(29))
     }
 
     /// Radius of the plunge pool, blocks (0 without a waterfall).
@@ -145,21 +246,23 @@ impl Reach {
         0.6 * f64::from(self.width[0]) + 3.0
     }
 
-    /// The pool's floor at `(x, z)` at `t` along the course, if the column lies in it: a bowl
-    /// just below the fall, as deep as [`Reach::pool`] below the channel's floor in its middle.
-    fn pool_at(&self, t: f64, x: f64, z: f64) -> Option<f64> {
-        let fall = f64::from(self.fall?);
-        if t < fall {
-            return None;
-        }
+    /// The pool at `(x, z)` at `t` along the course, if the column lies in one: a bowl just
+    /// below the last fall above `t`, as deep as [`Reach::pool`] below the channel's floor in
+    /// its middle. Its floor, its water level and the level above its fall.
+    fn pool_at(&self, t: f64, x: f64, z: f64) -> Option<(f64, f32, f32)> {
+        let n = self.falls_above(t)?;
+        let fall = self.fall_at(n - 1)?;
         let radius = self.pool_radius();
         let length = ((self.to[0] - self.from[0]).powi(2) + (self.to[1] - self.from[1]).powi(2))
             .sqrt()
             .max(1.0);
         let [cx, cz] = self.point((fall + 0.5 * radius / length).min(1.0));
         let d2 = ((cx - x) * (cx - x) + (cz - z) * (cz - z)) / (radius * radius);
+        let level = self.step_level(n);
         (d2 < 1.0).then(|| {
-            f64::from(self.level[1]) - f64::from(self.depth) - f64::from(self.pool) * (1.0 - d2)
+            let floor =
+                f64::from(level) - f64::from(self.depth) - f64::from(self.pool) * (1.0 - d2);
+            (floor, level, self.step_level(n - 1))
         })
     }
 
@@ -178,7 +281,13 @@ impl Course {
     /// The distance from `(x, z)` to the course's middle line, and where along it (`0..=1`)
     /// the nearest point lies.
     pub fn nearest(&self, x: f64, z: f64) -> (f64, f64) {
-        let (mut best, mut at) = (f64::INFINITY, 0.0);
+        let (side, t) = self.nearest_signed(x, z);
+        (side.abs(), t)
+    }
+
+    /// [`Course::nearest`] with the distance signed: positive to the left of the flow.
+    pub fn nearest_signed(&self, x: f64, z: f64) -> (f64, f64) {
+        let (mut best, mut at, mut left) = (f64::INFINITY, 0.0, true);
         for (i, pair) in (0_u32..).zip(self.points.windows(2)) {
             let ([ax, az], [bx, bz]) = (pair[0], pair[1]);
             let (dx, dz) = (bx - ax, bz - az);
@@ -193,10 +302,39 @@ impl Course {
             if d2 < best {
                 best = d2;
                 at = (f64::from(i) + s) / segments();
+                // Left of the flow as the meander's swing: towards (dz, -dx).
+                left = dz * (x - ax) - dx * (z - az) > 0.0;
             }
         }
-        (best.sqrt(), at)
+        let distance = best.sqrt();
+        (if left { distance } else { -distance }, at)
     }
+}
+
+/// 0 at both ends of a reach, 1 in its middle, with zero slope at the ends: how far a reach
+/// widens around an island or for braids.
+fn bulge(t: f64) -> f64 {
+    let s = (std::f64::consts::PI * t.clamp(0.0, 1.0)).sin();
+    s * s
+}
+
+/// Smooth value noise in `0..1` for a braided river's bars at `(u, v)` (in bar sizes).
+fn bars(seed: u64, u: f64, v: f64) -> f64 {
+    let (fu, fv) = (u.floor(), v.floor());
+    let (su, sv) = (smooth(u - fu), smooth(v - fv));
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "bar cells along one reach are few"
+    )]
+    let (iu, iv) = (fu as i32, fv as i32);
+    let at = |du: i32, dv: i32| unit(at2(seed, iu + du, iv + dv));
+    let a = at(0, 0) + (at(1, 0) - at(0, 0)) * su;
+    let b = at(0, 1) + (at(1, 1) - at(0, 1)) * su;
+    a + (b - a) * sv
+}
+
+fn smooth(t: f64) -> f64 {
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// `t` narrowed so the water keeps its level near both nodes, where reaches meet and join.
@@ -230,7 +368,9 @@ mod tests {
             depth: 3.0,
             order: 1,
             fall: Some(0.5),
+            steps: 1,
             pool: 4.0,
+            form: Form::Plain,
         }
     }
 
@@ -255,5 +395,44 @@ mod tests {
         assert_eq!(c.level, 70.0);
         assert!(c.bed.unwrap() < 67.0 - 2.0);
         assert!(r.channel(&course, 32.0, 40.0, 2.0).is_none());
+    }
+
+    /// A terraced cascade steps down evenly from fall to fall, each into its own pool, and
+    /// a river island stands above the water between two arms.
+    #[test]
+    fn cascades_step_down_and_islands_split_the_river() {
+        let r = Reach {
+            meander: 0.0,
+            fall: Some(0.25),
+            steps: 3,
+            ..reach()
+        };
+        let levels: Vec<f32> = [0.2, 0.3, 0.6, 0.9]
+            .iter()
+            .map(|&t| r.level_at(t))
+            .collect();
+        assert!(
+            levels.iter().zip(&levels[1..]).all(|(a, b)| a > b),
+            "{levels:?}"
+        );
+        assert!((levels[1] - (80.0 - 10.0 / 3.0)).abs() < 1e-3, "{levels:?}");
+        assert_eq!(levels[3], 70.0);
+        let course = r.course();
+        let below = r.point(r.fall_at(1).unwrap() + 0.02);
+        let c = r.channel(&course, below[0], below[1], 0.0).unwrap();
+        assert!(c.pool && c.upper > c.level, "{c:?}");
+        let island = Reach {
+            fall: None,
+            meander: 0.0,
+            width: [16.0, 16.0],
+            form: Form::Island,
+            level: [70.0, 70.0],
+            ..reach()
+        };
+        let course = island.course();
+        let middle = island.channel(&course, 32.0, 0.0, 0.0).unwrap();
+        assert!(middle.bed.unwrap() > 70.0, "{middle:?}");
+        let arm = island.channel(&course, 32.0, 12.0, 0.0).unwrap();
+        assert!(arm.bed.unwrap() < 69.0, "{arm:?}");
     }
 }

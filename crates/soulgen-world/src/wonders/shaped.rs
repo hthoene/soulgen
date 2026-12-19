@@ -936,14 +936,10 @@ fn form_reach(form: &Form, size: i32) -> (f64, i32, f64) {
         reason = "a footprint of a shape, blocks"
     )]
     match form {
-        Form::Volcano(v) => {
-            // Trees keep off the upper cone, the forest climbs its foot.
-            let footprint = (f64::from(v.crater) + 12.0).max(0.4 * half);
-            (
-                half * (1.0 + OUTLINE_SWING) + 1.0,
-                footprint.ceil() as i32,
-                0.55 * half,
-            )
+        Form::Volcano(_) => {
+            // The whole cone: its surface is painted, trees root only where soil stays.
+            let outline = half * (1.0 + OUTLINE_SWING) + 1.0;
+            (outline, outline.ceil() as i32, 0.55 * half)
         }
         Form::Cenote(_) => {
             let outer = half * (1.0 + OPENING_SWING);

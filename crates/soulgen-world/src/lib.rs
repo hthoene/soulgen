@@ -3,7 +3,7 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
-//! [`terrain`] → [`surface`] → [`nature`] → [`flora`]; [`tuning`] adjusts the built-in
+//! [`terrain`] → [`surface`] → [`nature`] → [`flora`] → `crystals`; [`tuning`] adjusts the built-in
 //! features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
 //! of every fantasy element. [`model`] composes the
 //! first ones into the world model's 2D fields, which tools sample without a server.
@@ -14,6 +14,7 @@
 pub mod climate;
 pub mod config;
 pub mod continents;
+mod crystals;
 pub mod depth;
 pub mod fantasy;
 pub mod flora;
@@ -40,8 +41,8 @@ use soulgen_core::tree::{Clearings, Disc};
 
 /// The pipeline of a world: the world model's terrain and climate as density functions, the
 /// hooks that fill rivers and lakes with water and paint the surface, the natural features, the
-/// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms of the
-/// wonders, the plants of the surface's patches,
+/// trees, which switch Vanilla's off through feature rules, the giant trees and mushrooms, the
+/// crystal fields, glowing lakes and grottos of the wonders, the plants of the surface's patches,
 /// the ores' feature rules and its spawn finder. Trees and natural features keep off the wonders'
 /// footprints, the spawn keeps away from them.
 pub fn build(
@@ -59,6 +60,9 @@ pub fn build(
         .section::<wonders::WondersConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let (model, wonders) = world_model(config, seed)?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let wonders = wonders.any().then(|| Arc::new(wonders));
     let footprints = wonders.clone().map(|w| w as Arc<dyn Clearings>);
     let owner = ColumnOwner::unique();
@@ -78,14 +82,18 @@ pub fn build(
     }
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
-    pipeline.add_hook(Box::new(surface::SurfaceHook::new(
-        &model,
-        owner,
-        surface,
+    let materials = surface::Materials::new(
+        surface.materials.clone(),
+        fantasy.factor(),
         seed,
         resolver,
-        patches.clone(),
-    )?));
+        wonders.clone(),
+        model.sea_level(),
+    )?;
+    pipeline.add_hook(Box::new(
+        surface::SurfaceHook::new(&model, owner, surface, seed, resolver, patches.clone())?
+            .with_materials(materials),
+    ));
     if let Some(hook) = wonders::ShapedBlocks::new(&model, resolver)? {
         pipeline.add_hook(Box::new(hook));
     }
@@ -119,6 +127,9 @@ pub fn build(
     if trees.enabled
         && let Some(hook) = flora::giants::build(wonders.as_ref(), resolver, model.clone())?
     {
+        pipeline.add_hook(hook);
+    }
+    if let Some(hook) = crystals::build(wonders.as_ref(), resolver, model.clone())? {
         pipeline.add_hook(hook);
     }
     if let Some(patches) = patches {

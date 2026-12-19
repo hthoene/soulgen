@@ -46,6 +46,7 @@ use soulgen_core::tree::{Canvas, Clearings, Disc, Kinds};
 
 pub use cliffs::CliffsOptions;
 pub use gardens::{GardenKind, GardensOptions};
+pub(crate) use palette::kinds;
 pub use sites::{Kind, Site, Sites};
 
 soulgen_config::options! {

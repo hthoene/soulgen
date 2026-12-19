@@ -31,15 +31,15 @@ soulgen_config::options! {
         /// Side of the square cells, in blocks, each holding at most one garden.
         pub spacing: i32 = 512, 256..=4096;
         /// Smallest radius of a garden, in blocks.
-        pub min_radius: i32 = 28, 16..=100;
+        pub min_radius: i32 = 36, 16..=100;
         /// Largest radius of a garden, in blocks.
-        pub max_radius: i32 = 72, 16..=100;
+        pub max_radius: i32 = 90, 16..=100;
         /// Share of the cells holding a garden where the land suits one best, `0..=1`; it
         /// changes slowly across the world, from none to twice this.
         pub chance: f64 = 0.4, 0.0..=1.0;
         /// Share of the chunks in the middle of a garden holding a member, `0..=1`; fewer
         /// towards its edge.
-        pub density: f64 = 0.7, 0.05..=1.0;
+        pub density: f64 = 0.85, 0.05..=1.0;
         /// Weight of hoodoo valleys among the gardens (0: none).
         pub hoodoo_valleys: f64 = 1.0, 0.0..=4.0;
         /// Weight of stone forests.
@@ -137,8 +137,8 @@ impl GardenKind {
     const fn members(self) -> &'static [(f64, Kind, i32, i32, bool)] {
         match self {
             Self::Hoodoos => &[
-                (0.85, Kind::Spire, 6, 26, false),
-                (0.15, Kind::Spire, 8, 18, true),
+                (0.5, Kind::Spire, 6, 24, false),
+                (0.5, Kind::Spire, 7, 18, true),
             ],
             Self::StoneForest => &[
                 (0.85, Kind::Spire, 9, 30, true),
@@ -161,14 +161,14 @@ impl GardenKind {
 
 /// Suitability of each kind (in the order of [`GardenKind::ALL`]) by landform.
 const LANDFORMS: [(&str, [f64; 5]); 8] = [
-    ("plains", [0.0, 0.0, 0.0, 0.3, 1.0]),
-    ("hills", [0.0, 0.3, 0.0, 1.0, 0.6]),
-    ("mountains", [0.0, 0.5, 0.1, 0.3, 0.0]),
+    ("plains", [0.4, 0.15, 0.1, 0.3, 1.0]),
+    ("hills", [0.7, 0.4, 0.4, 1.0, 0.6]),
+    ("mountains", [0.3, 0.5, 0.3, 0.3, 0.0]),
     ("great_peaks", [0.0, 0.2, 0.0, 0.0, 0.0]),
-    ("plateaus", [0.6, 0.3, 0.6, 0.7, 0.8]),
-    ("mesas", [1.0, 0.0, 1.0, 0.0, 0.5]),
-    ("canyons", [1.0, 0.0, 0.8, 0.0, 0.3]),
-    ("karst", [0.4, 1.0, 0.5, 0.2, 0.0]),
+    ("plateaus", [0.8, 0.5, 0.7, 0.7, 0.8]),
+    ("mesas", [1.0, 0.2, 1.0, 0.0, 0.5]),
+    ("canyons", [1.0, 0.2, 0.8, 0.0, 0.3]),
+    ("karst", [0.5, 1.0, 0.6, 0.2, 0.0]),
 ];
 
 /// Wavelength of the slow change of how often cells hold a garden, in blocks.

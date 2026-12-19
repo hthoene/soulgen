@@ -174,13 +174,13 @@ soulgen_config::options! {
         /// Whether swamps get firefly groves.
         pub enabled: bool = true;
         /// Side of the square cells, in blocks, each holding at most one grove.
-        pub spacing: i32 = 224, 32..=2048;
+        pub spacing: i32 = 160, 32..=2048;
         /// Smallest radius of a grove, in blocks.
-        pub min_radius: i32 = 10, 2..=200;
+        pub min_radius: i32 = 12, 2..=200;
         /// Largest radius of a grove, in blocks.
-        pub max_radius: i32 = 24, 2..=200;
+        pub max_radius: i32 = 28, 2..=200;
         /// The biomes with firefly groves, with the share of cells holding one.
-        pub biomes: Vec<PatchBiome> = patch_biomes(&[("swamp", 0.45), ("mangrove_swamp", 0.35)]);
+        pub biomes: Vec<PatchBiome> = patch_biomes(&[("swamp", 0.5), ("mangrove_swamp", 0.4)]);
         /// Share of the ground in a grove with a firefly bush, `0..=1`; twice as many by water.
         pub bushes: f64 = 0.1, 0.0..=1.0;
         /// Share of the shallow water in a grove with a lily pad, `0..=1`.

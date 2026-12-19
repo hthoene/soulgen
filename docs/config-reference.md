@@ -1595,13 +1595,13 @@ Type `i32`, default `512`, range `256..=4096`.
 
 Smallest radius of a garden, in blocks.
 
-Type `i32`, default `28`, range `16..=100`.
+Type `i32`, default `36`, range `16..=100`.
 
 ### `nature.gardens.max_radius`
 
 Largest radius of a garden, in blocks.
 
-Type `i32`, default `72`, range `16..=100`.
+Type `i32`, default `90`, range `16..=100`.
 
 ### `nature.gardens.chance`
 
@@ -1615,7 +1615,7 @@ Type `f64`, default `0.4`, range `0.0..=1.0`.
 Share of the chunks in the middle of a garden holding a member, `0..=1`; fewer
 towards its edge.
 
-Type `f64`, default `0.7`, range `0.05..=1.0`.
+Type `f64`, default `0.85`, range `0.05..=1.0`.
 
 ### `nature.gardens.hoodoo_valleys`
 
@@ -1982,25 +1982,25 @@ Type `bool`, default `true`.
 
 Side of the square cells, in blocks, each holding at most one grove.
 
-Type `i32`, default `224`, range `32..=2048`.
+Type `i32`, default `160`, range `32..=2048`.
 
 ### `trees.fireflies.min_radius`
 
 Smallest radius of a grove, in blocks.
 
-Type `i32`, default `10`, range `2..=200`.
+Type `i32`, default `12`, range `2..=200`.
 
 ### `trees.fireflies.max_radius`
 
 Largest radius of a grove, in blocks.
 
-Type `i32`, default `24`, range `2..=200`.
+Type `i32`, default `28`, range `2..=200`.
 
 ### `trees.fireflies.biomes`
 
 The biomes with firefly groves, with the share of cells holding one.
 
-Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:swamp", chance = 0.45 }, { biome = "minecraft:mangrove_swamp", chance = 0.35 }]`.
+Type `Vec<PatchBiome>`, default `[{ biome = "minecraft:swamp", chance = 0.5 }, { biome = "minecraft:mangrove_swamp", chance = 0.4 }]`.
 
 ### `trees.fireflies.biomes[].biome`
 

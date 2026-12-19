@@ -60,6 +60,9 @@ pub fn build(
         .section::<wonders::WondersConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let (model, wonders) = world_model(config, seed)?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let wonders = wonders.any().then(|| Arc::new(wonders));
     let footprints = wonders.clone().map(|w| w as Arc<dyn Clearings>);
     let owner = ColumnOwner::unique();
@@ -79,14 +82,18 @@ pub fn build(
     }
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
-    pipeline.add_hook(Box::new(surface::SurfaceHook::new(
-        &model,
-        owner,
-        surface,
+    let materials = surface::Materials::new(
+        surface.materials.clone(),
+        fantasy.factor(),
         seed,
         resolver,
-        patches.clone(),
-    )?));
+        wonders.clone(),
+        model.sea_level(),
+    )?;
+    pipeline.add_hook(Box::new(
+        surface::SurfaceHook::new(&model, owner, surface, seed, resolver, patches.clone())?
+            .with_materials(materials),
+    ));
     let nature = config
         .section::<nature::NatureConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;

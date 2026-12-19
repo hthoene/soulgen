@@ -6,7 +6,10 @@
 use soulgen_core::role::{ColumnContext, Landform};
 use soulgen_noise::{Fractal, Warp};
 
-use super::{Build, EROSION, LandformsConfig, Member, Site, above, between, smoothstep, stretched};
+use super::{
+    Build, EROSION, LandformsConfig, Member, Site, above, between, rhythm, smoothstep, stretched,
+    uneven,
+};
 
 soulgen_config::options! {
     /// Escarpments.
@@ -36,6 +39,7 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
         occurrence: at.fractal("landform.escarpments.occurrence", 3, size * 3.0),
         surface: at.fractal("landform.escarpments.surface", 3, size / 6.0),
         warp: at.warp("landform.escarpments.warp", size / 2.0, 0.3),
+        rhythm: at.fractal("landform.escarpments.rhythm", 1, size * 2.0),
         step: options.step_blocks,
         scarp: options.scarp,
         scarp_blocks: options.scarp_blocks,
@@ -53,6 +57,8 @@ struct Escarpments {
     /// Gentle relief on the treads.
     surface: Fractal,
     warp: Warp,
+    /// Varies the heights of the steps.
+    rhythm: Fractal,
     step: f64,
     scarp: f64,
     scarp_blocks: f64,
@@ -112,7 +118,8 @@ impl Landform for Escarpments {
         };
         // The floor half a step under the land around: escarpments outweigh the landforms
         // around, so a deeper floor would sink land under the sea.
-        let rise = steps + self.scarp * scarp + (1.0 - self.scarp) * within - 0.5;
+        let rise = steps + self.scarp * scarp + (1.0 - self.scarp) * within;
+        let rise = uneven(rise, rhythm(&self.rhythm, at.x, at.z)) - 0.5;
         let surface = 3.0 * stretched(&self.surface, at.x, at.z);
         crate::to_f32((self.step * rise + surface) * (0.5 + 0.5 * site.inland))
     }

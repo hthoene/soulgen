@@ -25,6 +25,7 @@ use soulgen_core::role::{
     Bounds, ColumnContext, Form, Hydrology, Land, Reach, WaterBodies, WaterSample,
 };
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::outline::Lobes;
 use soulgen_noise::{Fractal, FractalParams};
 
 use basins::Basins;
@@ -67,6 +68,10 @@ const DELTA_APEX: f64 = 0.3;
 const DELTA_LENGTH: f64 = 2.2;
 const DELTA_SPREAD: f64 = 0.65;
 const DELTA_EDGE: f64 = 16.0;
+/// How far a delta's sides bulge and dent, as a share of its width.
+const DELTA_RAGGED: f64 = 0.15;
+/// How far an oxbow lake's bend wanders in and out, as a share of its radius.
+const OXBOW_LOBES: f64 = 0.2;
 /// How far below a river's water the land beside its channel may lie, blocks: lower, the river
 /// would run raised above the land between walls, so its water falls before.
 const PERCH_BLOCKS: f64 = 2.0;
@@ -556,6 +561,13 @@ fn oxbow(reach: &Reach, x: f64, z: f64, ground: f64) -> Option<(f64, Option<(f64
     let center = [apex[0] + normal[0] * off, apex[1] + normal[1] * off];
     let (vx, vz) = (x - center[0], z - center[1]);
     let d = (vx * vx + vz * vz).sqrt();
+    // The meander was no circle: its bend and the floodplain around it wander in and out.
+    if d >= radius * (1.0 + OXBOW_LOBES) + 0.5 * thick + 12.0 {
+        return None;
+    }
+    let seed = reach.seed();
+    let radius = radius * (1.0 + OXBOW_LOBES * Lobes::new(seed, 1, 3).towards(vx, vz));
+    let thick = thick * (0.8 + 0.2 * Lobes::new(!seed, 2, 4).towards(vx, vz));
     let outer = radius + 0.5 * thick + 12.0;
     if d >= outer {
         return None;
@@ -605,7 +617,10 @@ fn delta(
         return None;
     }
     let half = 0.5 * f64::from(reach.width[0]);
-    let fan = u * DELTA_SPREAD.tan() + half;
+    // Each side of the fan bulges and dents on its own, not along a ruler.
+    let seed = reach.seed();
+    let side = if v < 0.0 { 1 } else { 2 };
+    let fan = (u * DELTA_SPREAD.tan() + half) * (1.0 + DELTA_RAGGED * wander(seed ^ side, u));
     if v.abs() >= fan + DELTA_EDGE {
         return None;
     }
@@ -618,7 +633,6 @@ fn delta(
     let shelf = smoothstep(sea64 - 14.0, sea64 - 4.0, ground);
     let ground = ground + (sea64 + 1.0 - ground) * w * shelf.max(f64::from(ground > sea64 + 1.0));
     // Distributaries fan out from the apex, each wandering.
-    let seed = reach.seed();
     // An odd number of channels: the middle one continues the river.
     let channels = 3 + 2 * (seed % 2);
     let mut water = None;
@@ -632,7 +646,8 @@ fn delta(
             let angle = DELTA_SPREAD * 0.85 * (2.0 * share - 1.0 + jitter);
             let phase =
                 soulgen_noise::hash::unit(soulgen_noise::hash::mix64(h)) * std::f64::consts::TAU;
-            let line = u * angle.tan() + 0.1 * u * (u / 18.0 + phase).sin();
+            let line =
+                u * angle.tan() + 0.1 * u * (0.6 * (u / 18.0 + phase).sin() + 0.4 * wander(h, u));
             let s = (v - line).abs() / wide;
             if s < 1.0 && w > 0.5 {
                 let floor = sea64 - 1.0 - 2.0 * (1.0 - s * s);
@@ -641,6 +656,15 @@ fn delta(
         }
     }
     Some((ground, water.map(|floor| (floor, sea))))
+}
+
+/// A wandering value along `u` (blocks) drawn from `seed`, about `-1..=1`: two waves of
+/// unrelated lengths, so it never repeats evenly.
+fn wander(seed: u64, u: f64) -> f64 {
+    let phase = |k: u64| {
+        soulgen_noise::hash::unit(soulgen_noise::hash::mix64(seed ^ k)) * std::f64::consts::TAU
+    };
+    0.6 * (u / 23.0 + phase(1)).sin() + 0.4 * (u / 9.7 + phase(2)).sin()
 }
 
 /// The ground at `(x, z)` shaped by a lake nearby: a basin at least a block below its level

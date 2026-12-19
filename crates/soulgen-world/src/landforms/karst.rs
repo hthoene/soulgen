@@ -3,13 +3,17 @@
 //! gaps of lowland between them for paths and rivers.
 
 use soulgen_core::role::{ColumnContext, Landform};
-use soulgen_noise::hash::unit;
+use soulgen_noise::hash::{mix64, unit};
+use soulgen_noise::outline::Lobes;
 use soulgen_noise::{Cells, Fractal, Warp};
 
 use super::{
     Build, EROSION, HOT, HUMID, LandformsConfig, Member, Site, WARM, above, between, smoothstep,
     stretched,
 };
+
+/// How far a tower's outline bulges and dents in lobes, as a share of its radius.
+const LOBES: f64 = 0.22;
 
 soulgen_config::options! {
     /// Tower karst.
@@ -82,8 +86,12 @@ impl Landform for Karst {
         if present >= self.density {
             return crate::to_f32(lowland);
         }
-        // Radius in cell units; walls nearly vertical, tops rounded.
-        let radius = 0.2 + 0.14 * size;
+        // Radius in cell units, lobed; walls nearly vertical, tops rounded.
+        let lobes = Lobes::new(mix64(cell.id), 1, 4).towards(
+            x / self.spacing - cell.point.0,
+            z / self.spacing - cell.point.1,
+        );
+        let radius = (0.2 + 0.14 * size) * (1.0 + LOBES * lobes);
         let wall = 1.0 - smoothstep(radius * 0.85, radius, cell.f1);
         let from_centre = (cell.f1 / radius).min(1.0);
         let dome = 1.0 - 0.3 * from_centre * from_centre;

@@ -7,8 +7,8 @@ use soulgen_core::role::{ColumnContext, Landform};
 use soulgen_noise::{Fractal, Warp};
 
 use super::{
-    Build, EROSION, HOT, LandformsConfig, Member, Site, above, below, between, smoothstep,
-    stretched,
+    Build, EROSION, HOT, LandformsConfig, Member, Site, above, below, between, rhythm, smoothstep,
+    stretched, uneven,
 };
 
 soulgen_config::options! {
@@ -36,6 +36,7 @@ pub(super) fn build(config: &LandformsConfig, at: &Build) -> Option<Member> {
         edges: at.fractal("landform.plateaus.edges", 3, size / 8.0),
         surface: at.fractal("landform.plateaus.surface", 4, size / 4.0),
         warp: at.warp("landform.plateaus.warp", size, 0.25),
+        rhythm: at.fractal("landform.plateaus.rhythm", 1, size * 3.0),
         height: options.height_blocks,
         steps: f64::from(options.steps),
     })
@@ -52,6 +53,8 @@ struct Plateaus {
     /// Gentle relief on the tops and in the lowland.
     surface: Fractal,
     warp: Warp,
+    /// Varies the heights of the steps.
+    rhythm: Fractal,
     height: f64,
     steps: f64,
 }
@@ -84,6 +87,7 @@ impl Landform for Plateaus {
         }
         let surface = 4.0 * stretched(&self.surface, at.x, at.z);
         let rise = 0.4 + 0.6 * site.inland;
+        let lift = uneven(lift, rhythm(&self.rhythm, at.x, at.z));
         crate::to_f32((self.height * lift / self.steps + surface) * rise)
     }
 }

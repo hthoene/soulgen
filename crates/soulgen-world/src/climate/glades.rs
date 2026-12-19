@@ -17,6 +17,7 @@
 use soulgen_core::cache::Cache;
 use soulgen_core::role::ColumnContext;
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::gradient2;
 use soulgen_noise::hash::{PRIME_X, PRIME_Z, lattice, mix64, unit};
 
 use super::{ClimateConfig, SHORE};
@@ -31,6 +32,11 @@ const RADIUS: [f64; 2] = [72.0, 136.0];
 /// Largest amplitudes of the rim's second and third harmonic, as shares of the mean radius:
 /// the rim winds, yet stays convex (`a₂·3 + a₃·8 < 1`).
 const LOBES: [f64; 2] = [0.18, 0.05];
+/// How far the rim frays in and out, blocks, and the size of its bays and spurs: an edge as
+/// ragged as the borders between biomes, not a smooth curve. Well inside [`MARGIN`].
+const FRAY: (f64, f64) = (14.0, 40.0);
+/// Salt of the fray's noise.
+const FRAY_SALT: u64 = 0x6672_6179;
 /// Blocks beyond the rim that the host biome must still cover.
 const MARGIN: f64 = 32.0;
 /// Directions of the first quarter of the ring on which the host biome is checked, every
@@ -151,7 +157,10 @@ impl Glades {
             })
         });
         let (shape, humidity) = chosen?;
-        shape.contains(x - shape.x, z - shape.z).then_some(humidity)
+        let fray = || gradient2(self.seed ^ FRAY_SALT, x / FRAY.1, z / FRAY.1);
+        shape
+            .contains(x - shape.x, z - shape.z, fray)
+            .then_some(humidity)
     }
 
     /// The random value of `cell`, if it tries to hold a glade.
@@ -195,15 +204,16 @@ impl Shape {
         self.radius + a2 * c2 + b2 * s2 + a3 * c3 + b3 * s3
     }
 
-    /// Whether the offset `(dx, dz)` from the centre lies inside the rim.
-    fn contains(&self, dx: f64, dz: f64) -> bool {
+    /// Whether the offset `(dx, dz)` from the centre lies inside the rim, frayed by `fray`
+    /// (`-1..=1`, noise at the column).
+    fn contains(&self, dx: f64, dz: f64, fray: impl Fn() -> f64) -> bool {
         let d2 = dx * dx + dz * dz;
-        let most = self.radius * (1.0 + LOBES[0] + LOBES[1]);
+        let most = self.radius * (1.0 + LOBES[0] + LOBES[1]) + FRAY.0;
         if d2 >= most * most {
             return false;
         }
         let d = d2.sqrt();
-        d < f64::EPSILON || d < self.rim(dx / d, dz / d)
+        d < f64::EPSILON || d < self.rim(dx / d, dz / d) + FRAY.0 * fray()
     }
 
     /// The glade's humidity, if the biome at its centre lies inland, has glades ([`TARGETS`])

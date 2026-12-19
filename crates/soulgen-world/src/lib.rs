@@ -3,7 +3,8 @@
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
 //! [`continents`] → [`climate`] → [`hydrology`] → [`landform`] → [`terrain`] → [`surface`] →
-//! [`flora`]; [`tuning`] adjusts the built-in features.
+//! [`flora`]; [`tuning`] adjusts the built-in features. [`model`] composes the first ones into
+//! the world model's 2D fields, which tools sample without a server.
 
 #![forbid(unsafe_code)]
 
@@ -12,6 +13,7 @@ pub mod continents;
 pub mod flora;
 pub mod hydrology;
 pub mod landform;
+pub mod model;
 pub mod surface;
 pub mod terrain;
 pub mod tuning;
@@ -30,4 +32,22 @@ pub fn build(
 ) -> soulgen_core::Result<Pipeline> {
     let _ = (config, seed, resolver);
     Ok(Pipeline::default())
+}
+
+/// A noise value or block count as stored in fields (`f32`): fields need no more precision.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "field values are small; f32 precision is what fields store"
+)]
+fn to_f32(v: f64) -> f32 {
+    v as f32
+}
+
+/// A block coordinate as a field value (exact: heights stay far below 2^24).
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "heights and levels stay far below 2^24"
+)]
+fn as_f32(v: i32) -> f32 {
+    v as f32
 }

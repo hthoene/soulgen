@@ -298,7 +298,7 @@ const RAMP: [(f32, Rgb); 12] = [
     (320.0, [255, 255, 255]),
 ];
 
-fn ramp(h: f32) -> Rgb {
+pub(crate) fn ramp(h: f32) -> Rgb {
     let i = RAMP
         .iter()
         .position(|(y, _)| *y > h)
@@ -347,7 +347,7 @@ fn height(grid: &Grid, s: u32) -> Canvas {
     clippy::cast_possible_truncation,
     reason = "heights stay within the world's -64..320"
 )]
-fn contour_band(h: f32, minor: f32) -> i32 {
+pub(crate) fn contour_band(h: f32, minor: f32) -> i32 {
     (h / minor).floor() as i32
 }
 
@@ -356,12 +356,12 @@ fn contour_band(h: f32, minor: f32) -> i32 {
     clippy::cast_precision_loss,
     reason = "pixel counts stay far below 2^52"
 )]
-fn share(part: u64, total: u64) -> f64 {
+pub(crate) fn share(part: u64, total: u64) -> f64 {
     part as f64 / total as f64
 }
 
 /// The map with a legend of colour swatches and labels to its right.
-fn with_legend(map: &Canvas, rows: &[(Rgb, String)]) -> Canvas {
+pub(crate) fn with_legend(map: &Canvas, rows: &[(Rgb, String)]) -> Canvas {
     const SIZE: usize = 2;
     const ROW: usize = 22;
     const PAD: usize = 12;
@@ -389,7 +389,7 @@ fn with_legend(map: &Canvas, rows: &[(Rgb, String)]) -> Canvas {
 }
 
 /// The picture with a line of text under it.
-fn with_footer(map: &Canvas, text: &str) -> Canvas {
+pub(crate) fn with_footer(map: &Canvas, text: &str) -> Canvas {
     const SIZE: usize = 2;
     let bar = text_height(SIZE) + 12;
     let mut out = Canvas::new(

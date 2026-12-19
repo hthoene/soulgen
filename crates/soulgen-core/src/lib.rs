@@ -6,6 +6,9 @@
 //! - [`chunk`] and [`hook`]: SoulGen's own parts of a step on a chunk's blocks.
 //! - [`pipeline`]: one world's density functions and hooks, shared by every generation thread.
 //! - [`block`]: block and biome ids resolved once, by name, from whoever hosts the pipeline.
+//! - [`field`] and [`role`]: the world model's 2D fields (height, water, rivers, climate,
+//!   landform), sampled per column and per area without a server, and the roles of the modules
+//!   that make them.
 //! - [`headless`]: running the pipeline without a server, for tools and tests.
 //! - [`cache`] and [`scratch`]: shared bounded caches and per-thread working memory: the
 //!   levels of caching of `docs/ARCHITECTURE.md`, "Memory and speed".
@@ -20,10 +23,12 @@ pub mod cache;
 pub mod chunk;
 pub mod density;
 pub mod error;
+pub mod field;
 pub mod headless;
 pub mod hook;
 pub mod pipeline;
 pub mod pos;
+pub mod role;
 pub mod scratch;
 pub mod seed;
 pub mod testing;

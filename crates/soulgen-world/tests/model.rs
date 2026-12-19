@@ -12,11 +12,11 @@ const SEED: WorldSeed = WorldSeed::new(-4_172_144_997_902_289_642);
 fn field_goldens() {
     let model = Model::new(&Config::default(), SEED).unwrap();
     for (field, golden) in [
-        (Field::Height, 0x8a15_ca0b_1358_8cdc),
-        (Field::WaterLevel, 0xec84_59f7_cad4_d2c7),
-        (Field::River, 0xc5ff_aa6e_b36b_3f3c),
-        (Field::Temperature, 0xf7b5_d598_3081_6c4b),
-        (Field::Landform, 0xd1cc_3340_1370_c2ef),
+        (Field::Height, 0xaf3b_c077_88ce_119c),
+        (Field::WaterLevel, 0x8fe0_bb44_2164_289a),
+        (Field::River, 0xc132_15ea_5766_1efd),
+        (Field::Temperature, 0x744b_8376_31b0_84d0),
+        (Field::Landform, 0x2d4c_2616_4559_58fa),
     ] {
         let actual = hash_area((-3000, 1200), 4096, 64, |x, z| {
             f64::from(model.column(x, z).get(field))
@@ -58,13 +58,21 @@ fn columns_do_not_depend_on_order_threads_or_batches() {
     );
 }
 
+/// The default model without rivers, for tests of climate and landforms over areas so wide
+/// that planning their drainage would take minutes.
+fn without_rivers() -> Result<Model, Box<dyn std::error::Error>> {
+    let config = soulgen_world::config::schema().load("test", "[rivers]\nenabled = false\n")?;
+    Ok(Model::new(&config, SEED)?)
+}
+
 #[test]
 fn the_world_has_land_and_ocean_and_every_landform() {
-    let model = Model::new(&Config::default(), SEED).unwrap();
+    let model = without_rivers().unwrap();
     let (mut land, mut ocean) = (0, 0);
     let mut landforms = [0; 8];
-    for z in (-12_288..12_288).step_by(96) {
-        for x in (-12_288..12_288).step_by(96) {
+    // Regions are as large as the default biome scale makes them.
+    for z in (-24_576..24_576).step_by(192) {
+        for x in (-24_576..24_576).step_by(192) {
             let c = model.column(x, z);
             if c.height > c.water_level {
                 land += 1;
@@ -85,10 +93,10 @@ fn the_world_has_land_and_ocean_and_every_landform() {
 /// the ground under the peaks' inputs is mountainous.
 #[test]
 fn peak_and_badlands_inputs_occur_on_fitting_ground() {
-    let model = Model::new(&Config::default(), SEED).unwrap();
+    let model = without_rivers().unwrap();
     let (mut peaks, mut land, mut badlands, mut wooded) = (Vec::new(), Vec::new(), 0, 0);
-    for z in (-12_288..12_288).step_by(48) {
-        for x in (-12_288..12_288).step_by(48) {
+    for z in (-24_576..24_576).step_by(96) {
+        for x in (-24_576..24_576).step_by(96) {
             let c = model.column(x, z);
             let k = c.climate;
             if k.continentalness < -0.11 {

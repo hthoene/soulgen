@@ -1,0 +1,606 @@
+//! Surface: what SoulGen paints over the built-in surface rules, right after them in the same
+//! step (`docs/ARCHITECTURE.md`, "Who does what"): beaches where the land meets the sea low
+//! and gently, bare layered rock on steep slopes and cliffs, beds of gravel, sand, clay or mud
+//! under rivers and lakes, and patches of them on river banks.
+//!
+//! The hook reads the chunk's blocks as the built-in steps left them (the ground's top, water
+//! above it, slopes between columns) and the world model's fields on the terrain's 4-block
+//! lattice (coast distance, climate, rivers and their levels). It replaces only the soil, sand
+//! and stone the built-in rules laid at the surface, so every biome keeps its own blocks
+//! (mycelium, mud, terracotta, snow, ...) and every block it had.
+
+mod palette;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use soulgen_config::{Problems, Section};
+use soulgen_core::block::{BlockId, Resolver};
+use soulgen_core::chunk::ChunkData;
+use soulgen_core::field::{Field, WorldModel};
+use soulgen_core::hook::{Hook, Step};
+use soulgen_core::pos::ChunkPos;
+use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS};
+use soulgen_core::seed::WorldSeed;
+use soulgen_noise::gradient::gradient2;
+
+use self::palette::{Blocks, Rock};
+use crate::continents::coast_blocks;
+use crate::model::Model;
+use crate::terrain::{self, HEIGHT, LATTICE_SHIFT, RIVER, WATER_LEVEL};
+
+soulgen_config::options! {
+    /// The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and
+    /// banks of rivers and lakes. SoulGen paints them over the biomes' own surface, which
+    /// stays everywhere else.
+    pub struct SurfaceConfig {
+        /// Whether coasts get beaches: sand, gravel in cold climates, where the land meets the
+        /// sea low and gently.
+        pub beaches: bool = true;
+        /// How far beaches reach inland at most, in blocks; it varies along the coast.
+        pub beach_width_blocks: u32 = 32, 4..=96;
+        /// How high above the sea beaches reach at most, in blocks: steeper coasts get
+        /// narrower beaches, and none where they would be thinner than 3 blocks.
+        pub beach_height_blocks: u32 = 3, 1..=8;
+        /// The slope from which the ground shows bare rock instead of soil, in blocks of rise
+        /// per block (1 is 45°, 1.7 is 60°); it varies a little, so rock fades in patches.
+        pub rock_slope: f64 = 1.2, 0.5..=4.0;
+        /// Whether bare rock shows natural layers (andesite, tuff, diorite, granite; calcite
+        /// and packed ice where cold, sandstone in deserts) rather than plain stone.
+        pub strata: bool = true;
+        /// Whether the beds of rivers and lakes get gravel, sand, clay or mud.
+        pub beds: bool = true;
+        /// Whether river banks get patches of sand, gravel or mud by the water.
+        pub banks: bool = true;
+    }
+}
+
+impl Section for SurfaceConfig {
+    const NAME: &'static str = "surface";
+
+    fn rules(&self, _: &mut Problems) {}
+}
+
+/// Columns of a chunk.
+const COLUMNS: usize = 16 * 16;
+/// No ground found in a column.
+const NONE: i32 = i32::MIN;
+/// Lattice points per chunk side, including the far edge: the terrain's 4-block lattice.
+const SIDE: usize = 5;
+/// Indices of the lattice fields the hook reads in [`terrain::FIELDS`].
+const TEMPERATURE: usize = 1;
+const HUMIDITY: usize = 2;
+const CONTINENTALNESS: usize = 3;
+const _: () = assert!(
+    matches!(terrain::FIELDS[TEMPERATURE], Field::Temperature)
+        && matches!(terrain::FIELDS[HUMIDITY], Field::Humidity)
+        && matches!(terrain::FIELDS[CONTINENTALNESS], Field::Continentalness)
+);
+
+/// Below this temperature beaches are gravel and rock is the cold kind: Vanilla's two coldest
+/// temperature levels (snowy and taiga biomes).
+const COLD: f32 = -0.45;
+/// Above this temperature and below [`DRY`] humidity, rock is sandstone: deserts.
+const HOT: f32 = 0.55;
+/// See [`HOT`].
+const DRY: f32 = 0.1;
+/// Above this temperature and humidity, beds and banks are mud: swamps, jungles.
+const WARM_HUMID: (f32, f32) = (0.2, 0.3);
+/// Blocks above the sea from which rock is the cold kind (calcite, ice) in any climate.
+const ALPINE_BLOCKS: i32 = 110;
+/// Water this many blocks above the sea runs fast: its bed is gravel.
+const MOUNTAIN_WATER_BLOCKS: f32 = 40.0;
+
+/// How much the rock slope varies, in blocks per block.
+const ROCK_VARIATION: f64 = 0.5;
+/// Size of the patches the rock slope varies in, blocks (large, small).
+const ROCK_PATCH_BLOCKS: (f64, f64) = (20.0, 5.0);
+/// Ground less than this many blocks above the water stays soil on steep slopes.
+const WATERLINE_BLOCKS: f32 = 1.0;
+/// Ground up to this many blocks above the water of a neighbouring column stays soil on steep
+/// slopes, where firefly bushes and sugar cane grow.
+const SHORE_BLOCKS: i32 = 2;
+/// The most blocks of soil and stone rock replaces down from a column's top.
+const ROCK_DEPTH: i32 = 12;
+/// Thickness of a layer of rock, blocks.
+const LAYER_BLOCKS: f64 = 3.0;
+/// How far layers tilt and bend, blocks up and down (broad, local).
+const LAYER_TILT_BLOCKS: (f64, f64) = (8.0, 1.5);
+/// Size of the tilts of [`LAYER_TILT_BLOCKS`], blocks.
+const LAYER_TILT_SCALE: (f64, f64) = (160.0, 28.0);
+
+/// Beaches narrower than this get none.
+const MIN_BEACH_BLOCKS: f32 = 3.0;
+/// Share of `along` (the beach noise, `0..=1`) below which coasts keep their soil down to the
+/// water, where firefly bushes and sugar cane grow.
+const SOIL_COAST: f64 = 0.3;
+/// Blocks along the coast over which beaches change width and height.
+const BEACH_SCALE_BLOCKS: f64 = 192.0;
+/// How far a beach's inland edge frays, blocks.
+const BEACH_FRAY_BLOCKS: f64 = 4.0;
+/// Blocks of sand (or gravel) on a beach; sandstone below.
+const BEACH_DEPTH: i32 = 3;
+/// Size of the patches of the other material on beaches, beds and banks, blocks.
+const PATCH_BLOCKS: f64 = 12.0;
+
+/// Blocks of material a bed gets.
+const BED_DEPTH: i32 = 2;
+/// [`Field::River`] from which a column counts as part of a river (bed or bank).
+const RIVER_MIN: f32 = 0.05;
+/// [`Field::River`] from which banks get patches, and where they cover all.
+const BANK_RIVER: (f32, f32) = (0.35, 0.9);
+/// How high above the water a bank's patches reach, blocks.
+const BANK_HEIGHT_BLOCKS: f32 = 2.0;
+/// Size of the patches on banks, blocks (large, small).
+const BANK_PATCH_BLOCKS: (f64, f64) = (9.0, 3.0);
+
+/// Paints beaches, rock, beds and banks after the built-in surface rules.
+#[derive(Debug)]
+pub(crate) struct SurfaceHook {
+    model: Arc<Model>,
+    owner: ColumnOwner,
+    config: SurfaceConfig,
+    sea_level: i32,
+    blocks: Blocks,
+    seeds: Seeds,
+}
+
+/// The seeds of the hook's noises.
+#[derive(Debug)]
+struct Seeds {
+    rock: [u64; 2],
+    layers: u64,
+    tilt: [u64; 2],
+    beach: [u64; 2],
+    patches: u64,
+    bank: [u64; 2],
+}
+
+/// What the hook knows about one column.
+#[derive(Debug, Clone, Copy)]
+struct Column {
+    /// Block X and Z.
+    x: i32,
+    z: i32,
+    /// X and Z in the chunk.
+    lx: usize,
+    lz: usize,
+    /// Y of the ground's highest block.
+    top: i32,
+    /// Rise per block towards the steepest neighbour.
+    slope: f32,
+    /// How many blocks the ground falls to its lowest neighbour: what a slope shows of its side.
+    drop: i32,
+    /// Y of the highest water surface over a neighbouring column (`NONE` without one).
+    shore: i32,
+    /// The lattice fields at the column ([`terrain::FIELDS`]).
+    fields: [f32; LATTICE_FIELDS],
+}
+
+impl SurfaceHook {
+    /// The hook of `model` with `config`, sharing the per-thread lattice of `owner` with the
+    /// terrain's density functions.
+    pub(crate) fn new(
+        model: &Arc<Model>,
+        owner: ColumnOwner,
+        config: SurfaceConfig,
+        seed: WorldSeed,
+        resolver: &dyn Resolver,
+    ) -> soulgen_core::Result<Self> {
+        let part = |name: &str| seed.derive(&format!("surface.{name}"));
+        Ok(Self {
+            model: Arc::clone(model),
+            owner,
+            config,
+            sea_level: model.sea_level(),
+            blocks: Blocks::new(resolver)?,
+            seeds: Seeds {
+                rock: [part("rock"), part("rock.detail")],
+                layers: part("layers"),
+                tilt: [part("tilt"), part("tilt.detail")],
+                beach: [part("beach"), part("beach.fray")],
+                patches: part("patches"),
+                bank: [part("bank"), part("bank.detail")],
+            },
+        })
+    }
+
+    /// The lattice fields of the chunk at `pos`: `SIDE × SIDE` points, X fastest.
+    fn lattice(&self, pos: ChunkPos) -> [[f32; LATTICE_FIELDS]; SIDE * SIDE] {
+        let (i0, j0) = (pos.x << 4 >> LATTICE_SHIFT, pos.z << 4 >> LATTICE_SHIFT);
+        let mut out = [[0.0; LATTICE_FIELDS]; SIDE * SIDE];
+        for (k, o) in (0..).zip(out.iter_mut()) {
+            *o = terrain::lattice_point(&self.model, self.owner, [i0 + k % 5, j0 + k / 5]);
+        }
+        out
+    }
+
+    /// The highest non-air block of every column (`NONE` without one) and the Y of the water
+    /// surface right above it (`NONE` without water). Scans the chunk layer by layer down from `start` (where the terrain
+    /// and its water end: from the chunk's top if that layer is not empty), skipping empty
+    /// layers.
+    fn ground(&self, chunk: &ChunkData<'_>, start: i32) -> ([i32; COLUMNS], [i32; COLUMNS]) {
+        let (air, water) = (self.blocks.air.0, self.blocks.water.0);
+        let mut tops = [NONE; COLUMNS];
+        let mut wet = [NONE; COLUMNS];
+        let mut left = COLUMNS;
+        let height = i32::try_from(chunk.height).unwrap_or(0);
+        let layers = chunk.blocks.as_chunks::<COLUMNS>().0;
+        let empty = usize::try_from(start - chunk.min_y)
+            .ok()
+            .and_then(|i| layers.get(i))
+            .is_some_and(|layer| layer.iter().all(|&b| b == air));
+        let end = if empty {
+            start + 1
+        } else {
+            chunk.min_y + height
+        };
+        for (y, layer) in (chunk.min_y..end).zip(layers).rev() {
+            if layer.iter().all(|&b| b == air) {
+                wet.fill(NONE);
+                continue;
+            }
+            for ((&b, top), wet) in layer.iter().zip(&mut tops).zip(&mut wet) {
+                if *top != NONE {
+                    continue;
+                }
+                if b == water {
+                    if *wet == NONE {
+                        *wet = y;
+                    }
+                } else if b == air {
+                    *wet = NONE;
+                } else {
+                    *top = y;
+                    left -= 1;
+                }
+            }
+            if left == 0 {
+                break;
+            }
+        }
+        (tops, wet)
+    }
+
+    /// Bare layered rock on a steep column; whether it is one. The ground right at the water
+    /// stays soil, where sugar cane grows.
+    fn rock(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
+        if crate::as_f32(c.top) < c.fields[WATER_LEVEL] + WATERLINE_BLOCKS
+            || c.top <= c.shore + SHORE_BLOCKS
+        {
+            return false;
+        }
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let variation =
+            0.6 * gradient2(
+                self.seeds.rock[0],
+                x / ROCK_PATCH_BLOCKS.0,
+                z / ROCK_PATCH_BLOCKS.0,
+            ) + 0.4
+                * gradient2(
+                    self.seeds.rock[1],
+                    x / ROCK_PATCH_BLOCKS.1,
+                    z / ROCK_PATCH_BLOCKS.1,
+                );
+        if f64::from(c.slope) + ROCK_VARIATION * variation < self.config.rock_slope {
+            return false;
+        }
+        let rock = self.rock_kind(c);
+        let tilt = LAYER_TILT_BLOCKS.0
+            * gradient2(
+                self.seeds.tilt[0],
+                x / LAYER_TILT_SCALE.0,
+                z / LAYER_TILT_SCALE.0,
+            )
+            + LAYER_TILT_BLOCKS.1
+                * gradient2(
+                    self.seeds.tilt[1],
+                    x / LAYER_TILT_SCALE.1,
+                    z / LAYER_TILT_SCALE.1,
+                );
+        let exposed = c.drop.max(1);
+        for depth in 0..ROCK_DEPTH {
+            let y = c.top - depth;
+            let Some(block) = chunk.get(c.lx, y, c.lz) else {
+                break;
+            };
+            if !(self.blocks.is_soil(block) || depth <= exposed && self.blocks.rock_covers(block)) {
+                break;
+            }
+            let band = floor((f64::from(y) + tilt) / LAYER_BLOCKS);
+            let layer = self
+                .blocks
+                .rock(rock, self.config.strata, self.seeds.layers, band);
+            chunk.set(c.lx, y, c.lz, layer);
+        }
+        true
+    }
+
+    /// The kind of rock of a column: cold where the climate is cold or the mountains high, of
+    /// deserts where it is hot and dry.
+    fn rock_kind(&self, c: &Column) -> Rock {
+        let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
+        if t < COLD || c.top - self.sea_level >= ALPINE_BLOCKS {
+            Rock::Cold
+        } else if t > HOT && h < DRY {
+            Rock::Hot
+        } else {
+            Rock::Temperate
+        }
+    }
+
+    /// A beach on a column near the coast, low above the sea and gentle, away from rivers (their
+    /// mouths get banks); whether it is one.
+    fn beach(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
+        if !self.config.beaches || c.fields[RIVER] >= RIVER_MIN {
+            return false;
+        }
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let along = 0.5
+            + 0.5
+                * gradient2(
+                    self.seeds.beach[0],
+                    x / BEACH_SCALE_BLOCKS,
+                    z / BEACH_SCALE_BLOCKS,
+                );
+        if along < SOIL_COAST {
+            return false;
+        }
+        let height = crate::to_f32(f64::from(self.config.beach_height_blocks) * (0.5 + along));
+        let above = crate::as_f32(c.top + 1 - self.sea_level);
+        if !(-1.0..=height).contains(&above) || c.slope * MIN_BEACH_BLOCKS > height {
+            return false;
+        }
+        let reach = f64::from(self.config.beach_width_blocks) * (0.35 + 0.9 * along)
+            + BEACH_FRAY_BLOCKS * gradient2(self.seeds.beach[1], x / 8.0, z / 8.0);
+        if coast_blocks(f64::from(c.fields[CONTINENTALNESS])) > reach {
+            return false;
+        }
+        let patch = self.patch(c);
+        let t = c.fields[TEMPERATURE];
+        let top = if t < COLD {
+            if patch > 0.35 {
+                self.blocks.sand
+            } else {
+                self.blocks.gravel
+            }
+        } else if t <= HOT && patch > 0.55 {
+            self.blocks.gravel
+        } else {
+            self.blocks.sand
+        };
+        self.cover(
+            chunk,
+            c,
+            BEACH_DEPTH + 1,
+            |depth| {
+                if depth >= BEACH_DEPTH && top == self.blocks.sand {
+                    self.blocks.sandstone
+                } else {
+                    top
+                }
+            },
+            |b| self.blocks.beach_covers(b),
+        );
+        true
+    }
+
+    /// The bed of a river or lake under a column with water above (the sea's floor stays).
+    fn bed(&self, chunk: &mut ChunkData<'_>, c: &Column) {
+        let (level, river) = (c.fields[WATER_LEVEL], c.fields[RIVER]);
+        if !self.config.beds || river < RIVER_MIN && level < crate::as_f32(self.sea_level) + 0.5 {
+            return;
+        }
+        let patch = self.patch(c);
+        let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
+        let fast = level - crate::as_f32(self.sea_level) > MOUNTAIN_WATER_BLOCKS || c.slope > 1.0;
+        let bed = if t < COLD || fast {
+            if patch > 0.55 {
+                self.blocks.sand
+            } else {
+                self.blocks.gravel
+            }
+        } else if t > WARM_HUMID.0 && h > WARM_HUMID.1 {
+            match patch {
+                p if p > 0.5 => self.blocks.clay,
+                p if p < -0.55 => self.blocks.sand,
+                _ => self.blocks.mud,
+            }
+        } else {
+            match patch {
+                p if p > 0.45 => self.blocks.clay,
+                p if p < -0.3 => self.blocks.gravel,
+                _ => self.blocks.sand,
+            }
+        };
+        self.cover(chunk, c, BED_DEPTH, |_| bed, |b| self.blocks.bed_covers(b));
+    }
+
+    /// Patches of sand, gravel or mud on a river bank just above the water; soil stays between
+    /// them, where sugar cane and firefly bushes grow.
+    fn bank(&self, chunk: &mut ChunkData<'_>, c: &Column) {
+        let (level, river) = (c.fields[WATER_LEVEL], c.fields[RIVER]);
+        let above = crate::as_f32(c.top + 1) - level;
+        if !self.config.banks
+            || river < BANK_RIVER.0
+            || !(-0.5..=BANK_HEIGHT_BLOCKS).contains(&above)
+        {
+            return;
+        }
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let noise =
+            0.6 * gradient2(
+                self.seeds.bank[0],
+                x / BANK_PATCH_BLOCKS.0,
+                z / BANK_PATCH_BLOCKS.0,
+            ) + 0.4
+                * gradient2(
+                    self.seeds.bank[1],
+                    x / BANK_PATCH_BLOCKS.1,
+                    z / BANK_PATCH_BLOCKS.1,
+                );
+        let near = ((river - BANK_RIVER.0) / (BANK_RIVER.1 - BANK_RIVER.0)).clamp(0.0, 1.0);
+        if crate::to_f32(noise) < 0.7 - 0.6 * near {
+            return;
+        }
+        let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
+        let bank = if t < COLD {
+            self.blocks.gravel
+        } else if t > WARM_HUMID.0 && h > WARM_HUMID.1 {
+            self.blocks.mud
+        } else if self.patch(c) > 0.3 {
+            self.blocks.gravel
+        } else {
+            self.blocks.sand
+        };
+        self.cover(chunk, c, 2, |_| bank, |b| self.blocks.is_soil(b));
+    }
+
+    /// The noise that chooses between materials in patches, `-1..=1`.
+    fn patch(&self, c: &Column) -> f32 {
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        crate::to_f32(gradient2(
+            self.seeds.patches,
+            x / PATCH_BLOCKS,
+            z / PATCH_BLOCKS,
+        ))
+    }
+
+    /// Replaces up to `depth` blocks down from the column's top with `material(depth)`, while
+    /// `covers` them and the block below is not air (loose blocks stay supported).
+    fn cover(
+        &self,
+        chunk: &mut ChunkData<'_>,
+        c: &Column,
+        depth: i32,
+        material: impl Fn(i32) -> BlockId,
+        covers: impl Fn(BlockId) -> bool,
+    ) {
+        for d in 0..depth {
+            let y = c.top - d;
+            match (chunk.get(c.lx, y, c.lz), chunk.get(c.lx, y - 1, c.lz)) {
+                (Some(block), Some(below)) if covers(block) && below != self.blocks.air => {
+                    chunk.set(c.lx, y, c.lz, material(d));
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
+impl Hook for SurfaceHook {
+    fn step(&self) -> Step {
+        Step::Surface
+    }
+
+    fn run(&self, chunk: &mut ChunkData<'_>) {
+        if chunk.width() != 16 {
+            return;
+        }
+        let lattice = self.lattice(chunk.pos);
+        let highest = lattice
+            .iter()
+            .map(|p| p[HEIGHT].max(p[WATER_LEVEL]))
+            .fold(f32::MIN, f32::max);
+        let (tops, wet) = self.ground(chunk, floor(f64::from(highest)) + 2);
+        for (k, (&top, &water)) in tops.iter().zip(&wet).enumerate() {
+            if top == NONE {
+                continue;
+            }
+            let (lx, lz) = (k % 16, k / 16);
+            let (slope, drop) = slope(&tops, lx, lz);
+            let c = Column {
+                x: chunk.pos.x * 16 + to_i32(lx),
+                z: chunk.pos.z * 16 + to_i32(lz),
+                lx,
+                lz,
+                top,
+                slope,
+                drop,
+                shore: shore(&wet, lx, lz),
+                fields: interpolate(&lattice, lx, lz),
+            };
+            if water != NONE {
+                self.bed(chunk, &c);
+            } else if !self.rock(chunk, &c) && !self.beach(chunk, &c) {
+                self.bank(chunk, &c);
+            }
+        }
+    }
+}
+
+/// The rise per block of the ground at column `(lx, lz)` towards its steepest side (central
+/// differences, one-sided at the chunk's edges) and how far it falls to its lowest neighbour.
+fn slope(tops: &[i32; COLUMNS], lx: usize, lz: usize) -> (f32, i32) {
+    let here = tops.get(lz * 16 + lx).copied().unwrap_or(NONE);
+    let top = |x: usize, z: usize| match tops.get(z * 16 + x) {
+        Some(&t) if t != NONE => t,
+        _ => here,
+    };
+    let along = |a: usize, at: &dyn Fn(usize) -> i32| -> f32 {
+        let (lo, hi) = (a.saturating_sub(1), (a + 1).min(15));
+        crate::as_f32(at(hi) - at(lo)) / crate::as_f32(to_i32(hi - lo))
+    };
+    let gx = along(lx, &|x| top(x, lz));
+    let gz = along(lz, &|z| top(lx, z));
+    let mut drop = 0;
+    for (x, z) in [
+        (lx.wrapping_sub(1), lz),
+        (lx + 1, lz),
+        (lx, lz.wrapping_sub(1)),
+        (lx, lz + 1),
+    ] {
+        if x < 16 && z < 16 {
+            drop = drop.max(here - top(x, z));
+        }
+    }
+    ((gx * gx + gz * gz).sqrt(), drop)
+}
+
+/// The highest water surface over the columns around `(lx, lz)` in the chunk (`NONE` without).
+fn shore(water: &[i32; COLUMNS], lx: usize, lz: usize) -> i32 {
+    let mut shore = NONE;
+    for z in lz.saturating_sub(1)..=(lz + 1).min(15) {
+        for x in lx.saturating_sub(1)..=(lx + 1).min(15) {
+            shore = shore.max(water.get(z * 16 + x).copied().unwrap_or(NONE));
+        }
+    }
+    shore
+}
+
+/// The lattice fields at column `(lx, lz)` of a chunk, bilinear between its lattice points.
+fn interpolate(
+    lattice: &[[f32; LATTICE_FIELDS]; SIDE * SIDE],
+    lx: usize,
+    lz: usize,
+) -> [f32; LATTICE_FIELDS] {
+    let (i, j) = (lx / 4, lz / 4);
+    let (fx, fz) = (
+        crate::as_f32(to_i32(lx % 4)) / 4.0,
+        crate::as_f32(to_i32(lz % 4)) / 4.0,
+    );
+    let at = |i: usize, j: usize| lattice.get(j * SIDE + i).copied().unwrap_or_default();
+    let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+    let mut out = [0.0; LATTICE_FIELDS];
+    for (k, o) in out.iter_mut().enumerate() {
+        let top = a[k] * (1.0 - fx) + b[k] * fx;
+        let bottom = c[k] * (1.0 - fx) + d[k] * fx;
+        *o = top * (1.0 - fz) + bottom * fz;
+    }
+    out
+}
+
+/// A column index in a chunk (`0..16`) as a coordinate.
+fn to_i32(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(0)
+}
+
+/// `v` rounded down, as a block coordinate.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "layer indices of block heights stay far inside i32"
+)]
+fn floor(v: f64) -> i32 {
+    v.floor() as i32
+}

@@ -55,17 +55,10 @@ pub fn build(
     let surface = config
         .section::<surface::SurfaceConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    let model = Arc::new(model::Model::new(config, seed)?);
-    let wonders = wonders::Wonders::new(
-        &config
-            .section::<wonders::WondersConfig>()
-            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
-        &config
-            .section::<fantasy::FantasyConfig>()
-            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?,
-        seed,
-        model.clone(),
-    );
+    let wonders_config = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let (model, wonders) = world_model(config, seed)?;
     let wonders = wonders.any().then(|| Arc::new(wonders));
     let footprints = wonders.clone().map(|w| w as Arc<dyn Clearings>);
     let owner = ColumnOwner::unique();
@@ -77,6 +70,12 @@ pub fn build(
     let seal = terrain::WaterSeal::new(&water);
     pipeline.add_hook(Box::new(water));
     pipeline.add_hook(Box::new(seal));
+    if let Some(falls) = wonders::IslandFalls::new(&model, resolver)? {
+        pipeline.add_hook(Box::new(falls));
+    }
+    if wonders_config.waterfall_caves {
+        pipeline.add_hook(Box::new(wonders::FallCaves::new(&model, resolver)?));
+    }
     let patches =
         surface::Patches::new(&surface.patches, seed, resolver, model.sea_level())?.map(Arc::new);
     pipeline.add_hook(Box::new(surface::SurfaceHook::new(
@@ -125,6 +124,26 @@ pub fn build(
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));
     Ok(pipeline)
+}
+
+/// The world model of `config` and `seed` with the sculpts of its wonders, and the wonders on
+/// it.
+pub fn world_model(
+    config: &Config,
+    seed: WorldSeed,
+) -> soulgen_core::Result<(Arc<model::Model>, wonders::Wonders)> {
+    let options = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let siting = Arc::new(wonders::Siting::new(&options, &fantasy, seed));
+    let model = Arc::new(
+        model::Model::new(config, seed)?.with_sculpts(wonders::sculpts(&siting, &options, seed)),
+    );
+    let wonders = wonders::Wonders::on(siting, model.clone());
+    Ok((model, wonders))
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

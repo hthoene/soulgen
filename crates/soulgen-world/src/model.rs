@@ -34,6 +34,14 @@ const SHAPED: FieldSet = FieldSet::of(&[
     Field::Ridges,
 ]);
 
+/// Fields that need the hydrology: all shaped ones but the landform.
+const WATERED: FieldSet = FieldSet::of(&[
+    Field::Height,
+    Field::WaterLevel,
+    Field::River,
+    Field::Ridges,
+]);
+
 /// Only the structure sites: neither climate nor landforms needed.
 const SITE_ONLY: FieldSet = FieldSet::of(&[Field::Site]);
 
@@ -137,6 +145,9 @@ impl Model {
         }
         let (ground, landform) = self.landforms.ground(&at);
         out.landform = landform;
+        if !fields.contains_any(WATERED) {
+            return out;
+        }
         let ground = self.sites.shape(x, z, ground, near);
         let water = self.hydrology.sample(&at, ground, self);
         out.height = ground - water.carve;

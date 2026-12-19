@@ -102,6 +102,8 @@ const DRY: f32 = 0.1;
 const WARM_HUMID: (f32, f32) = (0.2, 0.3);
 /// Blocks above the sea from which rock is the cold kind (calcite, ice) in any climate.
 const ALPINE_BLOCKS: i32 = 110;
+/// Blocks a column's top lies above the model's ground where a sculpture makes it.
+const SCULPTED_BLOCKS: f32 = 24.0;
 /// Water this many blocks above the sea runs fast: its bed is gravel.
 const MOUNTAIN_WATER_BLOCKS: f32 = 40.0;
 
@@ -388,7 +390,15 @@ impl SurfaceHook {
     /// deserts where it is hot and dry.
     fn rock_kind(&self, c: &Column) -> Rock {
         let (t, h) = (c.fields[TEMPERATURE], c.fields[HUMIDITY]);
-        if t < COLD || c.top - self.sea_level >= ALPINE_BLOCKS {
+        // A sculpture high over the ground (a floating island, an arch) has the rock of the
+        // ground below, not of a mountain as high.
+        let top = crate::as_f32(c.top);
+        let ground = if top > c.fields[HEIGHT] + SCULPTED_BLOCKS {
+            c.fields[HEIGHT]
+        } else {
+            top
+        };
+        if t < COLD || ground - crate::as_f32(self.sea_level) >= crate::as_f32(ALPINE_BLOCKS) {
             Rock::Cold
         } else if t > HOT && h < DRY {
             Rock::Hot

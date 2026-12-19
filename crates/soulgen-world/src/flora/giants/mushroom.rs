@@ -80,7 +80,7 @@ pub(super) fn objects(
         for cx in cell(x0 - MAX_REACH).max(cell(w.x - r))..=cell(x1 + MAX_REACH).min(cell(w.x + r))
         {
             if let Some(pick) = candidate(w, r, (cx, cz))
-                && extent((pick.0, pick.1), pick.3, (0, 0)).overlaps(area)
+                && extent((pick.x, pick.z), pick.reach, (0, 0)).overlaps(area)
             {
                 picks.push(pick);
             }
@@ -89,21 +89,21 @@ pub(super) fn objects(
     if picks.is_empty() {
         return;
     }
-    let positions: Vec<[i32; 2]> = picks.iter().map(|p| [p.0, p.1]).collect();
+    let positions: Vec<[i32; 2]> = picks.iter().map(|p| [p.x, p.z]).collect();
     let mut feet = vec![ColumnSample::default(); positions.len()];
     model.sample(&positions, FOOT_FIELDS, &mut feet);
-    for ((x, z, (h, variant), reach, seed), foot) in picks.into_iter().zip(feet) {
+    for (p, foot) in picks.into_iter().zip(feet) {
         if !dry(&foot) {
             continue;
         }
         let ground = top(&foot);
         found(Object {
-            extent: extent((x, z), reach, (ground - 8, ground + h + 4)),
-            seed,
+            extent: extent((p.x, p.z), p.reach, (ground - 8, ground + p.height + 4)),
+            seed: p.seed,
             params: Params {
                 role: Role::Mushroom,
-                variant,
-                height: h,
+                variant: p.variant,
+                height: p.height,
                 ground,
             }
             .encode(),
@@ -111,13 +111,21 @@ pub(super) fn objects(
     }
 }
 
-/// The mushroom of cell `(cx, cz)` in forest `w` of radius `r`, if one stands there: its
-/// foot, height and variant, reach and seed.
-fn candidate(
-    w: &Wonder,
-    r: i32,
-    (cx, cz): (i32, i32),
-) -> Option<(i32, i32, (i32, usize), i32, u64)> {
+/// A mushroom a forest's grid holds.
+#[derive(Debug, Clone, Copy)]
+struct Pick {
+    /// Its foot.
+    x: i32,
+    z: i32,
+    height: i32,
+    variant: usize,
+    /// How far it reaches from its foot.
+    reach: i32,
+    seed: u64,
+}
+
+/// The mushroom of cell `(cx, cz)` in forest `w` of radius `r`, if one stands there.
+fn candidate(w: &Wonder, r: i32, (cx, cz): (i32, i32)) -> Option<Pick> {
     let seed = mix64(w.seed ^ lattice(cx, PRIME_X) ^ lattice(cz, PRIME_Z));
     let draw = |salt: u64| hash::unit(mix64(seed ^ salt));
     let jitter = |salt: u64| round((draw(salt) * f(SPACING)).floor());
@@ -134,7 +142,14 @@ fn candidate(
     if d * f(r) + f(reach) > f(r) {
         return None;
     }
-    Some((x, z, (h, variant), reach, mix64(seed ^ SHAPE)))
+    Some(Pick {
+        x,
+        z,
+        height: h,
+        variant,
+        reach,
+        seed: mix64(seed ^ SHAPE),
+    })
 }
 
 /// Draws the giant mushroom `o`.

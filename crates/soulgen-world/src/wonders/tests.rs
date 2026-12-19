@@ -97,7 +97,7 @@ fn around(wonders: &Wonders, area: [i32; 4]) -> Vec<Wonder> {
 const AREA: [i32; 4] = [-12_288, -12_288, 12_287, 12_287];
 
 #[test]
-fn defaults_are_valid_and_stand_nothing_yet() {
+fn defaults_are_valid_and_stand_the_built_kinds() {
     let config = WondersConfig::default();
     let mut problems = Problems::new();
     config.rules(&mut problems);
@@ -105,7 +105,13 @@ fn defaults_are_valid_and_stand_nothing_yet() {
     assert_eq!(config.highlight.cell_blocks, 1024);
     assert_eq!(config.legendary.cell_blocks, 8192);
     // Kinds stay off until their shapes are built.
-    assert!(!wonders(&config, &FantasyConfig::default()).any());
+    let built = ["giant_trees", "mushroom_forests", "world_tree"];
+    let defaults = wonders(&config, &FantasyConfig::default());
+    for (kind, options) in config.kinds() {
+        let stands = defaults.stands(Wonders::kind_index(kind.name()).unwrap());
+        assert_eq!(built.contains(&kind.name()), stands, "{}", kind.name());
+        assert_eq!(options.enabled, stands, "{}", kind.name());
+    }
     let mut problems = Problems::new();
     all_on().rules(&mut problems);
     assert!(problems.into_result().is_ok());

@@ -724,15 +724,15 @@ impl Giant<'_> {
             Species::SwampOak => vines(c, d, crown, rng, (60, 6)),
             Species::Mangrove => {
                 vines(c, d, crown, rng, (30, 5));
-                self.under(c, crown, rng, (60, 1), |_| [d.propagule[4], d.propagule[4]]);
+                under(c, crown, rng, (60, 1), |_| [d.propagule[4], d.propagule[4]]);
             }
             Species::PaleOak => {
-                self.under(c, crown, rng, (50, 5), |_| d.pale_hanging_moss);
+                under(c, crown, rng, (50, 5), |_| d.pale_hanging_moss);
             }
             Species::World => {
                 vines(c, d, crown, rng, (80, 8));
                 let glow = self.b.glow;
-                self.under(c, crown, rng, (120, 9), |h| {
+                under(c, crown, rng, (120, 9), |h| {
                     let berries = usize::from(hash_bit(h));
                     [glow[1][berries], glow[0][berries]]
                 });
@@ -755,25 +755,6 @@ impl Giant<'_> {
             litter(c, d, at, self.reach, 60, rng);
         }
         self.cover(c);
-    }
-
-    /// Strands hanging from the undersides of `count` random clusters, each up to `len`
-    /// blocks: `blocks` of a strand's hash gives its tip and the blocks above it.
-    fn under(
-        &self,
-        c: &mut Canvas<'_, '_>,
-        crown: &Crown<CLUSTERS>,
-        rng: &mut Rng,
-        (count, len): (i32, i32),
-        blocks: impl Fn(u64) -> [BlockId; 2],
-    ) {
-        for _ in 0..count {
-            let length = rng.int(1, len);
-            let draw = rng.next();
-            if let Some((p, _)) = crown.below(rng) {
-                strand(c, p, length, blocks(draw));
-            }
-        }
     }
 
     /// Blocks on the sides of the trunk from `low` to `high`: `pick` gives for the side their
@@ -867,6 +848,24 @@ impl Giant<'_> {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Strands hanging from the undersides of `count` random clusters, each up to `len`
+/// blocks: `blocks` of a strand's hash gives its tip and the blocks above it.
+fn under(
+    c: &mut Canvas<'_, '_>,
+    crown: &Crown<CLUSTERS>,
+    rng: &mut Rng,
+    (count, len): (i32, i32),
+    blocks: impl Fn(u64) -> [BlockId; 2],
+) {
+    for _ in 0..count {
+        let length = rng.int(1, len);
+        let draw = rng.next();
+        if let Some((p, _)) = crown.below(rng) {
+            strand(c, p, length, blocks(draw));
         }
     }
 }

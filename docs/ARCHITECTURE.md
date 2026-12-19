@@ -258,7 +258,9 @@ How:
 - **Levels of caching**, each bounded and safe to evict (recomputing gives the same result):
   1. noise: pure functions, no cache;
   2. columns: per thread, the 2D values (height, water level, river distance, climate) of the
-     chunk in hand, reused by every density batch and hook for that chunk;
+     chunk in hand, reused by every density batch and hook for that chunk; density functions
+     read them on a 4-block lattice, cached per lattice point (batches reach into neighbouring
+     chunks: a per-chunk cache filled a whole chunk for one column);
   3. region tiles: shared, sharded LRU of `Arc<Tile>`; a per-key `OnceLock` computes each
      tile once outside the lock while other threads wait for it;
   4. continent plans: the same pattern, few entries.

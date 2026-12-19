@@ -4,6 +4,8 @@ description = "Deterministic hashing and noise: the numeric foundation of SoulGe
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [lints]

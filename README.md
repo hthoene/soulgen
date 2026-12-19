@@ -73,10 +73,12 @@
 
 ## Installation
 
-SoulGen is a native [Soulshale](https://github.com/hthoene/soulshale) plugin. There are no
-releases yet: [build it from source](#building-from-source).
+SoulGen is a native [Soulshale](https://github.com/hthoene/soulshale) plugin. Download
+`soulgen-<version>.soul` from the [releases](https://github.com/hthoene/soulgen/releases): one
+package for Linux, Windows and macOS. Each release names the Soulshale version it needs; an older
+server refuses to load the plugin.
 
-1. Put the plugin library (`libsoulgen_plugin.so` on Linux) into the server's `plugins/` folder.
+1. Put `soulgen-<version>.soul` into the server's `plugins/` folder.
 2. Choose SoulGen as the generator of a world in `soulshale.toml`:
 
    ```toml
@@ -136,7 +138,7 @@ cargo run --release -p soulgen-render -- fields --seed 1 --out previews
 
 ## License
 
-License: to be decided.
+SoulGen is licensed under the [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE)).
 
 ## Disclaimer
 

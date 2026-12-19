@@ -4,10 +4,10 @@
 # (scripts/testserver/install.sh; the first run also sets the server up). Needs root SSH access
 # to the host.
 #
-# Usage: scripts/deploy-testserver.sh [ssh-host]      (default: soulgen-test)
+# Usage: scripts/deploy-testserver.sh [ssh-host]      (default: $SOULGEN_TEST_HOST)
 # SOULSHALE_SRC, DISTANT_SRC, DISTANT_REV: as for scripts/build-soulshale.sh.
 set -euo pipefail
-host=${1:-soulgen-test}
+host=${1:-${SOULGEN_TEST_HOST:?give the ssh host or set SOULGEN_TEST_HOST}}
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=${SOULSHALE_SRC:-$root/target/soulshale-src}
 distant_src=${DISTANT_SRC:-$root/target/soulshale-distant-src}

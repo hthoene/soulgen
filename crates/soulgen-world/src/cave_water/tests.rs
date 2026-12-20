@@ -159,3 +159,47 @@ fn pools_fill_fall_and_never_spill() {
     assert!(still > 1000, "{still}");
     assert!(flowing > 0, "{flowing}");
 }
+
+/// A river stepping down a block: the seal leaves the air above the lower water open so the
+/// upper surface flows over its lip, but still closes air beside water with no water below.
+#[test]
+fn seal_keeps_river_steps_open() {
+    let names = Names::default();
+    let id = |s: &str| names.block_id(s).0;
+    let (stone, air, water) = (
+        id("minecraft:stone"),
+        id("minecraft:air"),
+        id("minecraft:water[level=0]"),
+    );
+    let (min_y, height) = (0, 32_u32);
+    let at = |x: usize, y: i32, z: usize| (usize::try_from(y).unwrap() * 48 + z) * 48 + x;
+    let mut blocks = vec![air; 48 * 48 * 32];
+    for z in 0..48 {
+        for x in 0..48 {
+            let top = if z < 24 { 12 } else { 11 };
+            for y in 0..=top {
+                blocks[at(x, y, z)] = if y < 10 { stone } else { water };
+            }
+        }
+    }
+    // A dry shaft beside the upper water, down to rock.
+    for y in 4..=12 {
+        blocks[at(20, y, 18)] = air;
+    }
+    let (mut biomes, mut marks) = (vec![0; 12 * 12 * 8], Vec::new());
+    let mut chunk = ChunkData {
+        pos: ChunkPos { x: 0, z: 0 },
+        radius: 1,
+        min_y,
+        height,
+        blocks: &mut blocks,
+        biomes: &mut biomes,
+        marks: &mut marks,
+        structures: &[],
+    };
+    SpillSeal::new(&names).unwrap().run(&mut chunk);
+    for x in 16..32 {
+        assert_eq!(blocks[at(x, 12, 24)], air, "step at {x} sealed");
+    }
+    assert_ne!(blocks[at(20, 12, 18)], air, "shaft left open");
+}

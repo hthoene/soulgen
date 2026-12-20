@@ -409,6 +409,11 @@ impl Faces {
         // The paths of the planes right around the current block, by the nearest plane.
         let mut paths: Option<(f64, [(f64, f64); 3])> = None;
         let mut solid_below = f64::from(low - 1) < here;
+        // Whether ground of the height field stands as air at `y`: caves carved it out.
+        let carved = |chunk: &ChunkData<'_>, y: i32| {
+            f64::from(y) < here && chunk.get(lx, y, lz) == Some(self.air)
+        };
+        let mut carved_below = carved(chunk, low - 1);
         let mut changed = false;
         for y in low..=high {
             let fy = f64::from(y);
@@ -441,11 +446,15 @@ impl Faces {
             let was = fy < here;
             let mut solid = fy < ground(d);
             // Nothing hangs free: rock over air only right out of the wall behind it, and only
-            // out of a wall with rock far behind it.
-            if solid && !was && (!solid_below && behind <= fy + 1.0 || backing <= fy + 1.0) {
+            // out of a wall with rock far behind it; none above ground the caves carved out.
+            if solid
+                && !was
+                && (carved_below || !solid_below && behind <= fy + 1.0 || backing <= fy + 1.0)
+            {
                 solid = false;
             }
             solid_below = solid;
+            carved_below |= carved(chunk, y);
             if solid != was {
                 changed |= self.set(chunk, (lx, lz), y, solid);
             }
@@ -689,9 +698,9 @@ mod tests {
         }
     }
 
-    /// The chunk at `pos` as the built-in terrain makes it from the lattice, before and after
-    /// the faces.
-    fn faced(faces: &Faces, pos: ChunkPos) -> (OwnedChunk, OwnedChunk) {
+    /// The chunk at `pos` as the built-in terrain makes it from the lattice, with the top
+    /// `carved` blocks of the ground cut out as caves may, before and after the faces.
+    fn faced(faces: &Faces, pos: ChunkPos, carved: i32) -> (OwnedChunk, OwnedChunk) {
         let lattice = Lattice::read(&faces.model, faces.owner, pos.x, pos.z);
         let mut chunk = OwnedChunk::new(pos, -64, 384, AIR, 0);
         let mut data = chunk.data();
@@ -699,7 +708,7 @@ mod tests {
             for x in 0..16 {
                 let (bx, bz) = (pos.x * 16 + to_i32_u(x), pos.z * 16 + to_i32_u(z));
                 let height = lattice.height(f64::from(bx), f64::from(bz));
-                for y in -64..to_i32(height.ceil()) {
+                for y in -64..to_i32(height.ceil()) - carved {
                     data.set(x, y, z, BlockId(STONE));
                 }
             }
@@ -721,7 +730,7 @@ mod tests {
         let faces = Faces::new(&config, &model, ColumnOwner::unique(), seed, &Ids)
             .unwrap()
             .unwrap();
-        let (before, mut after) = faced(&faces, ChunkPos { x: 38, z: -300 });
+        let (before, mut after) = faced(&faces, ChunkPos { x: 38, z: -300 }, 0);
         let changed = before
             .blocks
             .iter()
@@ -743,8 +752,54 @@ mod tests {
                 }
             }
         }
-        let (before, after) = faced(&faces, ChunkPos { x: -32, z: -375 });
+        let (before, after) = faced(&faces, ChunkPos { x: -32, z: -375 }, 0);
         assert_eq!(before.blocks, after.blocks);
+    }
+
+    /// Where caves carved the top of a wall away (seed `soulgen`, -14023 -11051), the
+    /// faces stack no rock on the air left where the height field has ground: no block stands
+    /// free in the air, also not right at the chunk's sides, where the rock beyond them is the
+    /// height field's.
+    #[test]
+    fn faces_build_nothing_on_carved_ground() {
+        let config = crate::config::schema()
+            .resolve(DEFAULT_PRESET, None)
+            .unwrap();
+        let seed = WorldSeed::new(-2_022_051_715);
+        let model = Arc::new(Model::new(&config, seed).unwrap());
+        let faces = Faces::new(&config, &model, ColumnOwner::unique(), seed, &Ids)
+            .unwrap()
+            .unwrap();
+        let (cx, cz) = (-877, -691);
+        let mut chunks: Vec<OwnedChunk> = (-1..=1)
+            .flat_map(|dz| {
+                (-1..=1).map(move |dx| ChunkPos {
+                    x: cx + dx,
+                    z: cz + dz,
+                })
+            })
+            .map(|pos| faced(&faces, pos, 5).1)
+            .collect();
+        let data: Vec<_> = chunks.iter_mut().map(OwnedChunk::data).collect();
+        let air = |x: i32, y: i32, z: i32| {
+            let chunk = (z.div_euclid(16) + 1) * 3 + x.div_euclid(16) + 1;
+            let (lx, lz) = (
+                x.rem_euclid(16).cast_unsigned(),
+                z.rem_euclid(16).cast_unsigned(),
+            );
+            data[usize::try_from(chunk).unwrap()]
+                .get(lx as usize, y, lz as usize)
+                .is_none_or(|b| b.0 == AIR)
+        };
+        for y in 64..200 {
+            for z in -1..=16 {
+                for x in -1..=16 {
+                    let free = !air(x, y, z)
+                        && SIX.iter().all(|&(dx, dy, dz)| air(x + dx, y + dy, z + dz));
+                    assert!(!free, "a block stands free at {x} {y} {z}");
+                }
+            }
+        }
     }
 
     /// The wall a river falls down (seed `soulgen`, 16776 -5126) changes too, but no block
@@ -759,7 +814,7 @@ mod tests {
         let faces = Faces::new(&config, &model, ColumnOwner::unique(), seed, &Ids)
             .unwrap()
             .unwrap();
-        let (mut before, mut after) = faced(&faces, ChunkPos { x: 1048, z: -321 });
+        let (mut before, mut after) = faced(&faces, ChunkPos { x: 1048, z: -321 }, 0);
         let tops = faces.rivers.tops(&before.data());
         let reach = to_i32_u(WATER_REACH);
         let (mut changed, mut wet) = (0, 0);

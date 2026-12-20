@@ -43,7 +43,7 @@ fn defaults_vary_every_ore_by_province_and_halve_diamonds() {
     }
     assert_eq!(
         pipeline.feature_factors().map(FeatureFactors::count),
-        Some(13)
+        Some(14)
     );
 }
 

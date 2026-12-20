@@ -11,8 +11,8 @@
 
 #![forbid(unsafe_code)]
 
-mod cave_wonders;
 pub mod cave_life;
+mod cave_wonders;
 pub mod caves;
 pub mod climate;
 pub mod config;

@@ -32,6 +32,8 @@ const WET_ROOF: f64 = 22.0;
 /// The deepest a hall's floor lies below the ground above its centre: its approach climbs
 /// that far.
 const DEEPEST: f64 = 115.0;
+/// Blocks of rock a sinkhole's chamber keeps under the ground at its rim.
+const SINKHOLE_ROOF: f64 = 8.0;
 /// Directions tried for an approach, a window or a sea cave.
 const DIRECTIONS: usize = 12;
 /// The fields builders read.
@@ -573,17 +575,47 @@ fn sinkhole(site: &Site, probe: &Probe<'_>) -> Option<Vec<Part>> {
     let depth = (radius / 1.25).min(between(seed, 120, 15.0, 40.0));
     let bottom = low - depth;
     let funnel = Funnel::new([site.x, site.z], [bottom, low], radius, sub(seed, 121));
+    // The chamber lies beside the funnel, under whole rock, so the funnel keeps its walkable
+    // slopes; a low passage leads from the funnel's bottom into it.
     let a = TAU * unit(seed, 122);
-    let off = between(seed, 123, 4.0, 14.0);
+    let size = between(seed, 124, 34.0, 56.0);
+    let off = radius + size * between(seed, 123, 0.3, 0.45);
+    let centre = [site.x + off * a.cos(), site.z + off * a.sin()];
+    let floor = bottom - between(seed, 127, 2.0, 5.0);
+    let ground = probe.at(centre[0], centre[1]).height.min(low);
+    let height = between(seed, 125, 12.0, 20.0).min(ground - SINKHOLE_ROOF - floor);
+    if height < 8.0 {
+        return None;
+    }
     let chamber = Hall::new(
-        [site.x + off * a.cos(), site.z + off * a.sin()],
-        bottom - 8.0,
-        between(seed, 124, 34.0, 56.0),
-        between(seed, 125, 16.0, 26.0),
+        centre,
+        floor,
+        size,
+        height,
         HallVariant::Plain,
         sub(seed, 126),
     );
-    Some(vec![Part::Funnel(funnel), Part::Hall(chamber)])
+    let link = Passage::new(
+        (0..=3)
+            .map(|i| {
+                let t = super::count(i) / 3.0;
+                let r = t * (off - 0.3 * size);
+                [
+                    site.x + r * a.cos(),
+                    bottom + t * (floor - bottom),
+                    site.z + r * a.sin(),
+                    between(sub(seed, 128 + i as u64), 1, 3.0, 4.5),
+                    between(sub(seed, 132 + i as u64), 1, 6.0, 8.0),
+                ]
+            })
+            .collect(),
+        sub(seed, 136),
+    );
+    Some(vec![
+        Part::Funnel(funnel),
+        Part::Passage(link),
+        Part::Hall(chamber),
+    ])
 }
 
 /// A sea cave: a passage from the sea into a coastal cliff at sea level, its floor rising to a

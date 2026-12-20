@@ -393,6 +393,54 @@ fn halls_get_an_approach_to_dry_land() {
 }
 
 #[test]
+fn sinkhole_chambers_stay_under_the_ground() {
+    let mut built = 0;
+    for seed in 0..60_u64 {
+        let s = site(
+            150.0 + 41.0 * small(seed),
+            3.0 * small(seed) - 60.0,
+            0.0,
+            50.0,
+            seed,
+        );
+        let Some(shape) = build(Great::Sinkhole, &s, &Hills) else {
+            continue;
+        };
+        let funnel = shape
+            .parts()
+            .find(|p| matches!(p, Part::Funnel(_)))
+            .unwrap();
+        let Part::Funnel(f) = funnel else {
+            unreachable!()
+        };
+        let (rim, [fx, fz], radius) = (f.rim(), f.centre(), f.radius());
+        let bottom = (0..200)
+            .map(|k| rim - f64::from(k))
+            .take_while(|y| funnel.depth([fx, *y, fz]) > 0.0)
+            .last()
+            .unwrap();
+        for part in shape.parts() {
+            let Part::Hall(hall) = part else { continue };
+            let [cx, cz] = hall.centre();
+            for k in -30..=30 {
+                for l in -30..=30 {
+                    let (x, z) = (cx + f64::from(k), cz + f64::from(l));
+                    if let Some((_, ceiling)) = hall.span(x, z) {
+                        assert!(ceiling <= rim - 5.0, "{seed}: {ceiling} under {rim}");
+                        // Its dome never cuts the funnel's slopes from below.
+                        if (x - fx).hypot(z - fz) < 0.6 * radius {
+                            assert!(ceiling <= bottom + 4.0, "{seed}: {ceiling} over {bottom}");
+                        }
+                    }
+                }
+            }
+        }
+        built += 1;
+    }
+    assert!(built >= 4, "{built}");
+}
+
+#[test]
 fn every_kind_builds_somewhere() {
     let kinds = [
         (Great::Hall, 120.0, -20.0),

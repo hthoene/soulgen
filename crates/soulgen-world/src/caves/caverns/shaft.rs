@@ -10,6 +10,10 @@ use super::{Box3, noise1, noise3, sub};
 
 /// How thick the spiral ledge is below its walking surface.
 const LEDGE_THICK: f64 = 8.0;
+/// Blocks the axis wanders off its column, and the walls' roughness: both well beyond the
+/// 4-block cells the terrain density is interpolated on, so no shaft comes out a straight tube.
+const WANDER: f64 = 4.0;
+const ROUGH: f64 = 2.0;
 /// The narrowest open core a spiral leaves, in blocks of radius.
 const CORE: f64 = 2.5;
 
@@ -74,8 +78,8 @@ impl Shaft {
     /// The axis's wander at `y`.
     fn wander(&self, y: f64) -> (f64, f64) {
         (
-            2.0 * noise1(sub(self.seed, 2), y, 23.0),
-            2.0 * noise1(sub(self.seed, 3), y, 23.0),
+            WANDER * noise1(sub(self.seed, 2), y, 23.0),
+            WANDER * noise1(sub(self.seed, 3), y, 23.0),
         )
     }
 
@@ -83,7 +87,7 @@ impl Shaft {
     pub(crate) fn bounds(&self) -> Box3 {
         Box3::around(
             self.axis,
-            self.radius * 1.25 + 4.0,
+            self.radius * 1.25 + WANDER + ROUGH + 2.0,
             self.bottom - 2.0,
             self.top + 2.0,
         )
@@ -94,7 +98,7 @@ impl Shaft {
         let (wx, wz) = self.wander(pos[1]);
         let (dx, dz) = (pos[0] - self.axis[0] - wx, pos[2] - self.axis[1] - wz);
         let r = self.radius * (1.0 + 0.2 * self.lobes.towards(dx, dz))
-            + 1.2 * noise3(sub(self.seed, 4), pos, 8.0);
+            + ROUGH * noise3(sub(self.seed, 4), pos, 8.0);
         (r, dx, dz)
     }
 

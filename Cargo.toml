@@ -20,10 +20,8 @@ soulgen-world = { path = "crates/soulgen-world" }
 
 # External crates. Every new one needs a reason here and passes `cargo deny check`.
 # The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md). From
-# Soulshale's `plugin-hook-block-copies` branch (`dev` plus the open PR making the host's block
-# copies for plugin generators cheaper) until it is merged; then `dev` again until a Soulshale
-# release has the plugin API.
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "plugin-hook-block-copies" }
+# Soulshale's `dev` until a Soulshale release has the plugin API.
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "dev" }
 # Configuration files (TOML) into typed structs, and pinned configurations written back.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }

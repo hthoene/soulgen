@@ -332,8 +332,6 @@ them): S1 SDK hooks (biome lookup, populate, blocks and biomes borrowed together
 density functions with per-generator router overrides, S3 post-processing marks (flowing
 waterfalls), S4 per-generator feature rules, S5 fixed spawn, S6 world folder and sea level.
 All are merged: SoulGen builds against Soulshale `dev` (pinned in `Cargo.lock`, needs
-`soulshale.slots` 1.12) until a Soulshale release after 0.1.0-beta.34 has them. While a PR
+`soulshale.slots` 1.13) until a Soulshale release after 0.1.0-beta.34 has them. While a PR
 SoulGen needs is open, the dependency points at a Soulshale branch merging the open PR
 branches into `dev` instead, so SoulGen never waits for a merge.
-Open now: cheaper block copies between chunks and plugin generators (Soulshale PR #55, host
-only), so SoulGen pins `plugin-hook-block-copies` (`dev` plus that PR, `soulshale.slots` 1.13).

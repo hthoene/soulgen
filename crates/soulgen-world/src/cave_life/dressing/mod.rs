@@ -508,13 +508,14 @@ impl Dressing {
                 min_y: chunk.min_y,
                 max_y: chunk.min_y + i32::try_from(chunk.height).unwrap_or(0) - 1,
             };
+            let top = self.ground_top(&area, [x0, z0]);
             for dz in 0..16 {
                 for dx in 0..16 {
                     let i = usize::try_from(dz * 16 + dx).unwrap_or(0);
                     let [rich, wet, drip] =
                         [&b.rich, &b.wet, &b.drip].map(|v| v.get(i).copied().unwrap_or(0.0));
                     if rich > 0.0 {
-                        self.column(&area, [x0 + dx, z0 + dz], [rich, wet, drip], b);
+                        self.column(&area, [x0 + dx, z0 + dz], top, [rich, wet, drip], b);
                     }
                 }
             }
@@ -603,11 +604,13 @@ impl Dressing {
         ]
     }
 
-    /// Dresses every run of cave air in the column `(x, z)`.
+    /// Dresses every run of cave air in the column `(x, z)`, walking down from `top`
+    /// ([`Self::ground_top`]).
     fn column(
         &self,
         area: &Area<'_>,
         [x, z]: [i32; 2],
+        top: i32,
         [rich, wet, drip]: [f64; 3],
         b: &mut Buffers,
     ) {
@@ -622,7 +625,7 @@ impl Dressing {
                 .and_then(|dy| area.blocks.get(base + dy * stride));
             self.class(block.map(|&b| BlockId(b)))
         };
-        let mut y = area.max_y;
+        let mut y = top;
         while y > area.min_y && matches!(at(y), Class::Air | Class::Open | Class::Water) {
             y -= 1;
         }
@@ -659,6 +662,33 @@ impl Dressing {
             }
             y -= 1;
         }
+    }
+
+    /// The highest layer of the chunk at `(x0, z0)` holding ground: above it every block is
+    /// air, water or open, so the columns' walk down to their ground starts there. Read layer
+    /// by layer, as the host's array runs.
+    fn ground_top(&self, area: &Area<'_>, [x0, z0]: [i32; 2]) -> i32 {
+        let mut y = area.max_y;
+        while y > area.min_y {
+            for z in z0..z0 + 16 {
+                let row = area
+                    .index(x0, y, z)
+                    .and_then(|i| area.blocks.get(i..i + 16));
+                let Some(row) = row else {
+                    return y;
+                };
+                if row.iter().any(|&b| {
+                    !matches!(
+                        self.class(Some(BlockId(b))),
+                        Class::Air | Class::Open | Class::Water
+                    )
+                }) {
+                    return y;
+                }
+            }
+            y -= 1;
+        }
+        y
     }
 
     /// Dresses one run of air `bottom..=top` in a column: its floor, ceiling and walls.

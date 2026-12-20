@@ -2,7 +2,7 @@
 //! sharded LRU maps whose entries are computed once, outside the lock
 //! (`docs/ARCHITECTURE.md`, "Memory and speed").
 //!
-//! A lookup locks one shard for a scan of a few entries; the value is computed afterwards
+//! A lookup locks one shard for a hash lookup; the value is computed afterwards
 //! through the entry's `OnceLock`: other threads asking for the same key wait for that one
 //! computation, threads asking for other keys are not blocked. Evicting is always safe: a value
 //! is a pure function of its key, so it is computed again when needed, and holders of the
@@ -11,9 +11,10 @@
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use rustc_hash::FxHashMap;
 use soulgen_noise::hash::mix64;
 
-/// Entries per shard aimed for: a linear scan of this many keys beats hashing.
+/// Entries per shard aimed for before the cache takes more shards.
 const ENTRIES_PER_SHARD: usize = 8;
 /// The most shards: enough for the server's generation threads to rarely meet.
 const MAX_SHARDS: usize = 16;
@@ -21,7 +22,8 @@ const MAX_SHARDS: usize = 16;
 /// A bounded map from keys to shared values, computed once per key while cached.
 ///
 /// Memory: at most `capacity` values (plus evicted ones still held by callers) and about
-/// 64 bytes per entry besides the key: the LRU stamp and the shared slot.
+/// 80 bytes per entry besides the key, kept twice: the LRU stamp, the shared slot and the
+/// shard's index.
 pub struct Cache<K, V> {
     shards: Box<[Mutex<Shard<K, V>>]>,
     per_shard: usize,
@@ -29,6 +31,8 @@ pub struct Cache<K, V> {
 
 struct Shard<K, V> {
     entries: Vec<Entry<K, V>>,
+    /// The position of each key in `entries`.
+    index: FxHashMap<K, usize>,
     clock: u64,
 }
 
@@ -48,6 +52,7 @@ impl<K: Copy + Eq + Hash, V> Cache<K, V> {
                 .map(|_| {
                     Mutex::new(Shard {
                         entries: Vec::with_capacity(per_shard),
+                        index: FxHashMap::default(),
                         clock: 0,
                     })
                 })
@@ -86,9 +91,14 @@ impl<K: Copy + Eq + Hash, V> Cache<K, V> {
             return Arc::new(OnceLock::new());
         };
         let mut shard = lock(shard);
+        let shard = &mut *shard;
         shard.clock += 1;
         let now = shard.clock;
-        if let Some(entry) = shard.entries.iter_mut().find(|e| e.key == key) {
+        if let Some(entry) = shard
+            .index
+            .get(&key)
+            .and_then(|&i| shard.entries.get_mut(i))
+        {
             entry.used = now;
             return Arc::clone(&entry.slot);
         }
@@ -99,8 +109,16 @@ impl<K: Copy + Eq + Hash, V> Cache<K, V> {
         };
         let slot = Arc::clone(&entry.slot);
         if shard.entries.len() < self.per_shard {
+            shard.index.insert(key, shard.entries.len());
             shard.entries.push(entry);
-        } else if let Some(oldest) = shard.entries.iter_mut().min_by_key(|e| e.used) {
+        } else if let Some((i, oldest)) = shard
+            .entries
+            .iter_mut()
+            .enumerate()
+            .min_by_key(|(_, e)| e.used)
+        {
+            shard.index.remove(&oldest.key);
+            shard.index.insert(key, i);
             *oldest = entry;
         }
         slot

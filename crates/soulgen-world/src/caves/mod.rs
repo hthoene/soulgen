@@ -22,7 +22,9 @@
 
 mod caverns;
 mod density;
+mod highlights;
 mod kinds;
+mod life;
 mod provinces;
 mod underground;
 
@@ -36,6 +38,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_core::wonder_grid::{Candidate, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
+use crate::cave_life::DressingOptions;
 use crate::fantasy::FantasyConfig;
 use crate::wonders::{KindOptions, TierOptions};
 use provinces::{CLIMATE, Provinces, pick};
@@ -126,6 +129,10 @@ soulgen_config::options! {
         /// Blocks every cavern keeps from the candidates of trial chambers, ancient cities and
         /// strongholds.
         pub structure_clearance_blocks: i32 = 24, 0..=512;
+        /// Whether diamond ore that caverns lay bare turns back into its stone, so exposed
+        /// diamonds stay as rare as the ore settings make them (at most half Vanilla's by
+        /// default). Ore inside the rock stays.
+        pub hide_exposed_diamonds: bool = true;
         /// The depth layers.
         pub layers: LayerOptions = LayerOptions::default();
         /// The provinces.
@@ -166,20 +173,23 @@ soulgen_config::options! {
             frequency: 1.5,
             ..kind(20, 80)
         };
-        /// Lava lakes (natural, highlight): lava lakes in halls deep down; size: the width.
-        pub lava_lakes: KindOptions = kind(20, 100);
-        /// Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen;
-        /// size: the width.
-        pub glow_caverns: KindOptions = kind(40, 100);
-        /// Crystal caverns (fantasy, highlight): caverns lined with amethyst and calcite; size:
-        /// the width.
-        pub crystal_caverns: KindOptions = kind(30, 80);
+        /// Lava lakes (natural, highlight): halls deep down whose floor holds a lava lake
+        /// with basalt and blackstone shores; size: the width of the hall.
+        pub lava_lakes: KindOptions = built(30, 100, 1.0);
+        /// Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen,
+        /// curtains of glow berries and moss floors; their light keeps mobs away; size: the
+        /// width.
+        pub glow_caverns: KindOptions = built(40, 100, 1.0);
+        /// Crystal caverns (fantasy, highlight): halls lined with amethyst, calcite and smooth
+        /// basalt, giant amethyst spires leaning out of floors and ceilings (no budding
+        /// amethyst); size: the width.
+        pub crystal_caverns: KindOptions = built(30, 80, 1.0);
         /// Giant mushroom caverns (fantasy, highlight): halls of giant mushrooms; size: the
         /// width.
-        pub mushroom_caverns: KindOptions = kind(50, 120);
+        pub mushroom_caverns: KindOptions = built(50, 120, 1.5);
         /// Dripstone cathedrals (natural, highlight): dripstone caves with giant columns;
         /// size: the width.
-        pub dripstone_cathedrals: KindOptions = kind(40, 100);
+        pub dripstone_cathedrals: KindOptions = built(40, 100, 2.0);
         /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
         /// surface; size: the depth.
         pub shafts: KindOptions = built(20, 60, 0.5);
@@ -212,6 +222,14 @@ soulgen_config::options! {
         /// The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
         /// size: the width.
         pub frozen_cathedral: KindOptions = kind(80, 160);
+        /// Magma chambers (natural, highlight): closed halls deep in volcanic provinces, their
+        /// floor one lava lake, now and then a lava fall from the ceiling; size: the width.
+        pub magma_chambers: KindOptions = built(24, 70, 1.0);
+        /// Steam grottos (fantasy, highlight): halls in volcanic provinces whose floor steps
+        /// down in calcite sinter with warm pools over magma; size: the width.
+        pub steam_grottos: KindOptions = built(30, 60, 0.6);
+        /// Pocket dressing: the small sights of every cave.
+        pub dressing: DressingOptions = DressingOptions::default();
     }
 }
 
@@ -417,6 +435,12 @@ impl CavePlan {
     /// Whether any cavern can lie in this world.
     pub fn any(&self) -> bool {
         !self.tiers.is_empty()
+    }
+
+    /// Whether caverns of the kind with index `kind` ([`Self::kind_index`]) can lie in this
+    /// world.
+    pub fn has_kind(&self, kind: u16) -> bool {
+        self.members.iter().any(|m| m.index == kind)
     }
 
     /// The depth layers of its dimension.

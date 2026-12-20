@@ -19,7 +19,7 @@ fn pipeline(toml: &str) -> Pipeline {
     let config = config(toml);
     let model = Arc::new(Model::new(&config, WorldSeed::new(1)).unwrap());
     let mut pipeline = Pipeline::default();
-    add_feature_rules(&config, WorldSeed::new(1), &model, &mut pipeline).unwrap();
+    add_feature_rules(&config, WorldSeed::new(1), &model, None, &mut pipeline).unwrap();
     pipeline
 }
 
@@ -43,7 +43,7 @@ fn defaults_vary_every_ore_by_province_and_halve_diamonds() {
     }
     assert_eq!(
         pipeline.feature_factors().map(FeatureFactors::count),
-        Some(13)
+        Some(14)
     );
 }
 
@@ -136,29 +136,29 @@ fn boosts_follow_their_regions_and_geodes_stay_balanced() {
     column.climate.temperature = -0.2;
     column.climate.humidity = -0.5;
     column.climate.continentalness = 0.0;
-    let plain = boosts.factors_at(&column, &land([0.0; 4]), 0, 0);
+    let plain = boosts.factors_at(&column, &land([0.0; 4]), (0, 0), None);
     assert!(plain[geodes] < 1.0, "{plain:?}");
     for k in [coral, lichen, dripstone] {
         assert!((plain[k] - 1.0).abs() < 1e-6, "{plain:?}");
     }
-    let mountains = boosts.factors_at(&column, &land([1.0, 0.0, 0.0, 0.0]), 0, 0);
+    let mountains = boosts.factors_at(&column, &land([1.0, 0.0, 0.0, 0.0]), (0, 0), None);
     assert!(mountains[geodes] > 1.0, "{mountains:?}");
     // Hot sea near the coast: lagoons.
     column.climate.temperature = 0.9;
     column.climate.continentalness = -0.15;
-    assert!(boosts.factors_at(&column, &land([0.0; 4]), 0, 0)[coral] > 2.9);
+    assert!(boosts.factors_at(&column, &land([0.0; 4]), (0, 0), None)[coral] > 2.9);
     // Humid and far inland: glow lichen and karst.
     column.climate.temperature = 0.0;
     column.climate.humidity = 0.5;
     column.climate.continentalness = 0.6;
-    let karst = boosts.factors_at(&column, &land([0.0; 4]), 0, 0);
+    let karst = boosts.factors_at(&column, &land([0.0; 4]), (0, 0), None);
     assert!(karst[lichen] > 2.4 && karst[dripstone] > 1.9, "{karst:?}");
     // Flower valleys cover part of the land, scattered.
     let flowers = 4;
     let (mut inside, mut total) = (0, 0);
     for x in (0..4096).step_by(16) {
         for z in (0..4096).step_by(16) {
-            let f = boosts.factors_at(&column, &Weights::default(), x, z)[flowers];
+            let f = boosts.factors_at(&column, &Weights::default(), (x, z), None)[flowers];
             assert!((1.0..=4.0).contains(&f), "{f}");
             inside += i32::from(f > 2.0);
             total += 1;

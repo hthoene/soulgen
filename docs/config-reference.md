@@ -2208,6 +2208,14 @@ strongholds.
 
 Type `i32`, default `24`, range `0..=512`.
 
+### `caves.hide_exposed_diamonds`
+
+Whether diamond ore that caverns lay bare turns back into its stone, so exposed
+diamonds stay as rare as the ore settings make them (at most half Vanilla's by
+default). Ore inside the rock stays.
+
+Type `bool`, default `true`.
+
 ### `caves.layers`
 
 The depth layers.
@@ -2550,7 +2558,8 @@ Type `i32`, default `80`, range `1..=4096`.
 
 ### `caves.lava_lakes`
 
-Lava lakes (natural, highlight): lava lakes in halls deep down; size: the width.
+Lava lakes (natural, highlight): halls deep down whose floor holds a lava lake
+with basalt and blackstone shores; size: the width of the hall.
 
 Table (`KindOptions`).
 
@@ -2558,7 +2567,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.lava_lakes.frequency`
 
@@ -2572,7 +2581,7 @@ Type `f64`, default `1.0`, range `0.0..=10.0`.
 
 Smallest size, in blocks (what is measured depends on the kind).
 
-Type `i32`, default `20`, range `1..=4096`.
+Type `i32`, default `30`, range `1..=4096`.
 
 ### `caves.lava_lakes.max_size`
 
@@ -2582,8 +2591,9 @@ Type `i32`, default `100`, range `1..=4096`.
 
 ### `caves.glow_caverns`
 
-Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen;
-size: the width.
+Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen,
+curtains of glow berries and moss floors; their light keeps mobs away; size: the
+width.
 
 Table (`KindOptions`).
 
@@ -2591,7 +2601,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.glow_caverns.frequency`
 
@@ -2615,8 +2625,9 @@ Type `i32`, default `100`, range `1..=4096`.
 
 ### `caves.crystal_caverns`
 
-Crystal caverns (fantasy, highlight): caverns lined with amethyst and calcite; size:
-the width.
+Crystal caverns (fantasy, highlight): halls lined with amethyst, calcite and smooth
+basalt, giant amethyst spires leaning out of floors and ceilings (no budding
+amethyst); size: the width.
 
 Table (`KindOptions`).
 
@@ -2624,7 +2635,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.crystal_caverns.frequency`
 
@@ -2657,7 +2668,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.mushroom_caverns.frequency`
 
@@ -2665,7 +2676,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.mushroom_caverns.min_size`
 
@@ -2690,7 +2701,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.dripstone_cathedrals.frequency`
 
@@ -2698,7 +2709,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.dripstone_cathedrals.min_size`
 
@@ -3073,6 +3084,112 @@ Type `i32`, default `80`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `160`, range `1..=4096`.
+
+### `caves.magma_chambers`
+
+Magma chambers (natural, highlight): closed halls deep in volcanic provinces, their
+floor one lava lake, now and then a lava fall from the ceiling; size: the width.
+
+Table (`KindOptions`).
+
+### `caves.magma_chambers.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `caves.magma_chambers.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.magma_chambers.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `24`, range `1..=4096`.
+
+### `caves.magma_chambers.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `70`, range `1..=4096`.
+
+### `caves.steam_grottos`
+
+Steam grottos (fantasy, highlight): halls in volcanic provinces whose floor steps
+down in calcite sinter with warm pools over magma; size: the width.
+
+Table (`KindOptions`).
+
+### `caves.steam_grottos.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `caves.steam_grottos.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `0.6`, range `0.0..=10.0`.
+
+### `caves.steam_grottos.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `caves.steam_grottos.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.dressing`
+
+Pocket dressing: the small sights of every cave.
+
+Table (`DressingOptions`).
+
+### `caves.dressing.enabled`
+
+Whether caves get dressed at all.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.density`
+
+How richly, `0..=3`: 1 gives a small sight about every 30–60 blocks of passage,
+0 leaves Vanilla's caves bare. Regions vary around it.
+
+Type `f64`, default `1.0`, range `0.0..=3.0`.
+
+### `caves.dressing.puddles`
+
+Whether moss patches and rimstone get small pools of water, one block deep and
+closed on all sides.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.root_ceilings`
+
+Whether the ceilings of caves near the surface under forests turn to rooted dirt
+with hanging roots.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.gardens`
+
+Whether lush gardens (moss lawns, azaleas leaning to the light, dripleaf, cave
+vines) grow under the light shafts of caverns.
+
+Type `bool`, default `true`.
 
 ## `[surface]`
 
@@ -5235,14 +5352,21 @@ Type `f64`, default `2.5`, range `1.0..=10.0`.
 
 ### `feature_boosts.glow_lichen`
 
-Glow lichen in the caves under humid land.
+Glow lichen in the caves under humid land and in drowned and cavern provinces.
 
 Type `f64`, default `2.5`, range `1.0..=16.0`.
 
 ### `feature_boosts.dripstone`
 
 Dripstone (clusters, large and pointed dripstone) in the dripstone caves under humid
-land far inland (karst).
+land far inland and in karst cave provinces.
+
+Type `f64`, default `2.0`, range `1.0..=16.0`.
+
+### `feature_boosts.lush`
+
+Lush caves' vegetation (moss, azaleas, dripleaf, cave vines, spore blossoms, clay
+pools) in the lush caves of drowned and karst cave provinces.
 
 Type `f64`, default `2.0`, range `1.0..=16.0`.
 

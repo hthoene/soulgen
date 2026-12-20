@@ -9,7 +9,7 @@
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 
-use super::{CavesConfig, caverns};
+use super::{CavesConfig, caverns, highlights, life};
 use crate::wonders::KindOptions;
 
 /// One registered kind: its options in the configuration and the kind.
@@ -22,7 +22,7 @@ pub(super) struct Entry {
 }
 
 /// Every built-in kind; their indices are the kinds of [`soulgen_core::cave::Cavern`].
-pub(super) const REGISTRY: [Entry; 20] = [
+pub(super) const REGISTRY: [Entry; 22] = [
     Entry {
         options: |c| &c.great_halls,
         kind: &caverns::GREAT_HALLS,
@@ -41,23 +41,23 @@ pub(super) const REGISTRY: [Entry; 20] = [
     },
     Entry {
         options: |c| &c.lava_lakes,
-        kind: &LAVA_LAKES,
+        kind: &highlights::LAVA_LAKES,
     },
     Entry {
         options: |c| &c.glow_caverns,
-        kind: &GLOW_CAVERNS,
+        kind: &highlights::GLOW_CAVERNS,
     },
     Entry {
         options: |c| &c.crystal_caverns,
-        kind: &CRYSTAL_CAVERNS,
+        kind: &highlights::CRYSTAL_CAVERNS,
     },
     Entry {
         options: |c| &c.mushroom_caverns,
-        kind: &MUSHROOM_CAVERNS,
+        kind: &life::MUSHROOM_CAVERNS,
     },
     Entry {
         options: |c| &c.dripstone_cathedrals,
-        kind: &DRIPSTONE_CATHEDRALS,
+        kind: &life::DRIPSTONE_CATHEDRALS,
     },
     Entry {
         options: |c| &c.shafts,
@@ -102,6 +102,14 @@ pub(super) const REGISTRY: [Entry; 20] = [
     Entry {
         options: |c| &c.frozen_cathedral,
         kind: &FROZEN_CATHEDRAL,
+    },
+    Entry {
+        options: |c| &c.magma_chambers,
+        kind: &highlights::MAGMA_CHAMBERS,
+    },
+    Entry {
+        options: |c| &c.steam_grottos,
+        kind: &highlights::STEAM_GROTTOS,
     },
 ];
 
@@ -415,6 +423,28 @@ pub(super) const FROZEN_CATHEDRAL: Profile = Profile {
     sizes: (80, 160),
     layers: MIDDLE,
     provinces: [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    landforms: &[],
+    height: 0.5,
+    radius: 0.5,
+};
+pub(super) const MAGMA_CHAMBERS: Profile = Profile {
+    name: "magma_chambers",
+    tier: CaveTier::Highlight,
+    fantasy: false,
+    sizes: (24, 70),
+    layers: LOW,
+    provinces: [0.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0],
+    landforms: &[],
+    height: 0.45,
+    radius: 0.5,
+};
+pub(super) const STEAM_GROTTOS: Profile = Profile {
+    name: "steam_grottos",
+    tier: CaveTier::Highlight,
+    fantasy: true,
+    sizes: (30, 60),
+    layers: MIDDLE,
+    provinces: [0.0, 0.1, 0.1, 0.1, 0.9, 0.0, 0.0, 0.0],
     landforms: &[],
     height: 0.5,
     radius: 0.5,

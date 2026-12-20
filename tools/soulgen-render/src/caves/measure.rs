@@ -1,13 +1,15 @@
 //! The measurements of section 1 of `docs/design/caves.md` on a loaded grid: cave space by
 //! depth, openness, connected systems, room cores, water and lava bodies, vertical runs and
-//! drops, 128-block tiles and ores exposed to cave air.
+//! drops, 128-block tiles, ores exposed to cave air, burning blocks near lava and the air in
+//! structure pieces.
 
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
 
 use super::grid::{
-    AIR, CLASS, Grid, LAVA, MARK_A, MARK_B, OPEN, OPEN_SHIFT, SKY, SOLID, Tally, WATER, cube_key,
+    AIR, Burns, CLASS, Grid, LAVA, MARK_A, MARK_B, OPEN, OPEN_SHIFT, SKY, SOLID, Tally, WATER,
+    cube_key,
 };
 use super::walk::{Feature, Tier};
 
@@ -70,6 +72,10 @@ pub(crate) struct Census {
     pub(crate) tiles: Vec<(f64, f64)>,
     /// Ore blocks touching cave air, by ore (deepslate variants merged).
     pub(crate) exposed: BTreeMap<String, u64>,
+    /// Burning blocks below ground within [`LAVA_REACH`] blocks of lava: cave plants, wood.
+    pub(crate) burning_near_lava: [u64; 2],
+    /// Per structure: blocks of its pieces below ground and the air among them.
+    pub(crate) piece_air: BTreeMap<String, (u64, u64)>,
     /// What the walk census and the route search look for.
     pub(crate) features: Vec<Feature>,
 }
@@ -378,6 +384,8 @@ pub(crate) fn census(g: &mut Grid, tally: &Tally, threads: usize) -> Census {
         list.sort_unstable_by_key(|b| std::cmp::Reverse(b.size));
     }
     exposure(g, tally, &mut c);
+    near_lava(g, tally, &mut c);
+    piece_air(g, tally, &mut c);
     c.features.extend(super::walk::shafts(g, &tall));
     c.features.extend(super::walk::dressing(g, tally));
     c
@@ -498,6 +506,70 @@ fn exposure(g: &Grid, tally: &Tally, c: &mut Census) {
         let name = name.strip_prefix("minecraft:").unwrap_or(name);
         let name = name.strip_prefix("deepslate_").unwrap_or(name);
         *c.exposed.entry(name.to_owned()).or_default() += 1;
+    }
+}
+
+/// How near to lava a burning block counts, in blocks (`docs/design/caves.md`, section 6).
+pub(crate) const LAVA_REACH: i32 = 8;
+
+/// Burning blocks below ground with lava within [`LAVA_REACH`] blocks.
+fn near_lava(g: &Grid, tally: &Tally, c: &mut Census) {
+    let bucket = |p: [i32; 3]| p.map(|v| v.div_euclid(LAVA_REACH));
+    let mut lava: FxHashSet<[i32; 3]> = FxHashSet::default();
+    for i in (0..g.cells.len()).filter(|&i| g.under(i, LAVA)) {
+        lava.insert(bucket(g.block(i)));
+    }
+    if lava.is_empty() {
+        return;
+    }
+    let r = LAVA_REACH;
+    for &(i, burns) in &tally.burning {
+        let p = g.block(i as usize);
+        let b = bucket(p);
+        let near_bucket = (-1..=1).any(|dx| {
+            (-1..=1).any(|dy| (-1..=1).any(|dz| lava.contains(&[b[0] + dx, b[1] + dy, b[2] + dz])))
+        });
+        let lava_at = |q: [i32; 3]| {
+            let (x, y, z) = (q[0] - g.x0, q[1] - g.ymin, q[2] - g.z0);
+            let (Ok(x), Ok(y), Ok(z)) =
+                (usize::try_from(x), usize::try_from(y), usize::try_from(z))
+            else {
+                return false;
+            };
+            x < g.w && y < g.h && z < g.d && g.under(g.idx(x, y, z), LAVA)
+        };
+        let near = near_bucket
+            && (-r..=r).any(|dx| {
+                (-r..=r).any(|dy| {
+                    (-r..=r).any(|dz| {
+                        dx * dx + dy * dy + dz * dz <= r * r
+                            && lava_at([p[0] + dx, p[1] + dy, p[2] + dz])
+                    })
+                })
+            });
+        if near {
+            c.burning_near_lava[usize::from(burns == Burns::Wood)] += 1;
+        }
+    }
+}
+
+/// The blocks below ground in the area's structure pieces and the air among them.
+fn piece_air(g: &Grid, tally: &Tally, c: &mut Census) {
+    for (name, min, max) in &tally.pieces {
+        let lo = |a: usize, o: i32, n: usize| usize::try_from(min[a] - o).unwrap_or(0).min(n);
+        let hi = |a: usize, o: i32, n: usize| usize::try_from(max[a] - o + 1).unwrap_or(0).min(n);
+        let e = c.piece_air.entry(name.clone()).or_default();
+        for y in lo(1, g.ymin, g.h)..hi(1, g.ymin, g.h) {
+            for z in lo(2, g.z0, g.d)..hi(2, g.z0, g.d) {
+                for x in lo(0, g.x0, g.w)..hi(0, g.x0, g.w) {
+                    let i = g.idx(x, y, z);
+                    if g.cells[i] & SKY == 0 {
+                        e.0 += 1;
+                        e.1 += u64::from(g.class(i) == AIR);
+                    }
+                }
+            }
+        }
     }
 }
 

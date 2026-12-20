@@ -39,8 +39,10 @@ struct Row {
 const SUMMARY: &str = "Summary (the table of docs/design/caves.md, section 1)";
 const ORES: &str = "Ore blocks exposed to cave air, per km²";
 const BIOMES: &str = "Cave biomes 16+ blocks below ground: share of volume / of cave air";
+const BURNING: &str = "Burning blocks within 8 blocks of lava, per km²";
+const PIECES: &str = "Air in structure pieces below ground, %";
 /// Tables whose numbers are compared with a column labelled `vanilla`.
-const COMPARED: [&str; 3] = [SUMMARY, ORES, BIOMES];
+const COMPARED: [&str; 5] = [SUMMARY, ORES, BIOMES, BURNING, PIECES];
 /// The cave biomes every census lists.
 const CAVE_BIOMES: [(&str, &str); 5] = [
     ("minecraft:lush_caves", "lush"),
@@ -481,6 +483,25 @@ pub(crate) fn column(label: &str, path: &str, area: Area, m: &Measured<'_>) -> C
     for (ore, n) in &c.exposed {
         let v = per_km2(*n, g);
         r.num(ore.as_str(), format!("{v:.0}"), v);
+    }
+
+    r.table(BURNING);
+    for (label, n) in ["cave plants, moss, lichen", "wood, wool (structures)"]
+        .into_iter()
+        .zip(c.burning_near_lava)
+    {
+        let v = per_km2(n, g);
+        r.num(label, format!("{v:.1}"), v);
+    }
+
+    r.table(PIECES);
+    for (name, (blocks, air)) in &c.piece_air {
+        let share = pct(*air, *blocks);
+        r.num(
+            name.trim_start_matches("minecraft:"),
+            format!("{share:.1} of {}", count(*blocks)),
+            share,
+        );
     }
 
     r.table(BIOMES);

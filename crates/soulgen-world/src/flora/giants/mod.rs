@@ -301,6 +301,48 @@ pub(crate) fn build(
     ))))
 }
 
+/// Giant mushrooms for the caves' mushroom caverns: drawn as in a mushroom forest, standing on
+/// a cave floor instead of the model's ground.
+#[derive(Debug)]
+pub(crate) struct GiantMushrooms(Blocks);
+
+impl GiantMushrooms {
+    /// Variant bits: a brown flat cap (else a red dome), side caps.
+    pub(crate) const BROWN: usize = mushroom::BROWN_BIT;
+    pub(crate) const MULTI: usize = mushroom::MULTI_BIT;
+
+    pub(crate) fn new(resolver: &dyn Resolver) -> soulgen_core::Result<Self> {
+        Blocks::new(resolver).map(Self)
+    }
+
+    /// The spots of the blocks mushrooms place beyond the trees' own.
+    pub(crate) fn add_kinds(&self, kinds: &mut soulgen_core::tree::Kinds) {
+        self.0.add_kinds(kinds);
+    }
+
+    /// How far a mushroom of `variant`, `height` blocks high, reaches from its stem's foot.
+    pub(crate) fn reach(height: i32, variant: usize) -> i32 {
+        mushroom::reach(height, variant)
+    }
+
+    /// Draws the mushroom of `variant`, `height` blocks high, whose stem stands on the block
+    /// at Y `floor` in the middle of `object`'s extent; its shape comes from `object`'s seed.
+    pub(crate) fn draw(
+        &self,
+        object: &Object,
+        (variant, height, floor): (usize, i32, i32),
+        canvas: &mut Canvas<'_, '_>,
+    ) {
+        let params = Params {
+            role: Role::Mushroom,
+            variant,
+            height,
+            ground: floor,
+        };
+        mushroom::draw(&self.0, object, params, canvas);
+    }
+}
+
 /// Whether a sampled anchor column is dry land out of rivers.
 fn dry(column: &soulgen_core::field::ColumnSample) -> bool {
     column.water_level <= column.height - 1.0 && column.river <= 0.0

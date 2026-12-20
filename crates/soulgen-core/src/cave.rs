@@ -236,6 +236,11 @@ pub trait CavernShape: Send + Sync + fmt::Debug {
     }
     /// Adds where it opens to the sky (light shafts, mouths, sinkholes) to `out`.
     fn openings(&self, _out: &mut Vec<Opening>) {}
+    /// The pool its floor holds in the column at `(x, z)` (a lake of water or lava): the Y of
+    /// its lowest liquid block and of its surface block, if it has one there.
+    fn pool(&self, _x: f64, _z: f64) -> Option<(f32, f32)> {
+        None
+    }
 }
 
 /// Where a cavern opens to the sky: a light shaft, a mouth, a sinkhole.

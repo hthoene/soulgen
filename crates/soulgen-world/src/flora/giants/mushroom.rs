@@ -40,8 +40,8 @@ const EDGE: u64 = 0xed6e;
 const FLOOR_EDGE: (f64, f64, f64) = (0.45, 36.0, 9.0);
 
 /// Variant bits: a brown cap (else red) and side caps.
-const BROWN_BIT: usize = 1;
-const MULTI_BIT: usize = 2;
+pub(super) const BROWN_BIT: usize = 1;
+pub(super) const MULTI_BIT: usize = 2;
 
 /// The radius of the cap of a mushroom `h` blocks high.
 fn cap_radius(h: i32, brown: bool) -> f64 {
@@ -72,7 +72,7 @@ fn cap_distance(seed: u64, [dx, dz]: [i32; 2], [x, z]: [i32; 2]) -> f64 {
 }
 
 /// How far the mushroom of `variant`, `h` blocks high, reaches from its foot.
-fn reach(h: i32, variant: usize) -> i32 {
+pub(super) fn reach(h: i32, variant: usize) -> i32 {
     let cap = round((cap_radius(h, variant & BROWN_BIT != 0) + LEAN * f(h)).ceil()) + 1;
     if variant & MULTI_BIT == 0 {
         cap

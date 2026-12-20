@@ -184,7 +184,7 @@ impl World {
     /// a little above the carved air.
     fn each(&self, margin: i32, mut f: impl FnMut([i32; 3], &str)) {
         let (lo, hi) = (16 + margin, (SIZE - 1) * 16 - 1 - margin);
-        let mut names: BTreeMap<u32, String> = BTreeMap::new();
+        let names: Vec<String> = (0..).map_while(|id| self.names.block_name(id)).collect();
         for z in lo..=hi {
             for x in lo..=hi {
                 let Some(chunk) = self.chunks.get(&ChunkPos {
@@ -195,9 +195,10 @@ impl World {
                 };
                 for y in MIN_Y..=TOP + 10 {
                     let id = chunk.blocks[block_index(x.rem_euclid(16), y, z.rem_euclid(16))];
-                    let name = names
-                        .entry(id)
-                        .or_insert_with(|| self.names.block_name(id).unwrap_or_default());
+                    let name = usize::try_from(id)
+                        .ok()
+                        .and_then(|i| names.get(i))
+                        .map_or("", String::as_str);
                     f([x, y, z], name);
                 }
             }
@@ -323,8 +324,10 @@ fn caverns_place_only_allowed_blocks_and_keep_out_of_structures() {
         };
         let mut world = World::new(&cavern);
         let mut before = BTreeMap::new();
+        let near =
+            |p: [i32; 3]| (0..3).all(|a| (piece.min[a] - 2..=piece.max[a] + 2).contains(&p[a]));
         world.each(0, |p, n| {
-            if (0..3).all(|a| (piece.min[a] - 2..=piece.max[a] + 2).contains(&p[a])) {
+            if near(p) {
                 before.insert(p, n.to_owned());
             }
         });
@@ -333,8 +336,10 @@ fn caverns_place_only_allowed_blocks_and_keep_out_of_structures() {
         world.each(0, |p, n| {
             let bare = n.trim_start_matches("minecraft:");
             let bare = bare.split('[').next().unwrap_or(bare);
-            seen.insert(bare.to_owned());
-            if let Some(old) = before.get(&p) {
+            if !seen.contains(bare) {
+                seen.insert(bare.to_owned());
+            }
+            if let Some(old) = near(p).then(|| before.get(&p)).flatten() {
                 assert_eq!(old, n, "{name}: changed {p:?} inside a structure");
             }
         });

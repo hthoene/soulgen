@@ -2,7 +2,8 @@
 id = "soulgen"
 name = "SoulGen"
 version = "0.1.0"
-# Plugin API version the plugin needs.
+# Plugin API version the plugin needs. It also needs Soulshale 0.1.0-beta.35 or newer
+# (`soulshale.slots` 1.12): older servers refuse to load it, naming the missing interface.
 api = "1.0"
 library = "soulgen_plugin"
 description = "Overworld terrain generator: big landscapes, rivers, lakes and rare fantasy highlights."

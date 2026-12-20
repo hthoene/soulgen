@@ -118,8 +118,8 @@ cargo build --release -p soulgen-plugin   # the plugin: target/release/libsoulge
 scripts/check.sh                          # formatting, clippy and tests
 ```
 
-SoulGen needs the next Soulshale release after 0.1.0-beta.34 (plugin API `soulshale.slots`
-1.12); until it is out, it builds against Soulshale's `dev` branch.
+SoulGen needs Soulshale 0.1.0-beta.35 or newer (plugin API `soulshale.slots` 1.12) and builds
+against that release.
 `scripts/build-soulshale.sh` builds a matching Soulshale server together with the plugin.
 
 Maps of the world model need no server:

@@ -216,9 +216,8 @@ impl Shape {
 
     /// The floor and ceiling of its main space at column `(x, z)`: the highest-reaching part's.
     pub(crate) fn span(&self, x: f64, z: f64) -> Option<(f64, f64)> {
-        self.parts
-            .iter()
-            .filter_map(|(_, p)| p.span(x, z))
+        self.parts()
+            .filter_map(|p| p.span(x, z))
             .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
     }
 }

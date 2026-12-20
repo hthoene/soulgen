@@ -9,7 +9,7 @@
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 
-use super::CavesConfig;
+use super::{CavesConfig, caverns};
 use crate::wonders::KindOptions;
 
 /// One registered kind: its options in the configuration and the kind.
@@ -25,15 +25,15 @@ pub(super) struct Entry {
 pub(super) const REGISTRY: [Entry; 20] = [
     Entry {
         options: |c| &c.great_halls,
-        kind: &GREAT_HALLS,
+        kind: &caverns::GREAT_HALLS,
     },
     Entry {
         options: |c| &c.chasms,
-        kind: &CHASMS,
+        kind: &caverns::CHASMS,
     },
     Entry {
         options: |c| &c.mountain_halls,
-        kind: &MOUNTAIN_HALLS,
+        kind: &caverns::MOUNTAIN_HALLS,
     },
     Entry {
         options: |c| &c.underground_lakes,
@@ -61,23 +61,23 @@ pub(super) const REGISTRY: [Entry; 20] = [
     },
     Entry {
         options: |c| &c.shafts,
-        kind: &SHAFTS,
+        kind: &caverns::SHAFTS,
     },
     Entry {
         options: |c| &c.karst_galleries,
-        kind: &KARST_GALLERIES,
+        kind: &caverns::KARST_GALLERIES,
     },
     Entry {
         options: |c| &c.walk_in_mouths,
-        kind: &WALK_IN_MOUTHS,
+        kind: &caverns::WALK_IN_MOUTHS,
     },
     Entry {
         options: |c| &c.sinkholes,
-        kind: &SINKHOLES,
+        kind: &caverns::SINKHOLES,
     },
     Entry {
         options: |c| &c.sea_caves,
-        kind: &SEA_CAVES,
+        kind: &caverns::SEA_CAVES,
     },
     Entry {
         options: |c| &c.underground_sea,

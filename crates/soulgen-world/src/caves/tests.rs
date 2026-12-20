@@ -95,15 +95,23 @@ fn caves_in(plan: &CavePlan, area: [i32; 4]) -> Vec<Cavern> {
 }
 
 #[test]
-fn defaults_are_valid_and_plan_provinces_without_caverns() {
+fn defaults_are_valid_and_plan_provinces_and_the_built_caverns() {
     let config = CavesConfig::default();
     let mut problems = Problems::default();
     config.rules(&mut problems);
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(config.kinds().count(), kinds::REGISTRY.len());
     let plan = plan(&config);
-    assert!(!plan.any());
-    assert_eq!(caves_in(&plan, [-5000, -5000, 5000, 5000]).len(), 0);
+    // The kinds whose shapes are built are on, and only they lie anywhere.
+    assert!(plan.any());
+    let on = |name: &str| config.kinds().any(|(k, o)| k.name() == name && o.enabled);
+    assert!(on("great_halls") && on("sea_caves") && !on("underground_lakes"));
+    for c in caves_in(&plan, [-5000, -5000, 5000, 5000]) {
+        assert!(
+            CavePlan::kind(c.kind).is_some_and(|k| on(k.name())),
+            "{c:?}"
+        );
+    }
     let mix = plan.province(&Stub, 100, 200);
     assert!((mix.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4);
     assert!((mix.strength - 1.0).abs() < f32::EPSILON);
@@ -165,7 +173,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0x79dd_ee09_3c1e_c376);
+    assert_golden("caverns", hash, 0x135b_31a9_6026_4ee3);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))
@@ -201,7 +209,7 @@ fn kinds_vary_layers_fit_and_neighbours_differ() {
     for layer in [CaveLayer::Upper, CaveLayer::Deep, CaveLayer::Abyss] {
         assert!(layers.contains(&layer), "{layer:?}");
     }
-    // Candidates move up to a quarter cell to find room: compare cells two apart at most
+    // Candidates move up to half a cell to find room: compare cells two apart at most
     // loosely, direct neighbours of the candidates' own cells strictly through the plan.
     let plan_cells: Vec<((i32, i32), u16)> = caverns
         .iter()
@@ -219,7 +227,7 @@ fn kinds_vary_layers_fit_and_neighbours_differ() {
 /// The highlight cell whose candidate a cavern came from.
 fn cell_of(plan: &CavePlan, c: &Cavern) -> (i32, i32) {
     let mut candidates = Vec::new();
-    let r = 300;
+    let r = 600;
     plan.candidates([c.x - r, c.z - r, c.x + r, c.z + r], &mut candidates);
     candidates
         .iter()
@@ -236,7 +244,8 @@ fn caverns_keep_clear_of_underground_structures() {
     let config = all_on();
     let plan = plan(&config);
     let clearance = config.structure_clearance_blocks;
-    let caverns = caves_in(&plan, [-12000, -12000, 12000, 12000]);
+    let mut sited = Vec::new();
+    plan.caves_in(&Stub, [-12000, -12000, 12000, 12000], &mut sited);
     let trial = crate::sites::Spread {
         spacing: 34,
         limit: 22,
@@ -244,29 +253,35 @@ fn caverns_keep_clear_of_underground_structures() {
         triangular: false,
     };
     let mut checked = 0;
-    for c in &caverns {
-        let [x0, y0, z0, x1, _, z1] = c.bounds();
-        if y0 - clearance > 10 {
-            continue;
-        }
-        let (rx, rz) = (c.x.div_euclid(16 * 34), c.z.div_euclid(16 * 34));
-        for dz in -2..=2 {
-            for dx in -2..=2 {
-                let (cx, cz) = trial.candidate(SEED.value(), rx + dx, rz + dz);
-                let (bx, bz) = (cx * 16 + 8, cz * 16 + 8);
-                let gap_x = (x0 - bx).max(bx - x1).max(0);
-                let gap_z = (z0 - bz).max(bz - z1).max(0);
-                assert!(
-                    gap_x.max(gap_z) > 116 + clearance,
-                    "{c:?} near the trial chamber candidate at chunk {cx}, {cz}"
-                );
-                checked += 1;
+    let mut boxes = Vec::new();
+    for s in &sited {
+        let c = &s.cavern;
+        // Each part's box: the hall, each stretch of a passage.
+        boxes.clear();
+        s.shape.boxes(&mut boxes);
+        for &[x0, y0, z0, x1, _, z1] in &boxes {
+            if y0 - clearance > 10 {
+                continue;
+            }
+            let (rx, rz) = (c.x.div_euclid(16 * 34), c.z.div_euclid(16 * 34));
+            for dz in -2..=2 {
+                for dx in -2..=2 {
+                    let (cx, cz) = trial.candidate(SEED.value(), rx + dx, rz + dz);
+                    let (bx, bz) = (cx * 16 + 8, cz * 16 + 8);
+                    let gap_x = (x0 - bx).max(bx - x1).max(0);
+                    let gap_z = (z0 - bz).max(bz - z1).max(0);
+                    assert!(
+                        gap_x.max(gap_z) > 116 + clearance,
+                        "{c:?} near the trial chamber candidate at chunk {cx}, {cz}"
+                    );
+                    checked += 1;
+                }
             }
         }
     }
     assert!(checked > 100, "{checked}");
     // Deep and abyss caverns still find room between them.
-    assert!(caverns.iter().any(|c| c.layer == CaveLayer::Abyss));
+    assert!(sited.iter().any(|s| s.cavern.layer == CaveLayer::Abyss));
 }
 
 /// Provinces of several characters, blending only in narrow bands along their borders.

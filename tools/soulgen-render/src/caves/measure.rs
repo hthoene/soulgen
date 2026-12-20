@@ -72,6 +72,10 @@ pub(crate) struct Census {
     pub(crate) tiles: Vec<(f64, f64)>,
     /// Ore blocks touching cave air, by ore (deepslate variants merged).
     pub(crate) exposed: BTreeMap<String, u64>,
+    /// Every ore block below ground, by ore (deepslate variants merged).
+    pub(crate) ores: BTreeMap<String, u64>,
+    /// Per ore and [`TERRAIN`] class of its column: ore blocks below ground, those exposed.
+    pub(crate) ores_by_terrain: BTreeMap<(String, usize), (u64, u64)>,
     /// Burning blocks below ground within [`LAVA_REACH`] blocks of lava: cave plants, wood.
     pub(crate) burning_near_lava: [u64; 2],
     /// Per structure: blocks of its pieces below ground and the air among them.
@@ -492,20 +496,35 @@ pub(crate) fn ratio(part: u64, total: u64) -> f64 {
     }
 }
 
-/// Ore blocks with a face to cave air.
+/// Terrain classes by the height of a column's ground: below this Y, the name. Mountains lay
+/// more ore bare than lowland in Vanilla too, so exposure compares like with like per class.
+pub(crate) const TERRAIN: [(i32, &str); 3] =
+    [(96, "lowland"), (160, "hills"), (i32::MAX, "mountains")];
+
+/// Ore blocks below ground and those with a face to cave air.
 fn exposure(g: &Grid, tally: &Tally, c: &mut Census) {
     for &(i, id) in &tally.ores {
         let i = i as usize;
-        if !g.neighbours(i).any(|n| g.under(n, AIR)) {
-            continue;
-        }
+        let exposed = g.neighbours(i).any(|n| g.under(n, AIR));
+        let (x, _, z) = g.xyz(i);
+        let ground = g.ymin + i32::from(g.ground[z * g.w + x]);
+        let terrain = TERRAIN.iter().position(|t| ground < t.0).unwrap_or(0);
         let name = tally
             .block_names
             .get(usize::from(id))
             .map_or("?", String::as_str);
         let name = name.strip_prefix("minecraft:").unwrap_or(name);
         let name = name.strip_prefix("deepslate_").unwrap_or(name);
-        *c.exposed.entry(name.to_owned()).or_default() += 1;
+        *c.ores.entry(name.to_owned()).or_default() += 1;
+        let classed = c
+            .ores_by_terrain
+            .entry((name.to_owned(), terrain))
+            .or_default();
+        classed.0 += 1;
+        classed.1 += u64::from(exposed);
+        if exposed {
+            *c.exposed.entry(name.to_owned()).or_default() += 1;
+        }
     }
 }
 

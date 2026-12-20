@@ -2346,7 +2346,7 @@ Type `f64`, default `1.0`, range `0.0..=4.0`.
 
 ### `caves.biomes.sulfur`
 
-Sulfur caves: patches below volcanic land (1: about a quarter of its underground).
+Sulfur caves: below volcanic land.
 
 Type `f64`, default `1.0`, range `0.0..=4.0`.
 

@@ -173,7 +173,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0xa9d4_5072_6058_e227);
+    assert_golden("caverns", hash, 0xf43e_e72b_93d1_63ec);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))

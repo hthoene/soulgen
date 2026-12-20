@@ -402,24 +402,46 @@ impl Faces {
         lattice: &Lattice,
         (lx, lz): (usize, usize),
         c: &Column,
-        (floor, cap): (i32, f64),
+        bounds: (i32, f64),
     ) -> Option<(i32, i32)> {
+        let here = lattice.height(c.x, c.z);
+        let (low, high) = span(c, here, bounds);
+        // Whether ground of the height field stands as air at `y`: caves carved it out.
+        let carved = |chunk: &ChunkData<'_>, y: i32| {
+            f64::from(y) < here && chunk.get(lx, y, lz) == Some(self.air)
+        };
+        let start = carved(chunk, low - 1);
+        let mut changed = false;
+        self.walk(lattice, c, (low, high), start, |y, solid, was| {
+            let cut = carved(chunk, y);
+            if solid != was {
+                changed |= self.set(chunk, (lx, lz), y, solid);
+            }
+            cut
+        });
+        changed.then_some((low, high))
+    }
+
+    /// Walks the blocks `low..=high` of column `c` up, telling `block` for each whether it is
+    /// rock in the reshaped face and was in the height field; `block` answers whether caves
+    /// carved the block out (`carved` for the one below `low`).
+    fn walk(
+        &self,
+        lattice: &Lattice,
+        c: &Column,
+        (low, high): (i32, i32),
+        carved: bool,
+        mut block: impl FnMut(i32, bool, bool) -> bool,
+    ) {
         let ground = |d: f64| lattice.height(c.x + d * c.down[0], c.z + d * c.down[1]);
         let here = ground(0.0);
         let behind = ground(-ANCHOR);
         // Ground well inside the wall: low on a narrow tower or spur, which takes no caps.
         let backing = ground(-BACKING);
-        let low = to_i32(c.foot.min(here).floor()).max(floor);
-        let high = to_i32(c.top.max(here).min(cap).ceil());
         // The paths of the planes right around the current block, by the nearest plane.
         let mut paths: Option<(f64, [(f64, f64); 3])> = None;
         let mut solid_below = f64::from(low - 1) < here;
-        // Whether ground of the height field stands as air at `y`: caves carved it out.
-        let carved = |chunk: &ChunkData<'_>, y: i32| {
-            f64::from(y) < here && chunk.get(lx, y, lz) == Some(self.air)
-        };
-        let mut carved_below = carved(chunk, low - 1);
-        let mut changed = false;
+        let mut carved_below = carved;
         for y in low..=high {
             let fy = f64::from(y);
             let mut d = self.shift(c, fy);
@@ -459,19 +481,16 @@ impl Faces {
                 solid = false;
             }
             solid_below = solid;
-            carved_below |= carved(chunk, y);
-            if solid != was {
-                changed |= self.set(chunk, (lx, lz), y, solid);
-            }
+            carved_below |= block(y, solid, was);
         }
-        changed.then_some((low, high))
     }
 
     /// The lowest block of column `(lx, lz)` the hook may change: a few blocks above the sea
     /// and above the water within [`WATER_REACH`] with the `tops` of
     /// [`WaterHook::tops`].
-    fn floor(&self, tops: &[i32; RING * RING], (lx, lz): (usize, usize)) -> i32 {
-        let (x, z) = (lx + BANK_BLOCKS, lz + BANK_BLOCKS);
+    fn floor(&self, tops: &[i32; RING * RING], (lx, lz): (i32, i32)) -> i32 {
+        let ring = |v: i32| usize::try_from(v + to_i32_u(BANK_BLOCKS)).unwrap_or(0);
+        let (x, z) = (ring(lx), ring(lz));
         let water = (z - WATER_REACH..=z + WATER_REACH)
             .flat_map(|z| (x - WATER_REACH..=x + WATER_REACH).map(move |x| z * RING + x))
             .filter_map(|k| tops.get(k).copied())
@@ -521,7 +540,12 @@ impl Faces {
 
     /// Cuts the rock of the reshaped `ranges` (per column, `(low, high)`) that no longer holds
     /// on to the terrain around: what the faces left hanging free in the air.
-    fn loosen(&self, chunk: &mut ChunkData<'_>, lattice: &Lattice, ranges: &[(i32, i32); 256]) {
+    fn loosen(
+        &self,
+        chunk: &mut ChunkData<'_>,
+        (lattice, tops): (&Lattice, &[i32; RING * RING]),
+        ranges: &[(i32, i32); 256],
+    ) {
         let Some((y0, y1)) = ranges
             .iter()
             .filter(|r| r.0 <= r.1)
@@ -546,16 +570,35 @@ impl Faces {
                     }
                 }
             }
+            // The faces of the columns right beyond the chunk's sides, as their chunks shape them.
+            let mut far = [None; 64];
+            let (x0, z0) = (chunk.pos.x * 16, chunk.pos.z * 16);
+            let mut beyond = |x: i32, y: i32, z: i32| {
+                let side = match (x, z) {
+                    (-1, _) => z,
+                    (16, _) => 16 + z,
+                    (_, -1) => 32 + x,
+                    _ => 48 + x,
+                };
+                let face = far.get_mut(usize::try_from(side).unwrap_or(0)).map(|f| {
+                    *f.get_or_insert_with(|| self.far_face(lattice, tops, (x0, z0), (x, z)))
+                });
+                match face.flatten() {
+                    Some(face) if (face.low..=face.high).contains(&y) => face.rock(y),
+                    _ => f64::from(y) < lattice.height(f64::from(x0 + x), f64::from(z0 + z)),
+                }
+            };
             // Whether the block beside `(x, y, z)` at `(dx, dy, dz)` is rock that holds.
-            let holds =
+            let mut holds =
                 |state: &[u8], x: usize, y: i32, z: usize, (dx, dy, dz): (i32, i32, i32)| {
                     let (nx, ny, nz) = (to_i32_u(x) + dx, y + dy, to_i32_u(z) + dz);
-                    let (Ok(ux), Ok(uz)) = (usize::try_from(nx), usize::try_from(nz)) else {
-                        return beyond(chunk, lattice, nx, ny, nz);
-                    };
-                    if ux >= 16 || uz >= 16 {
-                        return beyond(chunk, lattice, nx, ny, nz);
+                    if !(0..16).contains(&nx) || !(0..16).contains(&nz) {
+                        return beyond(nx, ny, nz);
                     }
+                    let (ux, uz) = (
+                        usize::try_from(nx).unwrap_or(0),
+                        usize::try_from(nz).unwrap_or(0),
+                    );
                     if (y0..=y1).contains(&ny) {
                         match state[index(ux, ny, uz)] {
                             HELD => return true,
@@ -606,6 +649,34 @@ impl Faces {
         });
     }
 
+    /// The face of column `(x, z)` (chunk coordinates, beyond the chunk at `(x0, z0)`) as its
+    /// own chunk reshapes it, without the caves it cannot see; `None` if it is no face.
+    fn far_face(
+        &self,
+        lattice: &Lattice,
+        tops: &[i32; RING * RING],
+        (x0, z0): (i32, i32),
+        (x, z): (i32, i32),
+    ) -> Option<FarFace> {
+        let c = self.column(lattice, x0 + x, z0 + z)?;
+        let here = lattice.height(c.x, c.z);
+        let (low, high) = span(&c, here, (self.floor(tops, (x, z)), f64::INFINITY));
+        let high = high.min(low + 255);
+        let mut face = FarFace {
+            low,
+            high,
+            rock: [0; 4],
+        };
+        self.walk(lattice, &c, (low, high), false, |y, solid, _| {
+            let bit = usize::try_from(y - low).unwrap_or(0);
+            if let Some(w) = face.rock.get_mut(bit / 64) {
+                *w |= u64::from(solid) << (bit % 64);
+            }
+            false
+        });
+        Some(face)
+    }
+
     fn fluid(&self, block: BlockId) -> bool {
         block == self.water || block == self.lava
     }
@@ -639,22 +710,41 @@ impl Hook for Faces {
                         &lattice,
                         (lx, lz),
                         &c,
-                        (self.floor(&tops, (lx, lz)), cap),
+                        (self.floor(&tops, (to_i32_u(lx), to_i32_u(lz))), cap),
                     )
                 {
                     ranges[lz * 16 + lx] = range;
                 }
             }
         }
-        self.loosen(chunk, &lattice, &ranges);
+        self.loosen(chunk, (&lattice, &tops), &ranges);
     }
 }
 
-/// Whether the terrain holds rock at `(x, y, z)` (chunk coordinates) beyond the chunk's
-/// sides: the height field there.
-fn beyond(chunk: &ChunkData<'_>, lattice: &Lattice, x: i32, y: i32, z: i32) -> bool {
-    let (bx, bz) = (chunk.pos.x * 16 + x, chunk.pos.z * 16 + z);
-    f64::from(y) < lattice.height(f64::from(bx), f64::from(bz))
+/// The blocks `low..=high` of a face column that [`Faces::walk`] reshapes, with `foot` and the
+/// top of the wall clamped to `bounds` (the lowest block the hook may change, the highest
+/// ground of the chunk).
+fn span(c: &Column, here: f64, (floor, cap): (i32, f64)) -> (i32, i32) {
+    let low = to_i32(c.foot.min(here).floor()).max(floor);
+    (low, to_i32(c.top.max(here).min(cap).ceil()))
+}
+
+/// The reshaped face of a column beyond the chunk's sides, as its own chunk makes it.
+#[derive(Debug, Clone, Copy)]
+struct FarFace {
+    low: i32,
+    high: i32,
+    /// Bit `y - low`: whether block `y` is rock.
+    rock: [u64; 4],
+}
+
+impl FarFace {
+    fn rock(&self, y: i32) -> bool {
+        let bit = usize::try_from(y - self.low).unwrap_or(0);
+        self.rock
+            .get(bit / 64)
+            .is_some_and(|w| w >> (bit % 64) & 1 == 1)
+    }
 }
 
 fn smoothstep(edge0: f64, edge1: f64, v: f64) -> f64 {

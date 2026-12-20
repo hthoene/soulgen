@@ -33,6 +33,8 @@ pub(crate) struct SpillSeal {
     cave_air: BlockId,
     water: BlockId,
     stone: BlockId,
+    /// Still water and the plants that stand in it.
+    wet: Vec<BlockId>,
     /// Rock the seal copies from a neighbour.
     rock: Vec<BlockId>,
 }
@@ -56,11 +58,22 @@ impl SpillSeal {
         ] {
             rock.push(b(name, properties)?);
         }
+        let mut wet = vec![
+            b("water", "level=0")?,
+            b("seagrass", "")?,
+            b("tall_seagrass", "half=lower")?,
+            b("tall_seagrass", "half=upper")?,
+            b("kelp_plant", "")?,
+        ];
+        for age in 0..=25 {
+            wet.push(b("kelp", &format!("age={age}"))?);
+        }
         Ok(Self {
             air: b("air", "")?,
             cave_air: b("cave_air", "")?,
             water: b("water", "level=0")?,
             stone: b("stone", "")?,
+            wet,
             rock,
         })
     }
@@ -85,8 +98,8 @@ impl SpillSeal {
     }
 
     /// Whether the air at `(x, y, z)` of the area lets the surface water beside it at `(wx, y,
-    /// wz)` (open above) flow over: the first block below the air that is not open is still
-    /// water, which the flow falls into.
+    /// wz)` (no water above it, open or under a lily pad) flow over: the first block below the
+    /// air that is not open is still water (or a plant in it), which the flow falls into.
     fn falls_over(
         &self,
         chunk: &ChunkData<'_>,
@@ -97,7 +110,7 @@ impl SpillSeal {
         let surface = usize::try_from(wx)
             .ok()
             .zip(usize::try_from(wz).ok())
-            .is_some_and(|(wx, wz)| self.open(chunk.get(wx, y + 1, wz)));
+            .is_some_and(|(wx, wz)| !self.wet(chunk.get(wx, y + 1, wz)));
         if !surface {
             return false;
         }
@@ -105,7 +118,11 @@ impl SpillSeal {
         while self.open(chunk.get(x, below, z)) {
             below -= 1;
         }
-        chunk.get(x, below, z) == Some(self.water)
+        self.wet(chunk.get(x, below, z))
+    }
+
+    fn wet(&self, b: Option<BlockId>) -> bool {
+        b.is_some_and(|b| self.wet.contains(&b))
     }
 
     /// The rock beside `(x, y, z)` of the area (below first), or stone.

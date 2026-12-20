@@ -799,10 +799,29 @@ impl Dressing {
         taken: Taken,
         b: &mut Buffers,
     ) {
+        // The neighbours are read by offsets from the air's own index when all four lie in
+        // the area (always, unless the area is a single chunk).
+        let near = area
+            .index(c.x - 1, bottom, c.z - 1)
+            .and(area.index(c.x + 1, bottom, c.z + 1))
+            .and(area.index(c.x, bottom, c.z));
+        let row = isize::try_from(area.width).unwrap_or(0);
+        let stride = area.width * area.width;
+        let beside = |y: i32, [dx, dz]: [i32; 2]| match near {
+            Some(i) => {
+                let dy = usize::try_from(y - bottom).unwrap_or(0);
+                let off = isize::try_from(dz).unwrap_or(0) * row + isize::try_from(dx).unwrap_or(0);
+                let block = (i + dy * stride)
+                    .checked_add_signed(off)
+                    .and_then(|n| area.blocks.get(n));
+                self.class(block.map(|&b| BlockId(b)))
+            }
+            None => self.class_at(area, c.x + dx, y, c.z + dz),
+        };
         for y in bottom..=top {
-            for (side, [dx, dz]) in DIRS.iter().enumerate() {
+            for (side, &[dx, dz]) in DIRS.iter().enumerate() {
                 let (nx, nz) = (c.x + dx, c.z + dz);
-                let class = self.class_at(area, nx, y, nz);
+                let class = beside(y, [dx, dz]);
                 let inside = nx >> 4 == c.x >> 4 && nz >> 4 == c.z >> 4;
                 if inside && class == Class::Rock && self.streak(b, [nx, y, nz], look) {
                     push(b, [nx, y, nz], self.blocks.calcite, Layer::Rock);
@@ -810,7 +829,7 @@ impl Dressing {
                 }
                 // Lichen holds on solid walls, not on floors (which may turn into a pool).
                 if class.solid()
-                    && !self.class_at(area, nx, y + 1, nz).open()
+                    && !beside(y + 1, [dx, dz]).open()
                     && y > taken.stand
                     && y < taken.hang
                     && self.roll([c.x, y, c.z], ROLL ^ 6) < WALL_LICHEN * c.rich

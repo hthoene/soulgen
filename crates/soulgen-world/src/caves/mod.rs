@@ -20,11 +20,14 @@
 //! Steps ask [`CavePlan::caves_in`] for the caverns reaching their area; an area without any
 //! costs a few cache lookups. Nothing here carves: the shapes come with each kind's package.
 
+pub mod biomes;
 mod caverns;
+pub mod character;
 mod density;
 mod highlights;
 mod kinds;
 mod life;
+mod materials;
 mod provinces;
 mod underground;
 
@@ -44,7 +47,10 @@ use crate::wonders::{KindOptions, TierOptions};
 use provinces::{CLIMATE, Provinces, pick};
 use underground::Underground;
 
+use biomes::CaveBiomesOptions;
+
 pub(crate) use density::densities;
+pub use materials::CaveLinings;
 pub use provinces::ProvincesOptions;
 
 /// Kinds a candidate tries per spot.
@@ -137,6 +143,12 @@ soulgen_config::options! {
         pub layers: LayerOptions = LayerOptions::default();
         /// The provinces.
         pub provinces: ProvincesOptions = ProvincesOptions::default();
+        /// The cave biomes below the provinces.
+        pub biomes: CaveBiomesOptions = CaveBiomesOptions::default();
+        /// Whether sandstone, volcanic and frozen provinces line their caves with their own
+        /// rock (sandstone or banded terracotta, basalt and tuff, packed ice); off, the caves
+        /// keep Vanilla's stone.
+        pub materials: bool = true;
         /// Highlight caverns: great halls, chasms, crystal caverns; 2–4 per km².
         pub highlight: TierOptions = TierOptions {
             enabled: true,

@@ -7,8 +7,8 @@
 //! out of it ([`REACH`]), by multi-scale noise. Buttresses and recesses stand along the wall,
 //! narrow gullies cut into it, rock bands stick out as ledges or weather back, the face turns
 //! gentler or steeper along the wall and its foot bulges out in slumps. Now and then ledge
-//! paths run across a wall, a shelf with headroom above it, descending where the wall runs
-//! across their dip: ways down a cliff that is otherwise too steep to walk.
+//! paths run across a wall, benches with a flat tread and headroom above it, descending where
+//! the wall runs across their dip: ways down a cliff that is otherwise too steep to walk.
 //!
 //! What the hook places is the wall's own rock moved a few blocks, so the surface rules paint
 //! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Right
@@ -71,12 +71,20 @@ const LAST: i32 = SIDE_I32 - 1;
 const WATER_REACH: usize = 2;
 /// Blocks above the water that stay as well: its surface and the headroom above a river.
 const WATER_KEEP: i32 = 2;
-/// How far the shelf of a ledge path stands out of the face, and how far its headroom cuts
-/// in, in blocks.
-const SHELF: f64 = 2.5;
+/// How far the bench of a ledge path stands out of the face, and how far its headroom cuts
+/// in, in blocks: its tread is about both wide.
+const SHELF: f64 = 2.0;
 const HEADROOM: f64 = 1.5;
-/// Blocks of headroom above a shelf.
-const HEADROOM_BLOCKS: usize = 3;
+/// Blocks of headroom above a tread.
+const HEADROOM_BLOCKS: f64 = 3.0;
+/// Blocks below a tread over which its bench slopes back into the face.
+const BENCH_DEPTH: f64 = 5.0;
+/// Rise of ledge paths per block along their dip.
+const PATH_DIP: f64 = 0.7;
+/// Mean height between the levels of ledge paths on one face, in blocks.
+const PATH_SPACING: f64 = 22.0;
+/// How far across a face, in blocks either way, a column looks for where its paths meet it.
+const PATH_SEARCH: f64 = 8.0;
 /// How far a protruding block may stand from the wall behind it, in blocks.
 const ANCHOR: f64 = 2.0;
 /// How far behind a protruding block the ground must still rise above it, in blocks.
@@ -223,8 +231,19 @@ struct Column {
     shift: f64,
     tilt: f64,
     slump: f64,
-    /// Phase of ledge paths, `None` outside their zones.
-    path: Option<f64>,
+    /// Ledge paths through the column, `None` outside their zones.
+    path: Option<Path>,
+}
+
+/// The ledge paths through a column of a face: dipping planes [`PATH_SPACING`] apart, each
+/// path where one of them meets the face.
+struct Path {
+    /// The height of one of the planes at the column.
+    plane: f64,
+    /// Downhill across the face, as a unit vector, and how much the planes rise per block along
+    /// it.
+    across: [f64; 2],
+    rise: f64,
 }
 
 impl Faces {
@@ -294,7 +313,23 @@ impl Faces {
             + 0.8 * self.noise2(BUTTRESS_FINE, wx, wz, 13.0)
             + 3.5 * gully;
         let path = (self.noise2(PATH_ZONE, fx, fz, 240.0) > self.paths).then(|| {
-            fx * self.dip[0] + fz * self.dip[1] + 12.0 * self.noise2(PATH_BEND, fx, fz, 90.0)
+            // The planes only bend and shift over long distances: across the few blocks of a
+            // tread they stay flat.
+            let phase =
+                fx * self.dip[0] + fz * self.dip[1] + 12.0 * self.noise2(PATH_BEND, fx, fz, 200.0);
+            // Downhill over a lattice cell either way, steadier than across the facets.
+            let h = |dx: f64, dz: f64| lattice.height(fx + dx, fz + dz);
+            let (gx, gz) = (h(4.0, 0.0) - h(-4.0, 0.0), h(0.0, 4.0) - h(0.0, -4.0));
+            let across = if gx.hypot(gz) > 0.0 {
+                [-gx / gx.hypot(gz), -gz / gx.hypot(gz)]
+            } else {
+                down
+            };
+            Path {
+                plane: PATH_SPACING * 0.4 * self.noise2(PATH, fx, fz, 260.0) - PATH_DIP * phase,
+                across,
+                rise: -PATH_DIP * (self.dip[0] * across[0] + self.dip[1] * across[1]),
+            }
         });
         let face = smoothstep(MIN_SLOPE, FULL_SLOPE, slope);
         let reach = REACH * face;
@@ -326,11 +361,33 @@ impl Faces {
         (c.shift + c.tilt * (2.0 * f - 1.0) - 1.5 * bands + rough - slump) * self.relief
     }
 
-    /// Whether block `y` of a ledge path's column with phase `phase` lies in its shelf.
-    fn shelf(&self, c: &Column, phase: f64, y: f64) -> bool {
-        let u = (y + 0.85 * phase) / 10.0;
-        let v = (c.x - c.z) / 170.0;
-        gradient2(self.seeds[PATH], u, v).abs() < 0.12
+    /// The level of the ledge path of column `c` on plane `k` (in spacings above `path`'s), and
+    /// how wide it runs there, `0..=1`: each path runs along the face in long stretches and
+    /// narrows out at their ends. The level is where the plane meets the face straight across
+    /// it from the column, the same for every column across the face: the tread lies level.
+    fn path_level(&self, lattice: &Lattice, c: &Column, path: &Path, k: f64) -> (f64, f64) {
+        let plane = path.plane + k * PATH_SPACING;
+        let [ax, az] = path.across;
+        let above = |s: f64| lattice.height(c.x + s * ax, c.z + s * az) - plane - s * path.rise;
+        let (mut lo, mut hi) = (-PATH_SEARCH, PATH_SEARCH);
+        let s = if above(lo) <= 0.0 {
+            lo
+        } else if above(hi) >= 0.0 {
+            hi
+        } else {
+            for _ in 0..8 {
+                let mid = f64::midpoint(lo, hi);
+                if above(mid) > 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            f64::midpoint(lo, hi)
+        };
+        let [wx, wz] = c.warped;
+        let on = gradient3(self.seeds[PATH], wx / 150.0, k * 1.9, wz / 150.0);
+        (plane + s * path.rise, smoothstep(-0.25, -0.1, on))
     }
 
     /// Reshapes the face of column `(lx, lz)`; the blocks it reshaped, if it changed any.
@@ -349,23 +406,36 @@ impl Faces {
         let backing = ground(-BACKING);
         let low = to_i32(c.foot.min(here).floor()).max(floor);
         let high = to_i32(c.top.max(here).min(cap).ceil());
-        // How many blocks below the current one were shelf, for the headroom above a shelf.
-        let mut since_shelf = usize::MAX;
+        // The paths of the planes right around the current block, by the nearest plane.
+        let mut paths: Option<(f64, [(f64, f64); 3])> = None;
         let mut solid_below = f64::from(low - 1) < here;
         let mut changed = false;
         for y in low..=high {
             let fy = f64::from(y);
             let mut d = self.shift(c, fy);
-            if let Some(phase) = c.path {
-                if self.shelf(c, phase, fy) {
-                    d = -SHELF;
-                    since_shelf = 0;
-                } else {
-                    since_shelf = since_shelf.saturating_add(1);
-                    if since_shelf <= HEADROOM_BLOCKS {
-                        d = d.max(HEADROOM);
-                    }
+            // A ledge path is a bench in the face: a flat tread with headroom cut in above it
+            // and rock filled out below it, sloping back into the face further down.
+            if let Some(path) = &c.path {
+                let k = ((fy - path.plane) / PATH_SPACING).round();
+                if paths.is_none_or(|(near, _)| (near - k).abs() > 0.5) {
+                    let level = |k| self.path_level(lattice, c, path, k);
+                    paths = Some((k, [level(k - 1.0), level(k), level(k + 1.0)]));
                 }
+                let (level, width) = paths.map_or((0.0, 0.0), |(_, levels)| {
+                    levels
+                        .into_iter()
+                        .min_by(|a, b| (a.0 - fy).abs().total_cmp(&(b.0 - fy).abs()))
+                        .unwrap_or((0.0, 0.0))
+                });
+                let above = fy - level;
+                let bench = if (0.0..HEADROOM_BLOCKS).contains(&above) {
+                    d.max(HEADROOM)
+                } else if (-BENCH_DEPTH..0.0).contains(&above) {
+                    d.min(-SHELF * (1.0 - (-above - 1.0) / BENCH_DEPTH))
+                } else {
+                    d
+                };
+                d += width * (bench - d);
             }
             let d = d.clamp(-REACH, REACH) * c.face;
             let was = fy < here;

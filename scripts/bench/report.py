@@ -1,5 +1,7 @@
 """Turns the JSON lines of scripts/bench/pregen.py into a Markdown report: the median of each
-generator's runs and SoulGen against Vanilla (ARCHITECTURE "Budgets": chunk rate >= 90 %).
+generator's runs with their range and SoulGen against Vanilla (ARCHITECTURE "Budgets": chunk
+rate >= 90 %) and against its preset `vanilla_caves` (what the cave plan costs, at most
++0.15 ms per chunk, docs/design/caves.md section 2).
 
   report.py <title> <results.jsonl>
 """
@@ -51,7 +53,9 @@ def main():
     for generator in dict.fromkeys(r["generator"] for r in runs):
         own = [r for r in runs if r["generator"] == generator]
         medians[generator] = {k: statistics.median(r[k] for r in own) for k, _ in columns}
-        cells = " | ".join(f"{medians[generator][k]:g}" for k, _ in columns)
+        spread = {k: f" ({min(r[k] for r in own):g}–{max(r[k] for r in own):g})"
+                  if len(own) > 1 else "" for k, _ in columns}
+        cells = " | ".join(f"{medians[generator][k]:g}{spread[k]}" for k, _ in columns)
         print(f"| {generator} | {cells} |")
     if {"vanilla", "soulgen"} <= medians.keys():
         v, s = medians["vanilla"], medians["soulgen"]
@@ -65,6 +69,14 @@ def main():
             print(f"In the cave-heavy square: {cave:.0f} % of Vanilla's chunk rate, "
                   f"{s['cave_cpu_ms_per_chunk'] - v['cave_cpu_ms_per_chunk']:+.2f} CPU ms per "
                   f"chunk.")
+    if {"vanilla_caves", "soulgen"} <= medians.keys():
+        c, s = medians["vanilla_caves"], medians["soulgen"]
+        print(f"\nThe cave plan (soulgen against vanilla_caves): "
+              f"{s['cpu_ms_per_chunk'] - c['cpu_ms_per_chunk']:+.2f} CPU ms per chunk, "
+              f"steady RSS {s['rss_steady_mib'] - c['rss_steady_mib']:+.0f} MiB"
+              + (f"; in the cave-heavy square "
+                 f"{s['cave_cpu_ms_per_chunk'] - c['cave_cpu_ms_per_chunk']:+.2f} CPU ms per chunk"
+                 if "cave_chunks_per_s" in s else "") + ".")
 
 
 if __name__ == "__main__":

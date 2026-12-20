@@ -345,6 +345,8 @@ struct TierSet {
     shift: i32,
     /// How far a cavern's shape may reach from its cell's candidate.
     reach: i32,
+    /// How far a candidate may stand outside its cell: a cluster's companions.
+    spill: i32,
     cache: Cache<(i32, i32), [Option<Sited>; 3]>,
 }
 
@@ -424,6 +426,7 @@ impl CavePlan {
                 },
                 shift,
                 reach: reach + spill + shift,
+                spill,
                 cache: Cache::new(match tier {
                     CaveTier::Highlight => HIGHLIGHT_CACHE,
                     CaveTier::Legendary => LEGENDARY_CACHE,
@@ -518,18 +521,32 @@ impl CavePlan {
         clear
     }
 
-    /// Calls `f` with every cavern reaching into `area`.
+    /// Calls `f` with every cavern reaching into `area`. Cells none of whose candidates can
+    /// reach it are not sited: siting reads the model hundreds of times.
     fn each(&self, model: &dyn WorldModel, area: [i32; 4], mut f: impl FnMut(&Sited)) {
         let [x0, z0, x1, z1] = area;
+        let mut candidates = Vec::with_capacity(3);
         for tier in &self.tiers {
             let cell = tier.grid.tier().cell;
             let cells = |a: i32, b: i32| {
                 a.saturating_sub(tier.reach).div_euclid(cell)
                     ..=b.saturating_add(tier.reach).div_euclid(cell)
             };
+            // From a candidate itself, companions outside their cell need no allowance.
+            let reach = tier.reach - tier.spill;
             let xs = cells(x0, x1);
             for cz in cells(z0, z1) {
                 for cx in xs.clone() {
+                    candidates.clear();
+                    tier.grid.cell(cx, cz, &mut candidates);
+                    if !candidates.iter().any(|c| {
+                        c.x.saturating_add(reach) >= x0
+                            && c.x.saturating_sub(reach) <= x1
+                            && c.z.saturating_add(reach) >= z0
+                            && c.z.saturating_sub(reach) <= z1
+                    }) {
+                        continue;
+                    }
                     for s in self.cell(model, tier, cx, cz).iter().flatten() {
                         if s.reaches(area) {
                             f(s);

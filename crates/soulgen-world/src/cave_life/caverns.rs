@@ -8,6 +8,8 @@
 //!   waisted in the middle, and stalagmites and stalactites that do not meet, all of dripstone
 //!   blocks with pointed dripstone at their tips, over a floor of dripstone patches with
 //!   rimstone pools.
+//! - **Lush gardens** (C18, [`super::gardens`]): under every light shaft of any cavern, where
+//!   the ground above is neither dry nor frozen.
 //!
 //! Each cavern becomes one object per mushroom, column or spike, standing in a jittered grid
 //! over the cavern (fixed in the world, so every chunk finds the same), and one for its floor.
@@ -26,6 +28,7 @@ use soulgen_core::tree::{Canvas, Kinds, Layer, Spot};
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Z, lattice, mix64};
 use soulgen_noise::{Lobes, gradient2, gradient3};
 
+use super::gardens;
 use crate::caves::{CavePlan, Sited};
 use crate::flora::blocks::block;
 use crate::flora::giants::GiantMushrooms;
@@ -62,6 +65,7 @@ const ANCHOR_REACH: i32 = 24;
 /// Salts.
 const CELL: u64 = 0xce11;
 const FLOOR: u64 = 0xf1;
+const GARDEN: u64 = 0x9a2d;
 
 /// What one object is (its first parameter).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,16 +81,19 @@ enum Role {
     MushroomFloor,
     /// The floor of a dripstone cathedral.
     CathedralFloor,
+    /// A lush garden under a light shaft (its variant: the opening's index).
+    Garden,
 }
 
 impl Role {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Mushroom,
         Self::Column,
         Self::Stalagmite,
         Self::Stalactite,
         Self::MushroomFloor,
         Self::CathedralFloor,
+        Self::Garden,
     ];
 }
 
@@ -99,7 +106,7 @@ struct Params {
     ceiling: i32,
     /// A mushroom's height or a spike's length, in blocks.
     height: i32,
-    /// A mushroom's variant bits.
+    /// A mushroom's variant bits; a garden's opening.
     variant: usize,
     /// A column's or spike's radius at its thick end, in blocks.
     radius: f32,
@@ -187,6 +194,8 @@ pub(super) struct Life {
     model: Arc<dyn WorldModel>,
     mushrooms: GiantMushrooms,
     blocks: Blocks,
+    /// The blocks of lush gardens, if they grow.
+    gardens: Option<gardens::Blocks>,
     /// The cavern kinds dressed here.
     mushroom_caverns: Option<u16>,
     cathedrals: Option<u16>,
@@ -202,12 +211,16 @@ impl Life {
         model: Arc<dyn WorldModel>,
         resolver: &dyn Resolver,
         kinds: [Option<u16>; 2],
+        gardens: bool,
     ) -> soulgen_core::Result<Self> {
         Ok(Self {
             caverns,
             model,
             mushrooms: GiantMushrooms::new(resolver)?,
             blocks: Blocks::new(resolver)?,
+            gardens: gardens
+                .then(|| gardens::Blocks::new(resolver))
+                .transpose()?,
             mushroom_caverns: kinds[0],
             cathedrals: kinds[1],
         })
@@ -217,6 +230,9 @@ impl Life {
     pub(super) fn add_kinds(&self, kinds: &mut Kinds) {
         self.mushrooms.add_kinds(kinds);
         self.blocks.add_kinds(kinds);
+        if let Some(gardens) = &self.gardens {
+            gardens.add_kinds(kinds);
+        }
     }
 
     /// Runs `f` with the caverns reaching `area` (this thread's buffer).
@@ -243,6 +259,9 @@ impl LargeObject for Life {
         ];
         self.with_caverns(wide, |caverns| {
             for s in caverns {
+                if self.gardens.is_some() {
+                    gardens_of(s, self.model.as_ref(), found);
+                }
                 let kind = Some(s.cavern.kind);
                 if kind == self.mushroom_caverns {
                     floor_object(s, Role::MushroomFloor, found);
@@ -278,7 +297,60 @@ impl LargeObject for Life {
                     }
                 });
             }
+            Role::Garden => {
+                let Some(blocks) = &self.gardens else {
+                    return;
+                };
+                self.with_caverns(canvas.clip(), |caverns| {
+                    let seed = |s: &Sited| garden_seed(s, p.variant);
+                    let Some(s) = caverns.iter().find(|s| seed(s) == object.seed) else {
+                        return;
+                    };
+                    let mut openings = Vec::new();
+                    s.shape.openings(&mut openings);
+                    if let Some(opening) = openings.get(p.variant) {
+                        gardens::draw(blocks, s, opening, object, canvas);
+                    }
+                });
+            }
         }
+    }
+}
+
+/// The seed of the garden under opening `index` of cavern `s`.
+fn garden_seed(s: &Sited, index: usize) -> u64 {
+    mix64(s.cavern.seed ^ GARDEN ^ (index as u64))
+}
+
+/// The gardens under the light shafts of cavern `s` where they grow.
+fn gardens_of(s: &Sited, model: &dyn WorldModel, found: &mut dyn FnMut(Object)) {
+    let mut openings = Vec::new();
+    s.shape.openings(&mut openings);
+    let [_, y0, _, _, y1, _] = s.shape.bounds();
+    for (index, o) in openings.iter().enumerate() {
+        let Some((floor, ceiling)) = span(s, o.x, o.z) else {
+            continue;
+        };
+        if !gardens::grows(model, o, floor) {
+            continue;
+        }
+        let reach = round(gardens::radius(o).ceil()) + gardens::TREE_REACH;
+        found(Object {
+            extent: Extent {
+                min: [o.x - reach, y0, o.z - reach],
+                max: [o.x + reach, y1, o.z + reach],
+            },
+            seed: garden_seed(s, index),
+            params: Params {
+                role: Role::Garden,
+                floor,
+                ceiling,
+                height: 0,
+                variant: index,
+                radius: 0.0,
+            }
+            .encode(),
+        });
     }
 }
 
@@ -325,7 +397,7 @@ fn grid(s: &Sited, area: [i32; 4], spacing: i32, found: &mut dyn FnMut(i32, i32,
 
 /// The floor's top block and the ceiling's lowest block of cavern `s` at `(x, z)`, if it has
 /// air there.
-fn span(s: &Sited, x: i32, z: i32) -> Option<(i32, i32)> {
+pub(super) fn span(s: &Sited, x: i32, z: i32) -> Option<(i32, i32)> {
     let (floor, ceiling) = s.shape.span(f64::from(x), f64::from(z))?;
     let floor = block_y(floor.ceil()) - 1;
     let ceiling = block_y(ceiling.floor());

@@ -3107,6 +3107,13 @@ with hanging roots.
 
 Type `bool`, default `true`.
 
+### `caves.dressing.gardens`
+
+Whether lush gardens (moss lawns, azaleas leaning to the light, dripleaf, cave
+vines) grow under the light shafts of caverns.
+
+Type `bool`, default `true`.
+
 ## `[surface]`
 
 The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and

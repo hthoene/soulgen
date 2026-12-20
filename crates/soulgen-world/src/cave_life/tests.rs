@@ -302,7 +302,7 @@ mod caverns {
 
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-    use soulgen_core::cave::{CaveLayer, CaveTier, Cavern, CavernShape, Character};
+    use soulgen_core::cave::{CaveLayer, CaveTier, Cavern, CavernShape, Character, Opening};
     use soulgen_core::object::Objects;
 
     use super::*;
@@ -342,6 +342,16 @@ mod caverns {
                     (self.centre[1] + h) as f32,
                 )
             })
+        }
+
+        /// A light shaft over its middle.
+        fn openings(&self, out: &mut Vec<Opening>) {
+            out.push(Opening {
+                x: self.centre[0] as i32 + 3,
+                z: self.centre[2] as i32 - 2,
+                radius: 4,
+                y: 64,
+            });
         }
     }
 
@@ -383,7 +393,7 @@ mod caverns {
     }
 
     /// A plot of 9 × 9 chunks with a mushroom cavern and a dripstone cathedral carved into
-    /// it, and their life drawn in its inner chunks in `order` (reversed if `reverse`).
+    /// it, each with a lush garden under a light shaft, and their life drawn in its inner chunks in `order` (reversed if `reverse`).
     fn drawn(reverse: bool, structures: Vec<Extent>) -> (Plot, BTreeMap<[i32; 3], String>) {
         let caverns = vec![
             sited(MUSHROOMS, [42.0, 34.0, 42.0]),
@@ -414,6 +424,7 @@ mod caverns {
             model.clone(),
             &plot.names,
             [Some(MUSHROOMS), Some(CATHEDRAL)],
+            true,
         )
         .unwrap();
         let mut kinds = crate::flora::blocks::kinds(&plot.names).unwrap();
@@ -466,6 +477,10 @@ mod caverns {
             ("minecraft:mycelium", 100),
             ("minecraft:dripstone_block", 150),
             ("minecraft:pointed_dripstone", 2),
+            ("minecraft:oak_log", 8),
+            ("minecraft:azalea_leaves", 30),
+            ("minecraft:moss_block", 60),
+            ("minecraft:cave_vines", 5),
         ] {
             let n = counts.get(block).copied().unwrap_or(0);
             assert!(n >= least, "{block}: {n} below {least} in {counts:?}");

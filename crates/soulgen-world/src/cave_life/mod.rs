@@ -1,7 +1,8 @@
 //! Cave life: what grows and gathers in caves (`docs/design/caves.md`, C17–C19, C23, C24).
 //!
 //! - **Cavern life** ([`caverns`]): giant mushrooms in mushroom caverns, dripstone columns and
-//!   spikes in dripstone cathedrals, and their floors.
+//!   spikes in dripstone cathedrals, and their floors; lush gardens under the light shafts of
+//!   every cavern ([`gardens`]).
 //!
 //! - **Pocket dressing** ([`DressingOptions`]): one pass over the floors, ceilings and walls of
 //!   every cave below a chunk's ground: moss patches with drip puddles, clay and gravel beds,
@@ -22,6 +23,7 @@
 
 mod caverns;
 mod dressing;
+mod gardens;
 #[cfg(test)]
 mod tests;
 
@@ -54,6 +56,9 @@ soulgen_config::options! {
         /// Whether the ceilings of caves near the surface under forests turn to rooted dirt
         /// with hanging roots.
         pub root_ceilings: bool = true;
+        /// Whether lush gardens (moss lawns, azaleas leaning to the light, dripleaf, cave
+        /// vines) grow under the light shafts of caverns.
+        pub gardens: bool = true;
     }
 }
 
@@ -79,7 +84,12 @@ pub(crate) fn build(
         CavePlan::kind_index("dripstone_cathedrals"),
     ];
     if plan.any() {
-        hooks.push(life(caverns.clone(), model.clone(), resolver, kinds)?);
+        hooks.push(life(
+            caverns.clone(),
+            model.clone(),
+            resolver,
+            (kinds, caves.dressing.gardens),
+        )?);
     }
     let sources = Sources {
         provinces: Some(plan),
@@ -90,14 +100,14 @@ pub(crate) fn build(
 }
 
 /// The hook drawing the life of the mushroom caverns and dripstone cathedrals (`kinds`) of
-/// `caverns`.
+/// `caverns`, and their gardens if they grow.
 fn life(
     caverns: Arc<dyn Caverns>,
     model: Arc<dyn WorldModel>,
     resolver: &dyn Resolver,
-    kinds: [Option<u16>; 2],
+    (kinds, gardens): ([Option<u16>; 2], bool),
 ) -> soulgen_core::Result<Box<dyn Hook>> {
-    let life = caverns::Life::new(caverns, model.clone(), resolver, kinds)?;
+    let life = caverns::Life::new(caverns, model.clone(), resolver, kinds, gardens)?;
     let mut spots = crate::flora::blocks::kinds(resolver)?;
     life.add_kinds(&mut spots);
     Ok(Box::new(Objects::new(vec![Box::new(life)], spots, model)))

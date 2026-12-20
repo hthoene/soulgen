@@ -75,7 +75,7 @@ const FORESTS: [&str; 19] = [
 /// Wavelength of the regions of rich and bare caves, in blocks.
 const REGION_WAVE: f64 = 640.0;
 /// Size of floor patches (moss, clay, gravel) across and high, in blocks.
-const PATCH_WAVE: [f64; 2] = [6.0, 4.0];
+const PATCH_WAVE: [f64; 2] = [11.0, 5.0];
 /// Size of the areas one floor material holds, across and high, in blocks.
 const MATERIAL_WAVE: [f64; 2] = [26.0, 14.0];
 /// How deep below the ground ceilings grow roots, in blocks.
@@ -88,7 +88,34 @@ const TUFT_PAIR: i32 = 16;
 /// in a dry corner.
 const LICHEN: f64 = 0.012;
 const WALL_LICHEN: f64 = 0.003;
-const COBWEB: f64 = 0.05;
+const COBWEB: f64 = 0.015;
+/// Shares of the places that get each sight, at a richness of 1.
+struct Shares {
+    /// Rock floors with a patch of moss, clay or gravel.
+    patches: f64,
+    /// Floors of dripstone caves turned to dripstone blocks, and to rimstone pools.
+    rimstone: f64,
+    rimstone_pools: f64,
+    /// Ceilings in a patch of tufts of pointed dripstone (about every second one grows one),
+    /// elsewhere and in dripstone caves.
+    tufts: f64,
+    dripstone_tufts: f64,
+    /// Walls in a flowstone streak, in caves of middling humidity.
+    streaks: f64,
+}
+
+const SHARES: Shares = Shares {
+    patches: 0.07,
+    rimstone: 0.2,
+    rimstone_pools: 0.05,
+    tufts: 0.05,
+    dripstone_tufts: 0.25,
+    streaks: 0.025,
+};
+
+/// How far the floor patches' two octaves reach beyond one octave's values.
+const PATCH_SPREAD: f64 = 1.07;
+
 /// Humidity below which caves count as dry: cobwebs, no flowstone.
 const DRY_HUMIDITY: f64 = -0.15;
 
@@ -412,7 +439,7 @@ impl Dressing {
         let (fx, fz) = (f(x) / REGION_WAVE, f(z) / REGION_WAVE);
         let n = gradient2(self.seed ^ REGION, fx, fz)
             + 0.35 * gradient2(self.seed ^ REGION ^ 1, fx * 2.7, fz * 2.7);
-        (self.density * (1.0 + 1.3 * n)).clamp(0.0, 2.0 * self.density)
+        (self.density * (1.0 + 0.9 * n)).clamp(0.0, 2.0 * self.density)
     }
 
     /// A value in `[0, 1)` for the block `(x, y, z)` and `salt`.
@@ -557,12 +584,11 @@ impl Dressing {
     fn floor(&self, area: &Area<'_>, c: &Column, bottom: i32, look: u8, b: &mut Buffers) -> bool {
         let (x, z) = (c.x, c.z);
         let at = [x, bottom - 1, z];
-        let rich = c.rich.min(1.5);
         if look == DRIPSTONE {
             let q = self.noise(RIMSTONE, at, [5.5, 3.0]);
-            if q > 0.35 - 0.1 * rich {
+            if q > above(SHARES.rimstone * c.rich) {
                 push(b, at, self.blocks.dripstone, Layer::Rock);
-                if q > 0.55 - 0.05 * rich && self.puddles {
+                if q > above(SHARES.rimstone_pools * c.rich) && self.puddles {
                     b.pools.push(at);
                     return false;
                 }
@@ -570,8 +596,8 @@ impl Dressing {
             }
         }
         let patch =
-            self.noise(PATCH, at, PATCH_WAVE) + 0.35 * self.noise(PATCH ^ 1, at, [2.5, 2.5]);
-        if patch <= 1.0 - 0.42 * rich {
+            self.noise(PATCH, at, PATCH_WAVE) + 0.35 * self.noise(PATCH ^ 1, at, [3.5, 3.0]);
+        if patch <= PATCH_SPREAD * above(SHARES.patches * c.rich) {
             return true;
         }
         let roll = self.roll(at, ROLL);
@@ -583,7 +609,7 @@ impl Dressing {
                     b.pools.push(at);
                     return false;
                 }
-                if roll > 0.7 {
+                if roll > 0.55 {
                     push(b, [x, bottom, z], self.blocks.moss_carpet, Layer::Decor);
                     return false;
                 }
@@ -651,8 +677,12 @@ impl Dressing {
         }
         let roll = self.roll(at, ROLL);
         let crack = look == DRIPSTONE && self.noise(CRACK, at, [15.0, 9.0]).abs() < 0.05;
-        let threshold = if look == DRIPSTONE { 0.25 } else { 0.62 } - 0.08 * (c.rich - 1.0);
-        let tuft = self.noise(TUFT, at, [10.0, 7.0]) > threshold && roll < 0.45;
+        let share = if look == DRIPSTONE {
+            SHARES.dripstone_tufts
+        } else {
+            SHARES.tufts
+        };
+        let tuft = self.noise(TUFT, at, [10.0, 7.0]) > above(share * c.rich) && roll < 0.45;
         if (crack || tuft) && height >= 3 {
             let longest = if crack { 4 } else { 3 };
             let len = 1 + int(roll * 7.0) % longest.min(height - 2);
@@ -830,8 +860,8 @@ impl Dressing {
         if rich <= 0.0 || wet < DRY_HUMIDITY || look == DRY || look == BARE {
             return false;
         }
-        let threshold = 0.6 - 0.15 * wet - 0.08 * (rich - 1.0);
-        gradient2(self.seed ^ STREAK, f(x) / 1.7, f(z) / 1.7) > threshold
+        let share = SHARES.streaks * rich * (1.0 + wet).min(1.5);
+        gradient2(self.seed ^ STREAK, f(x) / 1.7, f(z) / 1.7) > above(share)
             && gradient2(self.seed ^ BAND, f(x + 3 * z) / 5.0, f(y) / 9.0) > -0.1
     }
 
@@ -871,6 +901,28 @@ impl Hook for Dressing {
 
 fn push(b: &mut Buffers, at: [i32; 3], block: BlockId, layer: Layer) {
     b.places.push(Place { at, block, layer });
+}
+
+/// The value 3D gradient noise lies above at a `share` of the places (`0..=0.5`): its
+/// measured quantiles, interpolated.
+fn above(share: f64) -> f64 {
+    const QUANTILES: [(f64, f64); 7] = [
+        (0.0, 1.0),
+        (0.01, 0.59),
+        (0.02, 0.536),
+        (0.05, 0.449),
+        (0.1, 0.356),
+        (0.2, 0.243),
+        (0.5, 0.0),
+    ];
+    let share = share.clamp(0.0, 0.5);
+    QUANTILES
+        .windows(2)
+        .find_map(|pair| match *pair {
+            [(s0, v0), (s1, v1)] if share <= s1 => Some(v0 + (v1 - v0) * (share - s0) / (s1 - s0)),
+            _ => None,
+        })
+        .unwrap_or(0.0)
 }
 
 /// A small whole number from a value in `[0, 64)`.

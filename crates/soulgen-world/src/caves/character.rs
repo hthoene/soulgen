@@ -10,7 +10,7 @@
 //! - **rooms**: the entrances take an air field of their own (`min`), big flat halls from a
 //!   low noise where it is highest, covering a share of the rock inside the province's hall
 //!   districts: patches of a few hundred blocks where a broad noise is highest, so halls
-//!   gather in some places and leave others without any. Cavern countries lie mostly in
+//!   gather in some places and leave others without any. Cavern countries lie largely in
 //!   districts, karst and volcanic land partly, the other characters seldom, quiet rock never;
 //! - **floods**: the aquifers' floodedness rises in drowned provinces and karst, so more of
 //!   their passages lie under water, and falls in dry sandstone and volcanic land;
@@ -53,18 +53,18 @@ pub const FLOOD: usize = 5;
 /// Each character's [`Modulation`], by [`Character::ALL`]; its rooms apply inside its hall
 /// districts ([`DISTRICTS`]).
 const PROFILES: [Modulation; 8] = [
-    // Labyrinth: more and wider spaghetti and noodles, much of the cheese filled.
-    [-0.012, -0.04, -0.03, 0.3, 0.45, 0.0],
+    // Labyrinth: more and wider spaghetti and noodles, some of the cheese filled.
+    [-0.012, -0.04, -0.03, 0.3, 0.15, 0.0],
     // Cavern country: big halls instead of passages.
-    [0.06, 0.1, 0.08, 0.3, 0.3, 0.0],
+    [0.06, 0.1, 0.08, 0.2, 0.3, 0.0],
     // Karst: galleries, a few halls, wetter.
     [-0.006, -0.02, -0.02, 0.3, 0.1, 0.1],
     // Drowned: Vanilla's mix, a little quieter, more of it under water.
-    [0.0, 0.0, 0.0, 0.3, 0.2, 0.3],
+    [0.0, 0.0, 0.0, 0.3, 0.1, 0.3],
     // Volcanic: some halls, fewer noodles, dry.
     [0.015, 0.02, 0.0, 0.3, 0.1, -0.3],
     // Frozen: fewer, quieter caves.
-    [0.01, 0.02, 0.0, 0.3, 0.25, 0.0],
+    [0.01, 0.02, 0.0, 0.3, 0.15, 0.0],
     // Sandstone: dry, some passages.
     [0.0, -0.01, 0.0, 0.3, 0.2, -0.3],
     // Quiet rock: few caves (×0.4).
@@ -72,7 +72,7 @@ const PROFILES: [Modulation; 8] = [
 ];
 
 /// The share of each character's land its hall districts cover, by [`Character::ALL`].
-const DISTRICTS: [f32; 8] = [0.05, 0.9, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
+const DISTRICTS: [f32; 8] = [0.05, 0.4, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
 /// Hall districts: wavelength of the largest octave in blocks and octaves (flat: a map).
 const DISTRICT_NOISE: (f64, u8, f64) = (560.0, 3, 0.0);
 /// Sulfur springs: wavelength of the largest octave in blocks and octaves of the noise whose

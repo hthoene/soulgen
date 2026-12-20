@@ -10,7 +10,7 @@ measured square far away. Chunk rate and CPU time per chunk are taken from `conf
 finish line; RSS is sampled every 0.25 s meanwhile.
 
   pregen.py --server <soulshale binary> --plugin <soulgen plugin folder> --work <dir>
-            [--generators vanilla,soulgen] [--dimension D] [--runs N] [--radius R] [--warm-up W]
+            [--generators vanilla,soulgen,vanilla_caves] [--dimension D] [--runs N] [--radius R] [--warm-up W]
             [--center C] [--areas N | --squares=X,Z;...] [--seed S] [--profile P] [--cpu N]
             [--memory MiB] [--cave-square X,Z | --cave-square none] [--cave-radius R]
 
@@ -42,7 +42,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "testserver"))
 from control import Control  # noqa: E402
 
-GENERATORS = {"vanilla": None, "soulgen": "plugin:soulgen"}
+GENERATORS = {
+    "vanilla": None,
+    "soulgen": "plugin:soulgen",
+    # SoulGen's surface over Vanilla's underground: what the cave plan costs.
+    "vanilla_caves": "plugin:soulgen:vanilla_caves",
+}
 FINISHED = re.compile(r"Pregeneration of .* (finished: ([\d,.]+) chunks|cancelled)")
 PAGE_KIB = os.sysconf("SC_PAGE_SIZE") / 1024
 TICKS = os.sysconf("SC_CLK_TCK")

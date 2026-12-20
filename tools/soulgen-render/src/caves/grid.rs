@@ -70,6 +70,8 @@ struct Info {
     /// structures are built of ([`Burns::Wood`]).
     burns: Option<Burns>,
     dressing: Option<u8>,
+    /// A plant, snow layer or other cover block: air to the census, but water cannot enter it.
+    cover: bool,
 }
 
 /// What kind of burning block.
@@ -122,6 +124,7 @@ fn info(name: &str) -> Info {
         ore: n.ends_with("_ore"),
         burns: burns(n),
         dressing: dressing(n),
+        cover: kind == Kind::Cover,
     }
 }
 
@@ -254,6 +257,8 @@ pub(crate) struct Tally {
     pub(crate) burning: Vec<(u32, Burns)>,
     /// Cells of flowing or falling water (falls), anywhere.
     pub(crate) flowing: Vec<u32>,
+    /// Cells of cover blocks that are not waterlogged (plants, snow layers), anywhere.
+    pub(crate) cover: Vec<u32>,
     /// Structure pieces whose start lies in the area: structure, lowest and highest block.
     pub(crate) pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing blocks at least 8 below ground per cube (key `cube_key`) and group.
@@ -285,6 +290,7 @@ struct Part {
     ores: Vec<(u32, u16)>,
     burning: Vec<(u32, Burns)>,
     flowing: Vec<u32>,
+    cover: Vec<u32>,
     pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing: column of the cube's corner, its lowest layer, count, group.
     dressing: Vec<(usize, usize, usize, u8)>,
@@ -404,6 +410,12 @@ fn merge(grid: &mut Grid, tally: &mut Tally, part: &Part) {
         let (x, z) = column(local & 255);
         let i = grid.idx(x, local >> 8, z);
         tally.flowing.push(u32::try_from(i).unwrap_or(0));
+    }
+    for &local in &part.cover {
+        let local = local as usize;
+        let (x, z) = column(local & 255);
+        let i = grid.idx(x, local >> 8, z);
+        tally.cover.push(u32::try_from(i).unwrap_or(0));
     }
     tally.pieces.extend(part.pieces.iter().cloned());
     for &(c, y, n, group) in &part.dressing {
@@ -538,6 +550,7 @@ impl Ctx<'_> {
             ores: Vec::new(),
             burning: Vec::new(),
             flowing: Vec::new(),
+            cover: Vec::new(),
             pieces,
             dressing: Vec::new(),
             starts,
@@ -570,6 +583,9 @@ impl Ctx<'_> {
                 let (id, f) = (wet_id & !(WATERLOGGED | FLOWING), info(wet_id));
                 if wet_id & FLOWING != 0 {
                     part.flowing.push(u32::try_from(y * 256 + c).unwrap_or(0));
+                }
+                if f.class == AIR && f.cover {
+                    part.cover.push(u32::try_from(y * 256 + c).unwrap_or(0));
                 }
                 let Some(depth) = ground.and_then(|g| g.checked_sub(y)) else {
                     part.cells[y * 256 + c] = f.class | SKY;
@@ -616,4 +632,5 @@ const AIR_INFO: Info = Info {
     ore: false,
     burns: None,
     dressing: None,
+    cover: false,
 };

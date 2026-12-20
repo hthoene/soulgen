@@ -1,6 +1,7 @@
 //! The spill scan: still water next to air below its level (air beside it or under it), where
 //! water would run out when the chunk ticks: sites grouped, below ground and at the surface.
-//! Flowing and falling water (falls) is where water runs by design.
+//! Flowing and falling water (falls) is where water runs by design. Cover blocks (plants, snow
+//! layers) count as air elsewhere but not here: water next to sugar cane or reeds stays put.
 
 use rustc_hash::FxHashSet;
 
@@ -23,10 +24,12 @@ pub(crate) struct Spills {
     pub(crate) sites: Vec<Site>,
 }
 
-/// Scans every still water block of the grid; `flowing` are the cells of flowing water.
-pub(crate) fn scan(g: &Grid, flowing: &[u32]) -> Spills {
+/// Scans every still water block of the grid; `flowing` are the cells of flowing water, `cover`
+/// those of cover blocks that are not waterlogged.
+pub(crate) fn scan(g: &Grid, flowing: &[u32], cover: &[u32]) -> Spills {
     let layer = g.w * g.d;
     let flowing: FxHashSet<usize> = flowing.iter().map(|&i| i as usize).collect();
+    let cover: FxHashSet<usize> = cover.iter().map(|&i| i as usize).collect();
     let mut out = Spills::default();
     let mut spilling: FxHashSet<usize> = FxHashSet::default();
     for i in 0..g.cells.len() {
@@ -41,7 +44,8 @@ pub(crate) fn scan(g: &Grid, flowing: &[u32]) -> Spills {
             (z > 0).then(|| i - g.w),
             (z + 1 < g.d).then(|| i + g.w),
         ];
-        if near.into_iter().flatten().any(|n| g.class(n) == AIR) {
+        let open = |n: usize| g.class(n) == AIR && !cover.contains(&n);
+        if near.into_iter().flatten().any(open) {
             spilling.insert(i);
             if g.cells[i] & SKY == 0 {
                 out.under += 1;

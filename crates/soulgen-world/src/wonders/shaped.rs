@@ -50,6 +50,8 @@ const OUTLINE_SWING: f64 = 0.1;
 const OPENING_SWING: f64 = 0.12;
 /// How far the foot of a tower of sea karst swings in and out, as a share of its radius.
 const TOWER_SWING: f64 = 0.25;
+/// Highest a tower of sea karst rises above the sea, as a multiple of its radius.
+const TOWER_ASPECT: f64 = 4.0;
 /// Highest a volcano's rim stands below the highest ground, blocks.
 const TOP_HEADROOM: f32 = 12.0;
 /// Lowest and highest cone of a volcano above its foot, blocks.
@@ -350,7 +352,7 @@ impl Shape {
             return;
         }
         // Each tower's foot has its own lobes and dents, never a turned circle.
-        let base = 0.2 + 0.12 * size;
+        let base = 0.25 + 0.12 * size;
         if cell.f1 >= base * (1.0 + TOWER_SWING) {
             return;
         }
@@ -358,13 +360,15 @@ impl Shape {
         let (px, pz) = (f64::from(x) / spacing, f64::from(z) / spacing);
         let radius =
             base * (1.0 + TOWER_SWING * lobes.towards(px - cell.point.0, pz - cell.point.1));
-        let wall = 1.0 - smoothstep(radius * 0.85, radius, cell.f1);
+        let wall = 1.0 - smoothstep(radius * 0.78, radius, cell.f1);
         if wall <= 0.0 {
             return;
         }
         let from_centre = (cell.f1 / radius).min(1.0);
         let dome = 1.0 - 0.3 * from_centre * from_centre;
-        let rise = f64::from(k.height) * (0.4 + 0.6 * tall) * fall * dome;
+        // Stout towers, not needles: no taller than a few times as wide.
+        let tallest = f64::from(k.height).min(TOWER_ASPECT * base * spacing);
+        let rise = tallest * (0.4 + 0.6 * tall) * fall * dome;
         if rise < 4.0 {
             return;
         }

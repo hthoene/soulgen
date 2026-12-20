@@ -12,9 +12,10 @@
 //!
 //! What the hook places is the wall's own rock moved a few blocks, so the surface rules paint
 //! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Walls
-//! near rivers, lakes or the sea stay as the terrain made them, so no water runs out where the
-//! hook cut the rock. Only blocks the height field made change: the hook fills air above the
-//! ground and cuts rock below it, so what sculpted wonders cut or raised stays. Every block is a pure function of the seed and the
+//! near rivers and lakes above the sea stay as the terrain made them, so no water runs out where
+//! the hook cut the rock; walls at the sea change only from a few blocks above it. Only blocks
+//! the height field made change: the hook fills air above the ground and cuts rock below it, so
+//! what sculpted wonders cut or raised stays. Every block is a pure function of the seed and the
 //! model, so chunks meet without seams.
 
 use std::cell::RefCell;
@@ -54,9 +55,14 @@ const REACH: f64 = 4.0;
 /// Rise per block where faces start to change, and where they change fully.
 const MIN_SLOPE: f64 = 1.4;
 const FULL_SLOPE: f64 = 2.4;
-/// Lattice points per side the hook reads: the chunk's, one before it and the one after the
-/// point past its far edge, so [`REACH`] around every column stays inside.
-const SIDE: usize = 16 / LATTICE as usize + 3;
+/// Lattice points the hook reads beyond the chunk's own on each side, so [`BACKING`] around
+/// every column stays inside.
+const MARGIN: i32 = 2;
+/// Lattice points per side the hook reads.
+const SIDE_I32: i32 = 16 / LATTICE + 1 + 2 * MARGIN;
+const SIDE: usize = SIDE_I32 as usize;
+/// The last lattice point index of a side.
+const LAST: i32 = SIDE_I32 - 1;
 /// How far below a ground the water may stand before a wall counts as near water, in blocks.
 const WET_BLOCKS: f32 = 2.0;
 /// How far the shelf of a ledge path stands out of the face, and how far its headroom cuts
@@ -67,6 +73,8 @@ const HEADROOM: f64 = 1.5;
 const HEADROOM_BLOCKS: usize = 3;
 /// How far a protruding block may stand from the wall behind it, in blocks.
 const ANCHOR: f64 = 2.0;
+/// How far behind a protruding block the ground must still rise above it, in blocks.
+const BACKING: f64 = 1.5 * REACH;
 
 /// The range of a column the faces left as it was.
 const UNCHANGED: (i32, i32) = (0, -1);
@@ -129,22 +137,24 @@ struct Lattice {
     i0: i32,
     j0: i32,
     heights: [f32; SIDE * SIDE],
-    /// Whether a point lies near water.
+    /// Whether a point lies near the water of a river or a lake above the sea.
     kept: [bool; SIDE * SIDE],
 }
 
 impl Lattice {
     fn read(model: &Model, owner: ColumnOwner, cx: i32, cz: i32) -> Self {
+        let sea = crate::as_f32(model.sea_level());
         let (i0, j0) = (
-            (cx << 4 >> LATTICE_SHIFT) - 1,
-            (cz << 4 >> LATTICE_SHIFT) - 1,
+            (cx << 4 >> LATTICE_SHIFT) - MARGIN,
+            (cz << 4 >> LATTICE_SHIFT) - MARGIN,
         );
         let mut heights = [0.0; SIDE * SIDE];
         let mut kept = [false; SIDE * SIDE];
         for (k, (h, kept)) in (0..).zip(heights.iter_mut().zip(&mut kept)) {
-            let p = lattice_point(model, owner, [i0 + k % 7, j0 + k / 7]);
+            let p = lattice_point(model, owner, [i0 + k % SIDE_I32, j0 + k / SIDE_I32]);
             *h = p[HEIGHT];
-            *kept = p[RIVER] > 0.0 || p[WATER_LEVEL] > p[HEIGHT] - WET_BLOCKS;
+            *kept = p[RIVER] > 0.0
+                || p[WATER_LEVEL] > p[HEIGHT] - WET_BLOCKS && p[WATER_LEVEL] > sea + 1.0;
         }
         Self {
             i0,
@@ -155,8 +165,8 @@ impl Lattice {
     }
 
     fn point(&self, i: i32, j: i32) -> f64 {
-        let (i, j) = ((i - self.i0).clamp(0, 6), (j - self.j0).clamp(0, 6));
-        let k = usize::try_from(j * 7 + i).unwrap_or(0);
+        let (i, j) = ((i - self.i0).clamp(0, LAST), (j - self.j0).clamp(0, LAST));
+        let k = usize::try_from(j * SIDE_I32 + i).unwrap_or(0);
         f64::from(self.heights.get(k).copied().unwrap_or(0.0))
     }
 
@@ -179,7 +189,7 @@ impl Lattice {
         );
         (i - 1..=i + 2).any(|i| {
             (j - 1..=j + 2).any(|j| {
-                usize::try_from(j.clamp(0, 6) * 7 + i.clamp(0, 6))
+                usize::try_from(j.clamp(0, LAST) * SIDE_I32 + i.clamp(0, LAST))
                     .ok()
                     .and_then(|k| self.kept.get(k))
                     .copied()
@@ -188,17 +198,19 @@ impl Lattice {
         })
     }
 
-    /// The steepest rise per block between neighbouring lattice points.
+    /// The steepest rise per block between neighbouring lattice points of the chunk and the
+    /// ones right around it.
     fn steepest(&self) -> f64 {
         let mut most = 0.0_f32;
-        for j in 0..7 {
-            for i in 0..7 {
-                let h = self.heights[j * 7 + i];
-                if i < 6 {
-                    most = most.max((self.heights[j * 7 + i + 1] - h).abs());
+        let (first, last) = (MARGIN as usize - 1, SIDE - MARGIN as usize);
+        for j in first..=last {
+            for i in first..=last {
+                let h = self.heights[j * SIDE + i];
+                if i < last {
+                    most = most.max((self.heights[j * SIDE + i + 1] - h).abs());
                 }
-                if j < 6 {
-                    most = most.max((self.heights[(j + 1) * 7 + i] - h).abs());
+                if j < last {
+                    most = most.max((self.heights[(j + 1) * SIDE + i] - h).abs());
                 }
             }
         }
@@ -207,8 +219,9 @@ impl Lattice {
 
     /// The highest ground of the chunk's own lattice points.
     fn chunk_top(&self) -> f64 {
-        (1..6)
-            .flat_map(|j| (1..6).map(move |i| self.heights[j * 7 + i]))
+        let own = MARGIN as usize..SIDE - MARGIN as usize;
+        own.clone()
+            .flat_map(|j| own.clone().map(move |i| self.heights[j * SIDE + i]))
             .fold(f32::MIN, f32::max)
             .into()
     }
@@ -352,6 +365,8 @@ impl Faces {
         let ground = |d: f64| lattice.height(c.x + d * c.down[0], c.z + d * c.down[1]);
         let here = ground(0.0);
         let behind = ground(-ANCHOR);
+        // Ground well inside the wall: low on a narrow tower or spur, which takes no caps.
+        let backing = ground(-BACKING);
         let low = to_i32(c.foot.min(here).floor()).max(self.sea_level + 2);
         let high = to_i32(c.top.max(here).min(cap).ceil());
         // How many blocks below the current one were shelf, for the headroom above a shelf.
@@ -375,8 +390,9 @@ impl Faces {
             let d = d.clamp(-REACH, REACH) * c.face;
             let was = fy < here;
             let mut solid = fy < ground(d);
-            // Nothing hangs free: rock over air only right out of the wall behind it.
-            if solid && !was && !solid_below && behind <= fy + 1.0 {
+            // Nothing hangs free: rock over air only right out of the wall behind it, and only
+            // out of a wall with rock far behind it.
+            if solid && !was && (!solid_below && behind <= fy + 1.0 || backing <= fy + 1.0) {
                 solid = false;
             }
             solid_below = solid;

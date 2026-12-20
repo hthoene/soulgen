@@ -8,13 +8,19 @@
 //! model's height, air above; the model's sculpts change its 3D density inside their bounds.
 //! Each lattice point also caches whether a sculpture reaches its cell, so only those cells
 //! look for sculptures and pay for their shapes.
+//!
+//! The host carves its noise caves where the terrain density says a block lies deep below the
+//! ground. Counted straight down from the surface, the inside of a narrow tower, a cliff or a
+//! mountain's spur would lie deep although open air is a few blocks away: caves would hollow
+//! it out, cut it off at its foot and leave its top hanging free. So the depth counts from the
+//! lowest ground around ([`COVER_REACH`]) and stays below the caves' depth up to there.
 
 use std::sync::Arc;
 
 use soulgen_core::density::{Density, Grid, Role};
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_core::role::Bounds;
-use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, with_scratch};
+use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, LatticeCache, with_scratch};
 use soulgen_core::sculpt::Placed;
 
 use crate::depth::DEPTH_BLOCKS;
@@ -60,6 +66,14 @@ const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
 /// interpolation between its samples puts the ground exactly at the model's height
 /// ([`soulgen_core::object::ground_height`]).
 const SLOPE: f32 = 0.125;
+
+/// The most depth the terrain density reports above the lowest ground around a column, in
+/// blocks: below the host's noise caves (which start at a density of 1.5625, 12.5 blocks) and
+/// more than its interpolation cells are tall (8 blocks), so the surface stays exact.
+const COVER_BLOCKS: f32 = 10.0;
+/// How far around a lattice point the ground counts as around it, in lattice points: a disc
+/// of about 9 blocks.
+const COVER_REACH: i32 = 2;
 
 /// The density functions of a world: its surface, terrain and the biome inputs. They share
 /// the per-thread lattice points of `owner` with the water hook.
@@ -107,9 +121,25 @@ impl ModelDensity {
         }
     }
 
-    /// Writes the values of one grid column whose field value is `v` to `out` (Y in order).
+    /// The lowest ground of the lattice points within [`COVER_REACH`] of lattice point `at`.
+    fn low(&self, cache: &mut LatticeCache, at: [i32; 2]) -> f32 {
+        let mut low = f32::INFINITY;
+        for dj in -COVER_REACH..=COVER_REACH {
+            for di in -COVER_REACH..=COVER_REACH {
+                if di * di + dj * dj <= COVER_REACH * COVER_REACH + 1 {
+                    let p = [at[0] + di, at[1] + dj];
+                    let v = cache.get_or_fill(self.owner, p, |values| fill(&self.model, p, values));
+                    low = low.min(v[HEIGHT]);
+                }
+            }
+        }
+        low
+    }
+
+    /// Writes the values of one grid column whose field value is `v` to `out` (Y in order);
+    /// `low` is the lowest ground around it, for the terrain.
     #[inline(always)]
-    fn column(&self, grid: &Grid, v: f32, out: &mut [f32]) {
+    fn column(&self, grid: &Grid, v: f32, low: f32, out: &mut [f32]) {
         let (min, max) = self.bounds();
         if self.role == Role::Depth {
             for (i, o) in (0..).zip(out.iter_mut()) {
@@ -124,7 +154,7 @@ impl ModelDensity {
         }
         let height = v.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1);
         for (i, o) in (0..).zip(out.iter_mut()) {
-            let depth = height - crate::as_f32(grid.coordinate(1, i));
+            let depth = covered(height, low, crate::as_f32(grid.coordinate(1, i)));
             *o = terrain_density(depth).clamp(min, max);
         }
     }
@@ -134,7 +164,7 @@ impl ModelDensity {
         &self,
         grid: &Grid,
         at: [i32; 2],
-        v: f32,
+        (v, low): (f32, f32),
         placed: &[Placed],
         out: &mut [f32],
     ) {
@@ -144,10 +174,18 @@ impl ModelDensity {
         let (x, z) = (crate::as_f32(at[0]), crate::as_f32(at[1]));
         for (i, o) in (0..).zip(out.iter_mut()) {
             let y = crate::as_f32(grid.coordinate(1, i));
-            let depth = sculpts.depth(placed, [x, y, z], height - y);
+            let depth = sculpts.depth(placed, [x, y, z], covered(height, low, y));
             *o = terrain_density(depth).clamp(min, max);
         }
     }
+}
+
+/// How deep block `y` lies below the ground at `height` for the terrain density, with the
+/// lowest ground around at `low`: as deep as it is below the ground, but at most
+/// [`COVER_BLOCKS`] above `low` and no deeper than below `low` under it.
+#[inline(always)]
+fn covered(height: f32, low: f32, y: f32) -> f32 {
+    (height - y).min((low - y).max(COVER_BLOCKS))
 }
 
 /// The terrain density `depth` blocks below the ground (negative: above it).
@@ -203,6 +241,14 @@ impl Density for ModelDensity {
                     let Some(out) = columns.next() else { continue };
                     let (dx, dz) = (bx - (i << LATTICE_SHIFT), bz - (j << LATTICE_SHIFT));
                     let v = bilinear(v, dx, dz);
+                    let low = if !terrain {
+                        v
+                    } else if dx == 0 && dz == 0 {
+                        self.low(cache, [i, j])
+                    } else {
+                        let mut low = |di: i32, dj: i32| self.low(cache, [i + di, j + dj]);
+                        bilinear([low(0, 0), low(1, 0), low(0, 1), low(1, 1)], dx, dz)
+                    };
                     if terrain && sculpted {
                         if !collected {
                             placed.clear();
@@ -210,9 +256,9 @@ impl Density for ModelDensity {
                             model.sculpts().collect(columns_of(grid), model, placed);
                             collected = true;
                         }
-                        self.sculpted_column(grid, [bx, bz], v, placed, out);
+                        self.sculpted_column(grid, [bx, bz], (v, low), placed, out);
                     } else {
-                        self.column(grid, v, out);
+                        self.column(grid, v, low, out);
                     }
                 }
             }
@@ -350,6 +396,46 @@ mod tests {
         assert!(terrain[0] > 0.0);
         densities[1].sample(&point(height[0].ceil() as i32 + 1), &mut terrain);
         assert!(terrain[0] < 0.0);
+    }
+
+    /// The host's noise caves never reach into rock with open air beside it: in a bay of sea
+    /// karst (seed `soulgen`), the terrain density of the towers stays below the caves' density
+    /// above the sea floor around them, so no cave cuts a tower off at its foot.
+    #[test]
+    fn caves_stay_out_of_narrow_towers() {
+        const CAVES: f32 = 1.5625;
+        let (model, densities) = densities_of(-2_022_051_715);
+        let grid = Grid {
+            min: [3072, -64, -5728],
+            step: [4, 8, 4],
+            count: [33, 49, 33],
+        };
+        let mut terrain = vec![0.0; grid.len()];
+        densities[1].sample(&grid, &mut terrain);
+        let height = |x: i32, z: i32| model.column(x, z).height;
+        let mut towers = 0;
+        for (k, column) in terrain.as_chunks::<49>().0.iter().enumerate() {
+            let (x, z) = (
+                grid.coordinate(0, u32::try_from(k % 33).unwrap()),
+                grid.coordinate(2, u32::try_from(k / 33).unwrap()),
+            );
+            let low = (-8..=8)
+                .step_by(4)
+                .flat_map(|dx| (-8..=8).step_by(4).map(move |dz| (dx, dz)))
+                .filter(|&(dx, dz)| dx * dx + dz * dz <= 64)
+                .map(|(dx, dz)| height(x + dx, z + dz))
+                .fold(f32::INFINITY, f32::min);
+            if height(x, z) > low + 20.0 {
+                towers += 1;
+            }
+            for (i, &d) in (0..).zip(column) {
+                let y = crate::as_f32(grid.coordinate(1, i));
+                if y >= low - 2.0 {
+                    assert!(d < CAVES, "caves may cut {x} {y} {z}: {d}");
+                }
+            }
+        }
+        assert!(towers > 10, "only {towers} tower columns");
     }
 
     /// A sculpture changes the terrain density inside its bounds only, never the surface, and

@@ -81,7 +81,7 @@ pub(super) const REGISTRY: [Entry; 23] = [
     },
     Entry {
         options: |c| &c.underground_sea,
-        kind: &UNDERGROUND_SEA,
+        kind: &legendary::UNDERGROUND_SEA,
     },
     Entry {
         options: |c| &c.abyss,
@@ -182,6 +182,17 @@ impl CaveKind for Profile {
 const MIDDLE: &[CaveLayer] = &[CaveLayer::Upper, CaveLayer::Deep];
 /// Deep caves and abyss.
 const LOW: &[CaveLayer] = &[CaveLayer::Deep, CaveLayer::Abyss];
+/// Raised landforms: the high ones, hills, karst and escarpments.
+const RAISED: &[&str] = &[
+    "mountains",
+    "great_peaks",
+    "plateaus",
+    "tepuis",
+    "mesas",
+    "hills",
+    "karst",
+    "escarpments",
+];
 /// High landforms.
 const MOUNTAINS: &[&str] = &["mountains", "great_peaks", "plateaus", "tepuis", "mesas"];
 
@@ -370,15 +381,16 @@ pub(super) const SEA_CAVES: Profile = Profile {
     height: 0.3,
     radius: 0.5,
 };
-/// L1: a cavern 300–600 across with a lake; drowned or cavern provinces.
+/// L1: a cavern 300–600 across with a lake; drowned or cavern provinces, under raised
+/// landforms: only high ground holds its dome above the underground structures.
 pub(super) const UNDERGROUND_SEA: Profile = Profile {
     name: "underground_sea",
     tier: CaveTier::Legendary,
     fantasy: false,
     sizes: (300, 600),
     layers: &[CaveLayer::Deep],
-    provinces: [0.0, 0.8, 0.2, 1.0, 0.0, 0.0, 0.0, 0.0],
-    landforms: &[],
+    provinces: [0.2, 0.8, 0.4, 1.0, 0.1, 0.2, 0.3, 0.1],
+    landforms: RAISED,
     height: 0.15,
     radius: 0.5,
 };

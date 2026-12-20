@@ -322,7 +322,9 @@ pub(super) fn root(
                 }
             }
             if grounded {
-                let below = (lo - ROOT_ANCHOR..lo).rev().find(|&y| !c.spot(x, y, z).is_open());
+                let below = (lo - ROOT_ANCHOR..lo)
+                    .rev()
+                    .find(|&y| !c.spot(x, y, z).is_open());
                 if let Some(g) = below {
                     for y in g + 1..lo {
                         wood.log(c, [x, y, z], Y);

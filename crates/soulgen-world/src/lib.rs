@@ -220,6 +220,9 @@ fn caves(
     let options = config
         .section::<caves::CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let plan = Arc::new(cave_plan(config, seed)?);
     if let Some(hook) = cave_water::build(
         plan.clone(),
@@ -235,6 +238,7 @@ fn caves(
     if let Some(hook) = cave_wonders::build(
         plan.clone(),
         options.hide_exposed_diamonds,
+        fantasy.factor() > 0.0,
         seed.derive("caves.wonders"),
         resolver,
         model.clone(),

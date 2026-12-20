@@ -2418,8 +2418,9 @@ Type `i32`, default `250`, range `16..=16384`.
 
 ### `caves.legendary`
 
-Legendary caverns: the underground sea, the abyss, the crystal heart; about one per
-36 km².
+Legendary caverns: the underground sea, the abyss, the hollow mountain, the crystal
+heart and the frozen cathedral; about one per 36 km². The root cathedral lies under
+the world trees instead.
 
 Table (`TierOptions`).
 
@@ -2935,7 +2936,8 @@ Type `i32`, default `80`, range `1..=4096`.
 
 ### `caves.underground_sea`
 
-The underground sea (natural, legendary): a vast cavern with a lake; size: the
+The underground sea (natural, legendary): a vast cavern of columns over a lake with
+an island, falls from its roof and, with fantasy on, a glowing ceiling; size: the
 width.
 
 Table (`KindOptions`).
@@ -2944,7 +2946,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.underground_sea.frequency`
 
@@ -2952,7 +2954,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.underground_sea.min_size`
 
@@ -2968,8 +2970,9 @@ Type `i32`, default `600`, range `1..=4096`.
 
 ### `caves.abyss`
 
-The abyss (natural, legendary): a shaft from a sinkhole down to a lava lake; size:
-the width.
+The abyss (natural, legendary): a ragged shaft from a sinkhole down to a lava lake
+near the dimension's floor, a ledge spiralling down its walls, bridges across it and
+side caves at every level; size: the width of the shaft.
 
 Table (`KindOptions`).
 
@@ -2977,7 +2980,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.abyss.frequency`
 
@@ -2985,7 +2988,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.abyss.min_size`
 
@@ -3001,8 +3004,8 @@ Type `i32`, default `100`, range `1..=4096`.
 
 ### `caves.hollow_mountain`
 
-The hollow mountain (natural, legendary): a mountain hollowed into one cathedral;
-size: the width.
+The hollow mountain (natural, legendary): a mountain hollowed into one cathedral with
+windows in its flanks and terraces down its floor; size: the width.
 
 Table (`KindOptions`).
 
@@ -3010,7 +3013,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.hollow_mountain.frequency`
 
@@ -3018,7 +3021,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.hollow_mountain.min_size`
 
@@ -3034,7 +3037,9 @@ Type `i32`, default `250`, range `1..=4096`.
 
 ### `caves.crystal_heart`
 
-The crystal heart (fantasy, legendary): a giant geode cavern; size: the width.
+The crystal heart (fantasy, legendary): a giant geode cavern in shells of smooth
+basalt, calcite and amethyst with giant crystals (no budding amethyst); size: the
+width.
 
 Table (`KindOptions`).
 
@@ -3042,7 +3047,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.crystal_heart.frequency`
 
@@ -3050,7 +3055,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.crystal_heart.min_size`
 
@@ -3066,8 +3071,8 @@ Type `i32`, default `120`, range `1..=4096`.
 
 ### `caves.root_cathedral`
 
-The root cathedral (fantasy, legendary): a lush cavern below the world tree; size:
-the width.
+The root cathedral (fantasy, legendary): a lush cavern right under every world tree,
+hung with its roots, cave vines with glow berries and azaleas; size: the width.
 
 Table (`KindOptions`).
 
@@ -3075,7 +3080,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.root_cathedral.frequency`
 
@@ -3099,8 +3104,8 @@ Type `i32`, default `120`, range `1..=4096`.
 
 ### `caves.frozen_cathedral`
 
-The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
-size: the width.
+The frozen cathedral (natural, legendary): an ice cavern of ice columns, frozen falls
+and a blue ice floor in frozen provinces; size: the width.
 
 Table (`KindOptions`).
 
@@ -3108,7 +3113,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.frozen_cathedral.frequency`
 
@@ -3116,7 +3121,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.frozen_cathedral.min_size`
 

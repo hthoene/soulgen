@@ -24,8 +24,8 @@ mod tests;
 
 pub(crate) use abyss::Abyss;
 pub(crate) use build::{
-    Great, HallSpec, Site, approach_on, build, build_abyss, build_hall, build_spec, ground, river_at,
-    shape,
+    Great, HallSpec, Site, approach_on, build, build_abyss, build_hall, build_spec, ground,
+    river_at, shape,
 };
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;

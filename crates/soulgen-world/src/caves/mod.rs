@@ -95,16 +95,6 @@ const ANCHORED_CACHE: usize = 64;
 /// Draws a root cathedral tries under its tree, each smaller than the last.
 const ANCHOR_TRIES: u32 = 4;
 
-/// A kind's options, off until its shape is built.
-const fn kind(min_size: i32, max_size: i32) -> KindOptions {
-    KindOptions {
-        enabled: false,
-        frequency: 1.0,
-        min_size,
-        max_size,
-    }
-}
-
 /// A kind's options whose shape is built: on, `frequency` as tuned.
 const fn built(min_size: i32, max_size: i32, frequency: f64) -> KindOptions {
     KindOptions {
@@ -225,9 +215,10 @@ soulgen_config::options! {
         /// Sea caves (natural, highlight): caves in coastal cliffs at sea level; size: the
         /// length.
         pub sea_caves: KindOptions = built(30, 80, 1.0);
-        /// The underground sea (natural, legendary): a vast cavern with a lake; size: the
+        /// The underground sea (natural, legendary): a vast cavern of columns over a lake with
+        /// an island, falls from its roof and, with fantasy on, a glowing ceiling; size: the
         /// width.
-        pub underground_sea: KindOptions = kind(300, 600);
+        pub underground_sea: KindOptions = built(300, 600, 1.5);
         /// The abyss (natural, legendary): a ragged shaft from a sinkhole down to a lava lake
         /// near the dimension's floor, a ledge spiralling down its walls, bridges across it and
         /// side caves at every level; size: the width of the shaft.
@@ -631,7 +622,11 @@ impl CavePlan {
         let first = mix64(w.seed ^ ANCHOR ^ u64::from(member.index));
         let character = self.province(model, w.x, w.z).dominant();
         (0..ANCHOR_TRIES).find_map(|k| {
-            let seed = if k == 0 { first } else { mix64(first ^ u64::from(k)) };
+            let seed = if k == 0 {
+                first
+            } else {
+                mix64(first ^ u64::from(k))
+            };
             let shrink = 1.0 - 0.3 * f64::from(k);
             let size = draw_size(member.sizes, hash::unit(mix64(seed ^ SIZE)) * shrink);
             let (radius, half_height) = member.kind.extent(size);

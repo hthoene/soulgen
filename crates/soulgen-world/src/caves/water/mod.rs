@@ -168,8 +168,14 @@ fn roof_falls(basin: &Basin, seed: u64) -> Vec<Fall> {
     } else {
         2
     };
+    falls_into(basin, want, seed)
+}
+
+/// Up to `want` falls from the roof into the lake of `basin`, where it is 2 or more deep.
+pub(in crate::caves) fn falls_into(basin: &Basin, want: usize, seed: u64) -> Vec<Fall> {
     let mut out = Vec::with_capacity(want);
-    for k in 0..12 {
+    let tries = u64::try_from(want).map_or(12, |w| (4 * w).max(12));
+    for k in 0..tries {
         if out.len() >= want {
             break;
         }

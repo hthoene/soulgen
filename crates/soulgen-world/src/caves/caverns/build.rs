@@ -36,6 +36,9 @@ const DEEPEST: f64 = 115.0;
 const SINKHOLE_ROOF: f64 = 8.0;
 /// Directions tried for an approach, a window or a sea cave.
 const DIRECTIONS: usize = 12;
+/// The shares of its radius a fitted roof reads the ground at, and at most how far apart.
+const ROOF_RINGS: [f64; 5] = [0.3, 0.55, 0.75, 0.9, 1.05];
+const FIT_STEP: f64 = 40.0;
 /// The fields builders read.
 const FIELDS: FieldSet =
     FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River, Field::Site]);
@@ -389,13 +392,22 @@ fn hall(site: &Site, probe: &Probe<'_>, spec: HallSpec) -> Option<Vec<Part>> {
 fn fitted_roof(site: &Site, probe: &Probe<'_>, height: f64) -> f64 {
     let a = site.size / 2.0;
     let mut floor = probe.at(site.x, site.z).ceiling_limit() - 1.15 * height - 4.0;
-    for rho in [0.3, 0.55, 0.75, 0.9, 1.05] {
+    // A vast hall reads its ground in even rings and directions no further apart than
+    // `FIT_STEP`, so no valley slips between them.
+    let rings = whole((ROOF_RINGS[4] * a / FIT_STEP).ceil()).max(ROOF_RINGS.len());
+    for i in 1..=rings {
+        let rho = if rings == ROOF_RINGS.len() {
+            ROOF_RINGS[i - 1]
+        } else {
+            ROOF_RINGS[4] * super::count(i) / super::count(rings)
+        };
         // The dome's ceiling at this share of the radius (as `Hall` draws it), with room for its
         // roughness and the warp of its outline.
         let dome = (1.0 - (rho * 0.85_f64).powi(2)).max(0.0).powf(0.45);
-        for k in 0..DIRECTIONS {
-            let angle = TAU * super::count(k) / super::count(DIRECTIONS);
-            let r = rho * a;
+        let r = rho * a;
+        let directions = whole((TAU * r / FIT_STEP).ceil()).max(DIRECTIONS);
+        for k in 0..directions {
+            let angle = TAU * super::count(k) / super::count(directions);
             let g = probe.at(site.x + r * angle.cos(), site.z + r * angle.sin());
             floor = floor.min(g.ceiling_limit() - height * (dome + 0.15) - 4.0);
         }

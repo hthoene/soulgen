@@ -274,7 +274,7 @@ pub(super) fn glow(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
 
 /// A curtain of cave vines hanging from the ceiling above `(x, y, z)`, 2–12 blocks long, never
 /// closer than 3 blocks to the floor.
-fn vine(p: &mut Paint<'_, '_>, x: i32, y: i32, z: i32, seed: u64) {
+pub(super) fn vine(p: &mut Paint<'_, '_>, x: i32, y: i32, z: i32, seed: u64) {
     let b = p.blocks;
     let want = 2 + whole(10.0 * chance(seed ^ 0xb, x, y, z).powi(2));
     let mut length = 0;

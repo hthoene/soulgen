@@ -165,6 +165,7 @@ impl World {
                     abyss: CavePlan::kind_index("abyss"),
                     heart: CavePlan::kind_index("crystal_heart"),
                     frozen: CavePlan::kind_index("frozen_cathedral"),
+                    sea: CavePlan::kind_index("underground_sea"),
                 },
                 guard: true,
                 seed: 7,

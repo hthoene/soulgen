@@ -1,11 +1,11 @@
 //! Linings of the legendary caverns: the crystal heart's geode shells and crystals, the frozen
-//! cathedral's ice.
+//! cathedral's ice, the underground sea's glowing ceiling.
 
 use soulgen_core::tree::Layer;
 use soulgen_noise::{gradient2, gradient3};
 
 use super::blocks::FACES;
-use super::dress::{columns, inside, spires, whole};
+use super::dress::{columns, inside, spires, vine, whole};
 use super::{Paint, chance};
 use crate::caves::Sited;
 
@@ -19,6 +19,11 @@ const BUDS: f64 = 0.4;
 const FALLS: f64 = 0.62;
 /// The most blocks between a frozen fall's floor and ceiling: they hang near the walls.
 const FALL_ROOM: i32 = 22;
+/// The share of an underground sea's ceiling glowing with lichen: in its thinnest and its
+/// densest stretches.
+const SEA_STARS: (f64, f64) = (0.02, 0.16);
+/// The share of the ceiling in an underground sea's cracks hung with cave vines.
+const SEA_VINES: f64 = 0.35;
 
 /// Calls `f` with every block of the chunk's columns of `sited` that may lie within `reach`
 /// blocks behind its air: under and over its span where it has one, the whole height of its box
@@ -37,12 +42,17 @@ fn walls(
             let (fx, fz) = (f64::from(x), f64::from(z));
             let ranges = if let Some((floor, ceiling)) = sited.shape.span(fx, fz) {
                 let (floor, ceiling) = (whole(f64::from(floor)), whole(f64::from(ceiling)));
-                [(floor - reach - 2, floor + 2), (ceiling - 2, ceiling + reach + 2)]
+                [
+                    (floor - reach - 2, floor + 2),
+                    (ceiling - 2, ceiling + reach + 2),
+                ]
             } else {
                 // A wall column: only where its air comes near.
-                let near = (by0..=by1).step_by(usize::try_from(step).unwrap_or(1)).any(|y| {
-                    sited.shape.carve(fx, f64::from(y), fz) < crate::as_f32(2 * reach + 4)
-                });
+                let near = (by0..=by1)
+                    .step_by(usize::try_from(step).unwrap_or(1))
+                    .any(|y| {
+                        sited.shape.carve(fx, f64::from(y), fz) < crate::as_f32(2 * reach + 4)
+                    });
                 if !near {
                     continue;
                 }
@@ -130,11 +140,39 @@ pub(super) fn frozen(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     });
 }
 
+/// The underground sea's glowing ceiling: glow lichen in drifting constellations, curtains of
+/// cave vines with glow berries along its cracks.
+pub(super) fn sea(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
+    let b = p.blocks;
+    columns(p, sited, |p, x, z, (lo, hi)| {
+        let (fx, fz) = (f64::from(x), f64::from(z));
+        let Some(y) = (lo..=hi)
+            .rev()
+            .find(|&y| p.open(x, y, z) && p.rock(x, y + 1, z))
+        else {
+            return;
+        };
+        if !inside(sited, x, y, z) {
+            return;
+        }
+        let drift = 0.5 + 0.5 * gradient2(seed ^ 0x31, fx / 41.0, fz / 41.0);
+        let stars = SEA_STARS.0 + (SEA_STARS.1 - SEA_STARS.0) * drift.clamp(0.0, 1.0);
+        let crack = gradient2(seed ^ 0x32, fx / 23.0, fz / 37.0).abs() < 0.04;
+        if crack && chance(seed ^ 0x33, x, y, z) < SEA_VINES {
+            vine(p, x, y, z, seed);
+        } else if chance(seed ^ 0x34, x, y, z) < stars {
+            p.put(x, y, z, b.lichen[0], Layer::Decor);
+        }
+    });
+}
+
 /// A frozen fall in column `(x, z)`: ice from the ceiling down to the floor where they lie
 /// close, by the walls.
 fn frozen_fall(p: &mut Paint<'_, '_>, x: i32, z: i32, (lo, hi): (i32, i32), seed: u64) {
     let b = p.blocks;
-    let Some(ceiling) = (lo..=hi).rev().find(|&y| p.open(x, y, z) && !p.open(x, y + 1, z))
+    let Some(ceiling) = (lo..=hi)
+        .rev()
+        .find(|&y| p.open(x, y, z) && !p.open(x, y + 1, z))
     else {
         return;
     };
@@ -151,6 +189,12 @@ fn frozen_fall(p: &mut Paint<'_, '_>, x: i32, z: i32, (lo, hi): (i32, i32), seed
     }
     for y in floor + 1..=ceiling {
         let clear = chance(seed ^ 0x23, x, y, z) < 0.25;
-        p.put(x, y, z, if clear { b.ice } else { b.packed_ice }, Layer::Rock);
+        p.put(
+            x,
+            y,
+            z,
+            if clear { b.ice } else { b.packed_ice },
+            Layer::Rock,
+        );
     }
 }

@@ -1,12 +1,15 @@
-//! The legendary caverns (`docs/design/caves.md`, section 3.5, L2–L6): their shapes. What
-//! lines and fills them comes in the populate steps ([`crate::cave_wonders`],
-//! [`crate::cave_life`]).
+//! The legendary caverns (`docs/design/caves.md`, section 3.5, L1–L6): their shapes. What
+//! lines and fills them comes in the populate steps ([`crate::cave_water`],
+//! [`crate::cave_wonders`], [`crate::cave_life`]).
 //!
+//! - **The underground sea** (L1): a vast hall of columns as high under the ground as its dome
+//!   fits (which keeps it above the trial chambers), its floor one lake around an island, fed by
+//!   falls from the roof; with fantasy on its ceiling glows.
 //! - **The abyss** (L2): a ragged shaft from a sinkhole down to a lava lake in a hall near the
 //!   dimension's floor, a ledge spiralling down its walls at a walkable grade, natural bridges
 //!   across it and side caves at every level (`caverns::build_abyss`).
 //! - **The hollow mountain** (L3): a mountain hollowed into one cathedral, its dome fitted under
-//!   the peak, windows in its flanks, its floor stepping down in terraces.
+//!   the peak, windows in its flanks, its floor stepping down in terraces to a lake.
 //! - **The crystal heart** (L4): a tall, irregular geode hall, reached by its approach.
 //! - **The root cathedral** (L5): a lush hall right under the world tree, its ceiling close
 //!   under the roots; sited by the plan where a world tree stands, never by the grid.
@@ -18,9 +21,10 @@ use std::sync::Arc;
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, ProvinceMix};
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 
-use super::caverns::{HallSpec, HallVariant, Site, between, build_abyss, build_spec, sub};
-use super::highlights::{Basin, Lake};
+use super::caverns::{HallSpec, HallVariant, Site, between, build_abyss, build_spec, sub, whole};
+use super::highlights::{Basin, Lake, main_hall};
 use super::kinds::{self, Profile};
+use super::water;
 
 /// How far an approach reaches beyond a hall's radius (as for the great halls).
 const APPROACH_REACH: i32 = 400;
@@ -35,6 +39,15 @@ const CLIMB_STEPS: [f64; 3] = [64.0, 24.0, 8.0];
 const HEIGHT: FieldSet = FieldSet::of(&[Field::Height]);
 /// The shares of its drawn size a hollow mountain tries, largest first.
 const MOUNTAIN_SCALES: [f64; 4] = [1.0, 0.8, 0.65, 0.5];
+/// The shares of its drawn size an underground sea tries, largest first (never below the
+/// kind's smallest size).
+const SEA_SCALES: [f64; 3] = [1.0, 0.8, 0.65];
+/// The share of an underground sea's hall across that its lake takes.
+const SEA_LAKE: (f64, f64) = (0.7, 0.82);
+/// The falls from an underground sea's roof: at least, and at most more.
+const SEA_FALLS: (usize, f64) = (2, 4.0);
+/// The share of a hollow mountain's hall across that its lake takes.
+const MOUNTAIN_LAKE: (f64, f64) = (0.25, 0.4);
 /// Basins tried for the abyss's lava lake, so its ledge lands on dry floor.
 const BASIN_TRIES: u64 = 6;
 /// Blocks of dry floor kept around the foot of the abyss's ledge.
@@ -43,6 +56,7 @@ const FOOT_CLEAR: f64 = 6.0;
 /// What a legendary cavern is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Body {
+    UndergroundSea,
     Abyss,
     HollowMountain,
     CrystalHeart,
@@ -57,6 +71,11 @@ pub(in crate::caves) struct LegendaryKind {
     body: Body,
 }
 
+/// L1.
+pub(in crate::caves) const UNDERGROUND_SEA: LegendaryKind = LegendaryKind {
+    profile: kinds::UNDERGROUND_SEA,
+    body: Body::UndergroundSea,
+};
 /// L2.
 pub(in crate::caves) const ABYSS: LegendaryKind = LegendaryKind {
     profile: kinds::ABYSS,
@@ -116,7 +135,10 @@ impl CaveKind for LegendaryKind {
         match self.body {
             Body::Abyss => ABYSS_REACH,
             Body::HollowMountain => WINDOW_REACH,
-            Body::CrystalHeart | Body::RootCathedral | Body::FrozenCathedral => APPROACH_REACH,
+            Body::UndergroundSea
+            | Body::CrystalHeart
+            | Body::RootCathedral
+            | Body::FrozenCathedral => APPROACH_REACH,
         }
     }
 
@@ -134,6 +156,7 @@ impl CaveKind for LegendaryKind {
             Some((size * between(seed, 0x1e9, low, high)).clamp(clamp.0, clamp.1))
         };
         match self.body {
+            Body::UndergroundSea => sea(&site, model),
             Body::Abyss => abyss(&site, model),
             Body::CrystalHeart => {
                 let spec = HallSpec {
@@ -183,12 +206,57 @@ impl CaveKind for LegendaryKind {
                         light: false,
                         ..HallSpec::great(Some(HallVariant::Terraced))
                     };
-                    let shape: Arc<dyn CavernShape> = Arc::new(build_spec(&site, model, spec)?);
+                    let shape = build_spec(&site, model, spec)?;
+                    // A lake on its floor, where the terraces close around one.
+                    let shape: Arc<dyn CavernShape> = match water::lake_in(
+                        shape,
+                        MOUNTAIN_LAKE.0,
+                        MOUNTAIN_LAKE.1,
+                        sub(seed, 0x1a6),
+                    ) {
+                        Ok(lake) => Arc::new(lake),
+                        Err(shape) => Arc::new(shape),
+                    };
                     Some(shape)
                 })
             }
         }
     }
+}
+
+/// The underground sea at `site`: a hall of columns as high under the ground as its dome fits,
+/// its floor one lake around an island, fed by falls from its roof. Where the drawn size does
+/// not fit, smaller ones try.
+fn sea(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
+    let seed = site.seed;
+    let smallest = f64::from(kinds::UNDERGROUND_SEA.sizes().0);
+    let mut tried = f64::NAN;
+    SEA_SCALES.iter().find_map(|&scale| {
+        let size = (site.size * scale).max(smallest);
+        if (size - tried).abs() < 1.0 {
+            return None;
+        }
+        tried = size;
+        let site = Site {
+            y: f64::MAX,
+            size,
+            ..*site
+        };
+        let spec = HallSpec {
+            height: Some((size * between(seed, 0x5e0, 0.15, 0.2)).clamp(60.0, 100.0)),
+            fitted: true,
+            light: false,
+            ..HallSpec::great(Some(HallVariant::Columns))
+        };
+        let shape = build_spec(&site, model, spec)?;
+        let basin = Basin::new(main_hall(&shape)?, SEA_LAKE.0, SEA_LAKE.1, sub(seed, 0x5e1))?
+            .deeper()
+            .with_island();
+        let want = SEA_FALLS.0 + whole(between(seed, 0x5e2, 0.0, SEA_FALLS.1 + 0.99));
+        let falls = water::falls_into(&basin, want, sub(seed, 0x5e3));
+        let lake: Arc<dyn CavernShape> = Arc::new(Lake::water(shape, basin, falls));
+        Some(lake)
+    })
 }
 
 /// The highest ground within [`CLIMB`] blocks of `from`, found by climbing the slope.
@@ -239,7 +307,10 @@ fn abyss(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
             || (0..8).any(|i| {
                 let a = TAU * f64::from(i) / 8.0;
                 basin
-                    .pool(foot[0] + FOOT_CLEAR * a.cos(), foot[1] + FOOT_CLEAR * a.sin())
+                    .pool(
+                        foot[0] + FOOT_CLEAR * a.cos(),
+                        foot[1] + FOOT_CLEAR * a.sin(),
+                    )
                     .is_some()
             });
         if !wet {

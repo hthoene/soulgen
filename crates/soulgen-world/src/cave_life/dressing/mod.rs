@@ -295,6 +295,8 @@ pub(super) struct Dressing {
     puddles: bool,
     roots: bool,
     kinds: Kinds,
+    /// Per block state id: its class ([`Dressing::class`]).
+    classes: Vec<Class>,
     /// Per biome id: its cave look ([`LUSH`], ...) and [`FOREST`].
     biomes: Vec<u8>,
     blocks: Blocks,
@@ -427,12 +429,16 @@ impl Dressing {
         for name in FORESTS {
             mark(name, FOREST)?;
         }
+        let classes = (0..u32::try_from(kinds.states()).unwrap_or(u32::MAX))
+            .map(|id| classify(&kinds, BlockId(id)))
+            .collect();
         Ok(Self {
             seed,
             density: options.density,
             puddles: options.puddles,
             roots: options.root_ceilings,
             kinds,
+            classes,
             biomes,
             blocks,
             model,
@@ -443,17 +449,10 @@ impl Dressing {
 
     #[inline(always)]
     fn class(&self, block: Option<BlockId>) -> Class {
-        let Some(block) = block else {
-            return Class::Other;
-        };
-        match self.kinds.spot(block) {
-            Spot::Air => Class::Air,
-            Spot::Rock if self.kinds.tag(block) == NATURAL_TAG => Class::Rock,
-            Spot::Rock | Spot::Soil | Spot::Mud | Spot::Sand => Class::Firm,
-            Spot::Plant | Spot::Log | Spot::Leaves | Spot::Decor => Class::Open,
-            Spot::Water => Class::Water,
-            Spot::Other => Class::Other,
-        }
+        block
+            .and_then(|b| self.classes.get(b.0 as usize))
+            .copied()
+            .unwrap_or(Class::Other)
     }
 
     #[inline(always)]
@@ -612,13 +611,19 @@ impl Dressing {
         [rich, wet, drip]: [f64; 3],
         b: &mut Buffers,
     ) {
+        // The column's own blocks, read straight down its stride.
+        let Some(base) = area.index(x, area.min_y, z) else {
+            return;
+        };
+        let stride = area.width * area.width;
+        let at = |y: i32| {
+            let block = usize::try_from(y - area.min_y)
+                .ok()
+                .and_then(|dy| area.blocks.get(base + dy * stride));
+            self.class(block.map(|&b| BlockId(b)))
+        };
         let mut y = area.max_y;
-        while y > area.min_y
-            && matches!(
-                self.class_at(area, x, y, z),
-                Class::Air | Class::Open | Class::Water
-            )
-        {
+        while y > area.min_y && matches!(at(y), Class::Air | Class::Open | Class::Water) {
             y -= 1;
         }
         let forest = self.biome_bits(area.biome(x, y + 1, z)) & FOREST != 0;
@@ -637,7 +642,7 @@ impl Dressing {
         let on_edge = edge.iter().any(|&e| e);
         y -= 1;
         while y > area.min_y {
-            let class = self.class_at(area, x, y, z);
+            let class = at(y);
             if class != Class::Air {
                 if on_edge && class == Class::Rock && !kept_off(b, [x, y, z]) {
                     self.edge_wall(area, &column, y, edge, b);
@@ -646,7 +651,7 @@ impl Dressing {
                 continue;
             }
             let top = y;
-            while y - 1 > area.min_y && self.class_at(area, x, y - 1, z) == Class::Air {
+            while y - 1 > area.min_y && at(y - 1) == Class::Air {
                 y -= 1;
             }
             if !kept_off(b, [x, y, z]) && !kept_off(b, [x, top, z]) {
@@ -852,6 +857,18 @@ impl Hook for Dressing {
 
     fn run(&self, chunk: &mut ChunkData<'_>) {
         self.dress(chunk);
+    }
+}
+
+/// What `block` is to the dressing.
+fn classify(kinds: &Kinds, block: BlockId) -> Class {
+    match kinds.spot(block) {
+        Spot::Air => Class::Air,
+        Spot::Rock if kinds.tag(block) == NATURAL_TAG => Class::Rock,
+        Spot::Rock | Spot::Soil | Spot::Mud | Spot::Sand => Class::Firm,
+        Spot::Plant | Spot::Log | Spot::Leaves | Spot::Decor => Class::Open,
+        Spot::Water => Class::Water,
+        Spot::Other => Class::Other,
     }
 }
 

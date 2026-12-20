@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cave_life;
 pub mod caves;
 pub mod climate;
 pub mod config;
@@ -144,6 +145,9 @@ pub fn build(
     if let Some(hook) =
         geothermal::build(wonders.as_ref(), &wonders_config, resolver, model.clone())?
     {
+        pipeline.add_hook(hook);
+    }
+    if let Some(hook) = cave_life::build(config, seed, resolver, model.clone())? {
         pipeline.add_hook(hook);
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;

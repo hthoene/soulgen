@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod cave_wonders;
 pub mod caves;
 pub mod climate;
 pub mod config;
@@ -146,8 +147,9 @@ pub fn build(
     {
         pipeline.add_hook(hook);
     }
-    tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
-    let caves = caves(config, seed, &model)?;
+    let caves = caves(config, seed, resolver, &model, &mut pipeline)?;
+    let plan = caves.as_ref().map(|c| c.plan());
+    tuning::add_feature_rules(config, seed, &model, plan, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(
         model, spawn, wonders, caves,
     )));
@@ -191,12 +193,26 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 fn caves(
     config: &Config,
     seed: WorldSeed,
+    resolver: &dyn Resolver,
     model: &Arc<model::Model>,
+    pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
-    let plan = cave_plan(config, seed)?;
+    let options = config
+        .section::<caves::CavesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let plan = Arc::new(cave_plan(config, seed)?);
+    if let Some(hook) = cave_wonders::build(
+        plan.clone(),
+        options.hide_exposed_diamonds,
+        seed.derive("caves.wonders"),
+        resolver,
+        model.clone(),
+    )? {
+        pipeline.add_hook(hook);
+    }
     Ok(plan
         .any()
-        .then(|| Arc::new(caves::Caves::on(Arc::new(plan), model.clone()))))
+        .then(|| Arc::new(caves::Caves::on(plan, model.clone()))))
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

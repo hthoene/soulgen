@@ -8,6 +8,7 @@
 //! acts there. Geodes hold budding amethyst, so they are balanced like the ores: the mountain
 //! belts' extra geodes are paid for by fewer elsewhere and the land's average stays Vanilla's.
 
+use soulgen_core::cave::{Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::Cells;
@@ -33,11 +34,14 @@ soulgen_config::options! {
         /// Amethyst geodes in the mountain belts (volcanic rock); balanced, so there are fewer
         /// elsewhere and the land keeps Vanilla's number of geodes and budding amethyst.
         pub geodes: f64 = 2.5, 1.0..=10.0;
-        /// Glow lichen in the caves under humid land.
+        /// Glow lichen in the caves under humid land and in drowned and cavern provinces.
         pub glow_lichen: f64 = 2.5, 1.0..=16.0;
         /// Dripstone (clusters, large and pointed dripstone) in the dripstone caves under humid
-        /// land far inland (karst).
+        /// land far inland and in karst cave provinces.
         pub dripstone: f64 = 2.0, 1.0..=16.0;
+        /// Lush caves' vegetation (moss, azaleas, dripleaf, cave vines, spore blossoms, clay
+        /// pools) in the lush caves of drowned and karst cave provinces.
+        pub lush: f64 = 2.0, 1.0..=16.0;
         /// Flowers, wildflowers and sunflowers in flower valleys.
         pub flowers: f64 = 4.0, 1.0..=16.0;
         /// Average distance between flower valleys, in blocks.
@@ -69,16 +73,19 @@ pub enum Boost {
     Dripstone,
     /// Flowers.
     Flowers,
+    /// Lush caves' vegetation.
+    Lush,
 }
 
 impl Boost {
     /// Every group, in factor order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Coral,
         Self::Geodes,
         Self::GlowLichen,
         Self::Dripstone,
         Self::Flowers,
+        Self::Lush,
     ];
 
     /// Its Vanilla placed features.
@@ -104,6 +111,15 @@ impl Boost {
                 "wildflowers_birch_forest",
                 "patch_sunflower",
             ],
+            Self::Lush => &[
+                "lush_caves_ceiling_vegetation",
+                "lush_caves_vegetation",
+                "lush_caves_clay",
+                "cave_vines",
+                "spore_blossom",
+                "rooted_azalea_tree",
+                "classic_vines_cave_feature",
+            ],
         }
     }
 }
@@ -113,7 +129,7 @@ impl Boost {
 #[derive(Debug)]
 pub struct Boosts {
     /// Per group: the factor in the heart of its region.
-    peaks: [f32; 5],
+    peaks: [f32; 6],
     /// 1 over the land's average of the unbalanced geode factor.
     geode_balance: f32,
     valleys: Cells,
@@ -132,6 +148,7 @@ impl Boosts {
             config.glow_lichen,
             config.dripstone,
             config.flowers,
+            config.lush,
         ]
         .map(to_f32);
         let (mut factors, mut land) = (0.0_f64, 0.0_f64);
@@ -151,18 +168,36 @@ impl Boosts {
         }
     }
 
-    /// Each group's factor (in [`Boost::ALL`] order) in a column at `(x, z)` with `weights`.
-    pub fn factors_at(&self, column: &ColumnSample, weights: &Weights, x: i32, z: i32) -> [f32; 5] {
+    /// Each group's factor (in [`Boost::ALL`] order) in a column at `(x, z)` with `weights`
+    /// above the cave provinces `caves`, if caves are planned.
+    pub fn factors_at(
+        &self,
+        column: &ColumnSample,
+        weights: &Weights,
+        (x, z): (i32, i32),
+        caves: Option<&ProvinceMix>,
+    ) -> [f32; 6] {
         let c = column.climate;
         let humid = above(c.humidity, 0.1, 0.15);
+        let share = |list: &[(Character, f32)]| {
+            caves.map_or(0.0, |mix| {
+                let sum: f32 = list.iter().map(|&(ch, w)| mix.weight(ch) * w).sum();
+                (sum * mix.strength).clamp(0.0, 1.0)
+            })
+        };
         let regions = [
             above(c.temperature, HOT, 0.1) * above(c.continentalness, -0.3, 0.08),
             0.0,
-            humid,
-            above(c.continentalness, FAR_INLAND, 0.1) * above(c.humidity, NOT_DRY, 0.15),
+            humid.max(share(&[
+                (Character::Drowned, 1.0),
+                (Character::Caverns, 0.5),
+            ])),
+            (above(c.continentalness, FAR_INLAND, 0.1) * above(c.humidity, NOT_DRY, 0.15))
+                .max(share(&[(Character::Karst, 1.0)])),
             self.valley(x, z),
+            share(&[(Character::Drowned, 1.0), (Character::Karst, 0.5)]),
         ];
-        let mut factors: [f32; 5] =
+        let mut factors: [f32; 6] =
             std::array::from_fn(|k| 1.0 + (self.peaks[k] - 1.0) * regions[k]);
         factors[1] = geodes(self.peaks[1], weights) * self.geode_balance;
         factors

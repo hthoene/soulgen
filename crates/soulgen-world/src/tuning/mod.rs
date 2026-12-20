@@ -20,6 +20,7 @@ use soulgen_core::pipeline::{FeatureFactors, Pipeline};
 use soulgen_core::pos::ChunkPos;
 use soulgen_core::seed::WorldSeed;
 
+use crate::caves::CavePlan;
 use crate::model::Model;
 use crate::to_f32;
 use boosts::{Boost, Boosts, BoostsConfig};
@@ -230,6 +231,7 @@ pub(crate) fn add_feature_rules(
     config: &Config,
     seed: WorldSeed,
     model: &Arc<Model>,
+    caves: Option<&Arc<CavePlan>>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<()> {
     let section_error = |e: soulgen_config::ConfigError| soulgen_core::Error::Config(e.to_string());
@@ -265,6 +267,7 @@ pub(crate) fn add_feature_rules(
         pipeline.set_feature_factors(Box::new(Regions {
             model: Arc::clone(model),
             provinces,
+            caves: caves.filter(|_| boosts.is_some()).cloned(),
             boosts,
         }));
     }
@@ -289,6 +292,8 @@ struct Regions {
     model: Arc<Model>,
     provinces: Option<Provinces>,
     boosts: Option<Boosts>,
+    /// The cave plan whose provinces the underground boosts follow.
+    caves: Option<Arc<CavePlan>>,
 }
 
 impl FeatureFactors for Regions {
@@ -305,8 +310,12 @@ impl FeatureFactors for Regions {
             .provinces
             .as_ref()
             .map_or([1.0; 8], |p| p.factors_at(&weights));
-        let boosts = self.boosts.as_ref().map_or([1.0; 5], |b| {
-            b.factors_at(&column[0], &weights, at[0], at[1])
+        let caves = self
+            .caves
+            .as_ref()
+            .map(|plan| plan.province(self.model.as_ref(), at[0], at[1]));
+        let boosts = self.boosts.as_ref().map_or([1.0; 6], |b| {
+            b.factors_at(&column[0], &weights, (at[0], at[1]), caves.as_ref())
         });
         for (o, f) in out.iter_mut().zip(ores.into_iter().chain(boosts)) {
             *o = f;

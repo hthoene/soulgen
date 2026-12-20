@@ -679,8 +679,11 @@ impl CavePlan {
             seed,
         };
         let shape = member.kind.build(&cavern, model)?;
-        self.underground
-            .clear(model, shape.bounds(), self.structure_clearance)
+        let mut boxes = Vec::new();
+        shape.boxes(&mut boxes);
+        boxes
+            .iter()
+            .all(|b| self.underground.clear(model, *b, self.structure_clearance))
             .then_some(Sited { cavern, shape })
     }
 }

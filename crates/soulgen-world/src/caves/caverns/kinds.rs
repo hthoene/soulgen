@@ -127,10 +127,11 @@ impl CaveKind for GreatKind {
 
 impl CavernShape for Shape {
     fn bounds(&self) -> [i32; 6] {
-        let b = Shape::bounds(self);
-        let lo = b.min.map(|v| super::build::block(v.floor()));
-        let hi = b.max.map(|v| super::build::block(v.ceil()));
-        [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
+        blocks(&Shape::bounds(self))
+    }
+
+    fn boxes(&self, out: &mut Vec<[i32; 6]>) {
+        out.extend(Shape::boxes(self).map(|b| blocks(&b)));
     }
 
     fn carve(&self, x: f64, y: f64, z: f64) -> f32 {
@@ -148,4 +149,11 @@ impl CavernShape for Shape {
     fn openings(&self, out: &mut Vec<Opening>) {
         out.extend_from_slice(Shape::openings(self));
     }
+}
+
+/// The blocks of `b`, grown to whole blocks.
+fn blocks(b: &super::Box3) -> [i32; 6] {
+    let lo = b.min.map(|v| super::build::block(v.floor()));
+    let hi = b.max.map(|v| super::build::block(v.ceil()));
+    [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
 }

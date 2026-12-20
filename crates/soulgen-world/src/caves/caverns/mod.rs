@@ -21,7 +21,7 @@ mod shaft;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use build::{Great, Site, build};
+pub(crate) use build::{Great, Site, build, build_hall};
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;
@@ -172,6 +172,17 @@ impl Shape {
     /// A box holding all its air.
     pub(crate) fn bounds(&self) -> Box3 {
         self.bounds
+    }
+
+    /// Boxes holding its air part by part, passages stretch by stretch.
+    pub(crate) fn boxes(&self) -> impl Iterator<Item = Box3> + '_ {
+        self.parts.iter().flat_map(|(b, p)| {
+            let pieces: Box<dyn Iterator<Item = Box3>> = match p {
+                Part::Passage(p) => Box::new(p.pieces()),
+                _ => Box::new(std::iter::once(*b)),
+            };
+            pieces
+        })
     }
 
     /// Its parts.

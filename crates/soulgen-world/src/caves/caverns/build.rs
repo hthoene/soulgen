@@ -137,8 +137,8 @@ pub(crate) fn build(kind: Great, site: &Site, model: &dyn WorldModel) -> Option<
         sea: f64::from(model.sea_level()),
     };
     let parts = match kind {
-        Great::Hall => hall(site, &probe, false)?,
-        Great::MountainHall => hall(site, &probe, true)?,
+        Great::Hall => hall(site, &probe, false, None)?,
+        Great::MountainHall => hall(site, &probe, true, None)?,
         Great::Chasm => chasm(site, &probe)?,
         Great::Shaft => shaft(site, &probe)?,
         Great::Galleries => galleries(site, &probe)?,
@@ -189,9 +189,30 @@ fn openings(parts: &[Part], probe: &Probe<'_>) -> Vec<Opening> {
     out
 }
 
+/// A great hall of `variant` (drawn if `None`) with its approach and, now and then, a light
+/// shaft: the cavern other kinds fill (mushroom caverns, dripstone cathedrals, ...).
+pub(crate) fn build_hall(
+    site: &Site,
+    model: &dyn WorldModel,
+    variant: Option<HallVariant>,
+) -> Option<Shape> {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    let parts = hall(site, &probe, false, variant)?;
+    let openings = openings(&parts, &probe);
+    Some(Shape::new(parts, openings))
+}
+
 /// A great hall with its approach and, now and then, a light shaft; a mountain hall with
 /// windows in the flanks where the mountain falls away.
-fn hall(site: &Site, probe: &Probe<'_>, mountain: bool) -> Option<Vec<Part>> {
+fn hall(
+    site: &Site,
+    probe: &Probe<'_>,
+    mountain: bool,
+    variant: Option<HallVariant>,
+) -> Option<Vec<Part>> {
     let seed = site.seed;
     let size = site.size;
     let height = (size * between(seed, 40, 0.3, 0.5)).clamp(25.0, 70.0);
@@ -208,12 +229,12 @@ fn hall(site: &Site, probe: &Probe<'_>, mountain: bool) -> Option<Vec<Part>> {
     if floor < probe.sea - 140.0 || (mountain && floor < probe.sea + 4.0) {
         return None;
     }
-    let variant = match whole(between(seed, 41, 0.0, 3.99)) {
+    let variant = variant.unwrap_or(match whole(between(seed, 41, 0.0, 3.99)) {
         0 => HallVariant::Plain,
         1 => HallVariant::Columns,
         2 => HallVariant::Bridge,
         _ => HallVariant::Terraced,
-    };
+    });
     let hall = Hall::new([site.x, site.z], floor, size, height, variant, sub(seed, 42));
     let mut parts = Vec::with_capacity(6);
     if mountain {

@@ -229,6 +229,11 @@ pub trait CavernShape: Send + Sync + fmt::Debug {
     fn span(&self, _x: f64, _z: f64) -> Option<(f32, f32)> {
         None
     }
+    /// Adds boxes to `out` that together hold all its air, tighter than [`Self::bounds`]
+    /// (one per part, a long passage in pieces): what keeps clear of structures.
+    fn boxes(&self, out: &mut Vec<[i32; 6]>) {
+        out.push(self.bounds());
+    }
     /// Adds where it opens to the sky (light shafts, mouths, sinkholes) to `out`.
     fn openings(&self, _out: &mut Vec<Opening>) {}
 }

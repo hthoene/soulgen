@@ -43,11 +43,21 @@ impl Passage {
 
     /// A box holding its air.
     pub(crate) fn bounds(&self) -> Box3 {
+        Self::around(&self.points)
+    }
+
+    /// Boxes holding the air of each stretch between two points.
+    pub(crate) fn pieces(&self) -> impl Iterator<Item = Box3> + '_ {
+        self.points.windows(2).map(Self::around)
+    }
+
+    /// A box holding the air along `points`.
+    fn around(points: &[Waypoint]) -> Box3 {
         let mut b = Box3 {
             min: [f64::INFINITY; 3],
             max: [f64::NEG_INFINITY; 3],
         };
-        for p in &self.points {
+        for p in points {
             let reach = p[3] + WARP + 1.0;
             b.min[0] = b.min[0].min(p[0] - reach);
             b.max[0] = b.max[0].max(p[0] + reach);

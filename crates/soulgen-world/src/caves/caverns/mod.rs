@@ -9,6 +9,7 @@
 //! its cells of 4 × 8 × 4 blocks, so nothing here is thinner than about 8 blocks vertically or
 //! 4 across. Outlines are warped by noise and lobes, never round, straight or evenly spaced.
 
+mod build;
 mod chasm;
 mod funnel;
 mod galleries;
@@ -19,6 +20,7 @@ mod shaft;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use build::{Great, Site, build};
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;

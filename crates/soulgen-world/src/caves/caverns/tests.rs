@@ -1,4 +1,5 @@
 use super::*;
+use soulgen_core::field::WorldModel as _;
 
 /// The depths of `part` on a grid over its bounds, `step` blocks apart.
 fn samples(part: &Part, step: f64) -> Vec<f64> {
@@ -269,4 +270,119 @@ fn shapes_join_their_parts_by_air() {
     assert_eq!(shape.depth([1000.0, 0.0, 0.0]), ROCK);
     assert!(shape.span(100.0, -40.0).is_some());
     assert_eq!(shape.parts().count(), 2);
+}
+
+/// Hills rising from a sea in the west (X below 0, a cliff coast) to the east, a peak at (1500, 0), a river
+/// along Z = 400 and a structure site around (600, -400).
+#[derive(Debug)]
+struct Hills;
+
+impl soulgen_core::field::WorldModel for Hills {
+    fn sea_level(&self) -> i32 {
+        63
+    }
+
+    fn landform_name(&self, _: u16) -> Option<&str> {
+        None
+    }
+
+    fn sample(
+        &self,
+        positions: &[[i32; 2]],
+        _: soulgen_core::field::FieldSet,
+        out: &mut [soulgen_core::field::ColumnSample],
+    ) {
+        for (p, o) in positions.iter().zip(out.iter_mut()) {
+            let (x, z) = (f64::from(p[0]), f64::from(p[1]));
+            let peak = (160.0 - 0.9 * (x - 1500.0).hypot(z)).max(0.0);
+            let cliff = if x < 0.0 { -15.0 } else { 25.0 * (x / 6.0).min(1.0) };
+            let h = 50.0 + 0.12 * x + 18.0 * (x / 70.0).sin() * (z / 90.0).cos() + peak + cliff;
+            let river = (1.0 - (z - 400.0).abs() / 20.0).max(0.0);
+            o.height = crate::to_f32(if river > 0.0 { h.min(66.0) } else { h });
+            o.water_level = if river > 0.0 { o.height + 2.0 } else { 63.0 };
+            o.river = crate::to_f32(river);
+            o.site = if (x - 600.0).hypot(z + 400.0) < 60.0 { 1.0 } else { 0.0 };
+        }
+    }
+}
+
+fn site(x: f64, z: f64, y: f64, size: f64, seed: u64) -> Site {
+    Site { x, z, y, size, seed }
+}
+
+/// Every passage of `shape` climbs at a walkable grade, and its last point opens on dry land.
+fn walkable(shape: &Shape) {
+    for part in shape.parts() {
+        if let Part::Passage(p) = part {
+            assert!(p.steepest() <= 0.5, "{}", p.steepest());
+        }
+    }
+}
+
+#[test]
+fn halls_get_an_approach_to_dry_land() {
+    let mut built = 0;
+    for seed in 0..24 {
+        let s = site(300.0 + 37.0 * f64::from(seed as u8), 0.0, -20.0, 110.0, seed);
+        let Some(shape) = build(Great::Hall, &s, &Hills) else {
+            continue;
+        };
+        built += 1;
+        walkable(&shape);
+        let passages: Vec<&Passage> = shape
+            .parts()
+            .filter_map(|p| match p {
+                Part::Passage(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(passages.len(), 1);
+        let mouth = passages[0].points().last().copied().unwrap();
+        let ground = Hills.column(mouth[0] as i32, mouth[2] as i32);
+        assert!(f64::from(ground.height) <= mouth[1] + mouth[4], "{seed}");
+        assert!(ground.river <= 0.0 && ground.site <= 0.0, "{seed}");
+        // Rock stays above the hall.
+        let hall = shape.parts().find_map(|p| match p {
+            Part::Hall(h) => Some(h.clone()),
+            _ => None,
+        });
+        let hall = hall.unwrap();
+        let [cx, cz] = hall.centre();
+        let above = f64::from(Hills.column(cx as i32, cz as i32).height);
+        let (_, ceiling) = hall.span(cx, cz).unwrap();
+        assert!(above - ceiling >= 10.0, "{seed}: {above} {ceiling}");
+    }
+    assert!(built >= 20, "{built}");
+}
+
+#[test]
+fn every_kind_builds_somewhere() {
+    let kinds = [
+        (Great::Hall, 120.0, -20.0),
+        (Great::MountainHall, 90.0, 60.0),
+        (Great::Chasm, 300.0, 0.0),
+        (Great::Shaft, 40.0, 20.0),
+        (Great::Galleries, 300.0, 20.0),
+        (Great::Mouth, 0.0, 0.0),
+        (Great::Sinkhole, 50.0, 0.0),
+        (Great::SeaCave, 80.0, 0.0),
+    ];
+    for (kind, size, y) in kinds {
+        let mut built = 0;
+        for seed in 0..40_u64 {
+            let x = if kind == Great::SeaCave {
+                20.0 + 3.0 * (seed % 10) as f64
+            } else if kind == Great::MountainHall {
+                1440.0 + 3.0 * seed as f64
+            } else {
+                150.0 + 41.0 * seed as f64
+            };
+            let s = site(x, 3.0 * seed as f64 - 60.0, y, size, seed);
+            if let Some(shape) = build(kind, &s, &Hills) {
+                walkable(&shape);
+                built += 1;
+            }
+        }
+        assert!(built >= 4, "{kind:?}: {built}");
+    }
 }

@@ -55,6 +55,16 @@ max_size = 40
 [climate]
 glades = 0.3
 
+# Lower dunes, fewer tide pools and less driftwood on beaches.
+[surface]
+dune_blocks = 2
+tide_pools = 0.08
+
+[nature.beaches]
+driftwood = 0.1
+rocks = 0.15
+tufts = 1.5
+
 [surface.materials]
 vivid_strata = 0.15
 glaciers = 0.35

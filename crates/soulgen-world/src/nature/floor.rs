@@ -230,7 +230,7 @@ impl Floor {
 }
 
 /// The top ground of column `(x, z)` with its spot, passing air, plants and trees.
-fn top(c: &Canvas<'_, '_>, x: i32, z: i32) -> Option<(i32, Spot)> {
+pub(super) fn top(c: &Canvas<'_, '_>, x: i32, z: i32) -> Option<(i32, Spot)> {
     let (min_y, max_y) = c.y_range();
     let mut y = max_y;
     while y - 4 > min_y && c.spot(x, y - 4, z) == Spot::Air {

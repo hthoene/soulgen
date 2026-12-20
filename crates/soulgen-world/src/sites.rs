@@ -11,8 +11,8 @@
 //! sink into a hillside. The built-in beard still fits each piece to the last block.
 //!
 //! A site is skipped where the land is too rugged ([`SitesConfig::max_relief_blocks`]:
-//! mountains stay mountains) or where it lies in the sea (the structure would not start
-//! there). A flooded site whose climate is land's (a basin below sea level, a lake) is raised
+//! mountains stay mountains) or where it lies in the sea or on the coast (the structure would
+//! not start in an ocean, beach or stony shore). A flooded site whose climate is land's (a basin below sea level, a lake) is raised
 //! out of the water instead: Vanilla starts the structure by its biome and would set it on the
 //! water ([`Sites::dry`]). Whether the biome lets the structure start is Vanilla's decision; a
 //! site without a structure is just a level patch of land.
@@ -57,8 +57,10 @@ const WOBBLE_SIZE_BLOCKS: f64 = 40.0;
 /// less than the radius, so structures keep their ground.
 const PAD_LOBES: f32 = 0.3;
 
-/// Continentalness below which the biome table chooses oceans: no land structure starts.
-const OCEAN_CONTINENTALNESS: f32 = -0.19;
+/// Continentalness below which the biome table chooses oceans and, up to here, the coast's
+/// beaches and stony shores: no structure with a site starts there, so its site would only
+/// raise and level a patch of the shore.
+const COAST_CONTINENTALNESS: f32 = -0.11;
 
 /// Blocks above the water a site that needs dry land is raised to.
 const DRY_BLOCKS: f32 = 2.0;
@@ -425,7 +427,7 @@ impl Sites {
         }
         let wet = heights.iter().filter(|h| **h < self.sea_level).count();
         let flooded = centre < self.sea_level + 1.0 || wet * 3 > heights.len();
-        if flooded && (!kind.dry || continentalness < OCEAN_CONTINENTALNESS) {
+        if continentalness < COAST_CONTINENTALNESS || flooded && !kind.dry {
             return None;
         }
         let (min, max, sum) = heights

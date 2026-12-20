@@ -566,7 +566,10 @@ applies to a later Nether with its own values. Overworld defaults:
   objects are clipped by the boxes. Mineshafts may bridge a cavern as in Vanilla (they place
   their supports). Dungeons and geodes are features and place where they fit.
 - **Riches**: exposed diamond ore at most 0.5× Vanilla per km², other ores at most 1.2×
-  (census per package); provinces balance their volume.
+  (census per package); provinces balance their volume. Exposure compares like with like:
+  the share of each ore's blocks with a face to cave air, per terrain class of its column
+  (mountains lay more ore bare in Vanilla too). The guard of `[ores.exposed]` turns a share of
+  each ore's exposed blocks back into stone or deepslate (#113).
 - **Water**: every underground lake and river has a closed bed and sides; falls are narrow
   columns into pools; no water reaches a cave below through a gap; no water sheets; the
   surface water stays sealed from every new cave (`WaterSeal` extended to SoulGen's

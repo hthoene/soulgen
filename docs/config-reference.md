@@ -5153,6 +5153,61 @@ Emerald ore (only in mountain biomes, as in Vanilla).
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
+### `ores.exposed`
+
+Exposed ores: how much of each ore lying open to caves turns back into rock.
+
+Table (`ExposedOptions`).
+
+### `ores.exposed.coal`
+
+Coal ore.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `ores.exposed.copper`
+
+Copper ore.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `ores.exposed.iron`
+
+Iron ore.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
+### `ores.exposed.gold`
+
+Gold ore.
+
+Type `f64`, default `0.15`, range `0.0..=1.0`.
+
+### `ores.exposed.redstone`
+
+Redstone ore.
+
+Type `f64`, default `0.05`, range `0.0..=1.0`.
+
+### `ores.exposed.lapis`
+
+Lapis lazuli ore.
+
+Type `f64`, default `0.05`, range `0.0..=1.0`.
+
+### `ores.exposed.diamond`
+
+Diamond ore (the caverns also hide every diamond they lay bare,
+`caves.hide_exposed_diamonds`).
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `ores.exposed.emerald`
+
+Emerald ore.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
 ### `ores.mountain_belt`
 
 Mountain belts: young ranges where erosion is low.

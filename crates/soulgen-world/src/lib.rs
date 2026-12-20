@@ -191,7 +191,9 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities and its cave walls and life added as hooks.
+/// caverns carved through `pipeline`'s densities and its cave walls and life added as hooks;
+/// last the guard that hides a share of the ore the caves lay bare (it runs after every hook
+/// before it).
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -218,6 +220,7 @@ fn caves(
     )? {
         pipeline.add_hook(hook);
     }
+    tuning::add_exposure_guard(config, seed, resolver, pipeline)?;
     let caves = plan
         .any()
         .then(|| Arc::new(caves::Caves::on(plan, model.clone())));

@@ -8,6 +8,7 @@ use soulgen_core::field::ColumnSample;
 use super::boosts::{Boosts, BoostsConfig};
 use super::provinces::{Provinces, Weights};
 use super::*;
+use exposure::ExposedOres;
 
 fn config(toml: &str) -> Config {
     crate::config::schema()
@@ -166,4 +167,44 @@ fn boosts_follow_their_regions_and_geodes_stay_balanced() {
     }
     let share = f64::from(inside) / f64::from(total);
     assert!((0.03..0.3).contains(&share), "{share}");
+}
+
+#[test]
+fn exposure_guard_hides_a_share_of_open_ore_only() {
+    use soulgen_core::headless::{Names, OwnedChunk};
+    use soulgen_core::hook::Hook;
+    use soulgen_core::pos::ChunkPos;
+
+    let names = Names::default();
+    let id = |s: &str| names.block_id(&format!("minecraft:{s}"));
+    let options = config("").section::<OresConfig>().unwrap().exposed;
+    let guard = ExposedOres::new(&options, 7, &names).unwrap().unwrap();
+    let mut chunk = OwnedChunk::new(ChunkPos { x: 3, z: -2 }, -64, 128, id("stone").0, 0);
+    let mut data = chunk.data();
+    for x in 0..16 {
+        for z in 0..16 {
+            // Coal under a floor of cave air, deepslate coal and diamonds sealed in rock.
+            data.set(x, 11, z, id("cave_air"));
+            data.set(x, 10, z, id("coal_ore"));
+            data.set(x, -20, z, id("deepslate_coal_ore"));
+            data.set(x, -30, z, id("diamond_ore"));
+            data.set(x, -31, z, id("cave_air"));
+        }
+    }
+    guard.run(&mut data);
+    let count = |y: i32, block: &str| {
+        (0..256)
+            .filter(|&i| data.get(i % 16, y, i / 16) == Some(id(block)))
+            .count()
+    };
+    let hidden = count(10, "stone");
+    assert_eq!(hidden + count(10, "coal_ore"), 256);
+    assert!(
+        (50..130).contains(&hidden),
+        "{hidden} of 256 at {}",
+        options.coal
+    );
+    assert_eq!(count(-20, "deepslate_coal_ore"), 256);
+    // Diamonds are left to the caverns' own guard by default.
+    assert_eq!(count(-30, "diamond_ore"), 256);
 }

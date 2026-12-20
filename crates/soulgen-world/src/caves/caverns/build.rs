@@ -346,7 +346,7 @@ fn light_shaft(hall: &Hall, probe: &Probe<'_>, seed: u64) -> Option<Shaft> {
         Shaft::new(
             [x, z],
             [ceiling - 6.0, g.height + 8.0],
-            between(seed, 62, 3.0, 4.5),
+            between(seed, 62, 5.0, 7.0),
             0.0,
             sub(seed, 63),
         )

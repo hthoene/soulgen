@@ -36,6 +36,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_core::wonder_grid::{Candidate, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
+use crate::cave_life::DressingOptions;
 use crate::fantasy::FantasyConfig;
 use crate::wonders::{KindOptions, TierOptions};
 use provinces::{CLIMATE, Provinces, pick};
@@ -212,6 +213,8 @@ soulgen_config::options! {
         /// The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
         /// size: the width.
         pub frozen_cathedral: KindOptions = kind(80, 160);
+        /// Pocket dressing: the small sights of every cave.
+        pub dressing: DressingOptions = DressingOptions::default();
     }
 }
 

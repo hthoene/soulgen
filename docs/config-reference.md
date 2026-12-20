@@ -3074,6 +3074,39 @@ Largest size, in blocks.
 
 Type `i32`, default `160`, range `1..=4096`.
 
+### `caves.dressing`
+
+Pocket dressing: the small sights of every cave.
+
+Table (`DressingOptions`).
+
+### `caves.dressing.enabled`
+
+Whether caves get dressed at all.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.density`
+
+How richly, `0..=3`: 1 gives a small sight about every 30–60 blocks of passage,
+0 leaves Vanilla's caves bare. Regions vary around it.
+
+Type `f64`, default `1.0`, range `0.0..=3.0`.
+
+### `caves.dressing.puddles`
+
+Whether moss patches and rimstone get small pools of water, one block deep and
+closed on all sides.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.root_ceilings`
+
+Whether the ceilings of caves near the surface under forests turn to rooted dirt
+with hanging roots.
+
+Type `bool`, default `true`.
+
 ## `[surface]`
 
 The surface: beaches along the coasts, bare rock on steep slopes and cliffs, beds and

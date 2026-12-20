@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-mod cave_life;
+pub mod cave_life;
 pub mod caves;
 pub mod climate;
 pub mod config;
@@ -147,11 +147,8 @@ pub fn build(
     {
         pipeline.add_hook(hook);
     }
-    if let Some(hook) = cave_life::build(config, seed, resolver, model.clone())? {
-        pipeline.add_hook(hook);
-    }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
-    let caves = caves(config, seed, &model, &mut pipeline)?;
+    let caves = caves(config, seed, resolver, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(
         model, spawn, wonders, caves,
     )));
@@ -192,17 +189,21 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities.
+/// caverns carved through `pipeline`'s densities and its cave life added as hooks.
 fn caves(
     config: &Config,
     seed: WorldSeed,
+    resolver: &dyn Resolver,
     model: &Arc<model::Model>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
-    let plan = cave_plan(config, seed)?;
+    let plan = Arc::new(cave_plan(config, seed)?);
+    if let Some(hook) = cave_life::build(config, seed, resolver, model.clone(), plan.clone())? {
+        pipeline.add_hook(hook);
+    }
     let caves = plan
         .any()
-        .then(|| Arc::new(caves::Caves::on(Arc::new(plan), model.clone())));
+        .then(|| Arc::new(caves::Caves::on(plan, model.clone())));
     for density in caves.iter().flat_map(caves::densities) {
         pipeline.add_density(density);
     }

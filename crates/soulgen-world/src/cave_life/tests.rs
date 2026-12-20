@@ -77,7 +77,7 @@ fn options() -> DressingOptions {
 
 fn pipeline(plot: &Plot) -> Pipeline {
     let mut pipeline = Pipeline::default();
-    let hook = dressing(&options(), SEED, &plot.names, Arc::new(Wet)).unwrap();
+    let hook = dressing(&options(), SEED, &plot.names, Arc::new(Wet), None).unwrap();
     pipeline.add_hook(hook.unwrap());
     pipeline
 }
@@ -277,7 +277,7 @@ fn no_density_builds_no_hook() {
         ..DressingOptions::default()
     };
     assert!(
-        dressing(&off, SEED, &names, Arc::new(Wet))
+        dressing(&off, SEED, &names, Arc::new(Wet), None)
             .unwrap()
             .is_none()
     );

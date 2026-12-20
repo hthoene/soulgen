@@ -29,6 +29,8 @@ use soulgen_core::field::WorldModel;
 use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 
+use crate::caves::{CavePlan, CavesConfig};
+
 soulgen_config::options! {
     /// Pocket dressing: the small sights of every cave (moss and drip puddles, clay and gravel
     /// beds, flowstone, glow lichen, dripstone tufts, cobwebs, hanging gardens in lush caves,
@@ -48,27 +50,36 @@ soulgen_config::options! {
     }
 }
 
-/// The hook of cave life in the world of `config` and `model`, if anything is on.
+/// The hook of cave life in the world of `config` and `model` with its cave `plan`, if
+/// anything is on.
 pub(crate) fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
+    plan: Arc<CavePlan>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
-    let _ = config;
-    dressing(&DressingOptions::default(), seed, resolver, model)
+    let caves = config
+        .section::<CavesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    if !caves.enabled {
+        return Ok(None);
+    }
+    dressing(&caves.dressing, seed, resolver, model, Some(plan))
 }
 
-/// The pocket dressing of `options`, if on.
+/// The pocket dressing of `options` in the provinces of `plan`, if on.
 fn dressing(
-    dressing: &DressingOptions,
+    options: &DressingOptions,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
+    plan: Option<Arc<CavePlan>>,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
-    if !dressing.enabled || dressing.density <= 0.0 {
+    if !options.enabled || options.density <= 0.0 {
         return Ok(None);
     }
-    let hook = dressing::Dressing::new(dressing, seed.derive("cave_dressing"), resolver, model)?;
+    let seed = seed.derive("cave_dressing");
+    let hook = dressing::Dressing::new(options, seed, resolver, model, plan)?;
     Ok(Some(Box::new(hook)))
 }

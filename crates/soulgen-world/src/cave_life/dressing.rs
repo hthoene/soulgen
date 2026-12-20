@@ -19,6 +19,7 @@ use soulgen_noise::hash::{self, PRIME_X, PRIME_Y, PRIME_Z, lattice, mix64};
 use soulgen_noise::{gradient2, gradient3};
 
 use super::DressingOptions;
+use crate::caves::CavePlan;
 use crate::flora::blocks::{self, block};
 use crate::flora::shape::{DIRS, f};
 
@@ -70,6 +71,19 @@ const FORESTS: [&str; 19] = [
     "mangrove_swamp",
     "cherry_grove",
     "dappled_forest",
+];
+
+/// What each province character ([`soulgen_core::cave::Character::ALL`]) does to the
+/// dressing: a factor on its richness, a shift of its humidity, a factor on dripstone tufts.
+const CHARACTERS: [[f64; 3]; 8] = [
+    [1.0, 0.0, 1.0],
+    [1.0, 0.0, 1.0],
+    [1.3, 0.25, 3.0],
+    [1.2, 0.6, 1.0],
+    [0.7, -0.7, 0.5],
+    [0.6, -0.5, 0.5],
+    [0.7, -0.9, 0.5],
+    [0.0, 0.0, 1.0],
 ];
 
 /// Wavelength of the regions of rich and bare caves, in blocks.
@@ -277,6 +291,8 @@ pub(super) struct Dressing {
     biomes: Vec<u8>,
     blocks: Blocks,
     model: Arc<dyn WorldModel>,
+    /// The cave plan whose provinces change the dressing, if any.
+    plan: Option<Arc<CavePlan>>,
 }
 
 /// One block to place.
@@ -294,9 +310,10 @@ struct Buffers {
     places: Vec<Place>,
     /// Floor blocks that become water if they turn out closed on all sides.
     pools: Vec<[i32; 3]>,
-    /// Richness and humidity of the chunk's columns, row by row.
+    /// Richness, humidity and dripstone factor of the chunk's columns, row by row.
     rich: Vec<f64>,
     wet: Vec<f64>,
+    drip: Vec<f64>,
 }
 
 thread_local! {
@@ -346,9 +363,11 @@ impl Area<'_> {
 struct Column {
     x: i32,
     z: i32,
-    /// How richly it is dressed (0: bare) and how wet it is (the climate's humidity).
+    /// How richly it is dressed (0: bare), how wet it is (the climate's humidity, shifted by
+    /// the provinces) and the factor on its dripstone tufts.
     rich: f64,
     wet: f64,
+    drip: f64,
     /// Y of its ground's top block.
     ground: i32,
     /// Whether a forest grows above.
@@ -370,6 +389,7 @@ impl Dressing {
         seed: u64,
         resolver: &dyn Resolver,
         model: Arc<dyn WorldModel>,
+        plan: Option<Arc<CavePlan>>,
     ) -> soulgen_core::Result<Self> {
         let blocks = Blocks::new(resolver)?;
         let mut kinds = blocks::kinds(resolver)?;
@@ -403,6 +423,7 @@ impl Dressing {
             biomes,
             blocks,
             model,
+            plan,
         })
     }
 
@@ -476,12 +497,10 @@ impl Dressing {
             for dz in 0..16 {
                 for dx in 0..16 {
                     let i = usize::try_from(dz * 16 + dx).unwrap_or(0);
-                    let (rich, wet) = (
-                        b.rich.get(i).copied().unwrap_or(0.0),
-                        b.wet.get(i).copied().unwrap_or(0.0),
-                    );
+                    let [rich, wet, drip] =
+                        [&b.rich, &b.wet, &b.drip].map(|v| v.get(i).copied().unwrap_or(0.0));
                     if rich > 0.0 {
-                        self.column(&area, [x0 + dx, z0 + dz], [rich, wet], b);
+                        self.column(&area, [x0 + dx, z0 + dz], [rich, wet, drip], b);
                     }
                 }
             }
@@ -494,29 +513,69 @@ impl Dressing {
         });
     }
 
-    /// The richness and humidity of the chunk's columns into the buffers: humidity
-    /// interpolated between the model's at the chunk's corners.
+    /// The richness, humidity and dripstone factor of the chunk's columns into the buffers:
+    /// the climate's humidity and the provinces' factors at the chunk's corners, interpolated.
     fn climate(&self, b: &mut Buffers, x0: i32, z0: i32) {
         let corners = [[x0, z0], [x0 + 16, z0], [x0, z0 + 16], [x0 + 16, z0 + 16]];
         let mut samples = [ColumnSample::default(); 4];
         self.model
             .sample(&corners, FieldSet::of(&[Field::Humidity]), &mut samples);
-        let h = samples.map(|s| f64::from(s.climate.humidity));
+        let corner: [[f64; 3]; 4] = std::array::from_fn(|i| {
+            let humidity = samples
+                .get(i)
+                .map_or(0.0, |s| f64::from(s.climate.humidity));
+            let [rich, wet, drip] = corners
+                .get(i)
+                .map_or([1.0, 0.0, 1.0], |&[x, z]| self.provinces(x, z));
+            [rich, humidity + wet, drip]
+        });
         b.rich.clear();
         b.wet.clear();
+        b.drip.clear();
         for dz in 0..16 {
             for dx in 0..16 {
                 let (u, v) = (f(dx) / 16.0, f(dz) / 16.0);
-                let top = h[0] * (1.0 - u) + h[1] * u;
-                let bottom = h[2] * (1.0 - u) + h[3] * u;
-                b.wet.push(top * (1.0 - v) + bottom * v);
-                b.rich.push(self.richness(x0 + dx, z0 + dz));
+                let [rich, wet, drip]: [f64; 3] = std::array::from_fn(|k| {
+                    let top = corner[0][k] * (1.0 - u) + corner[1][k] * u;
+                    let bottom = corner[2][k] * (1.0 - u) + corner[3][k] * u;
+                    top * (1.0 - v) + bottom * v
+                });
+                b.wet.push(wet);
+                b.drip.push(drip);
+                b.rich.push(rich * self.richness(x0 + dx, z0 + dz));
             }
         }
     }
 
+    /// The provinces' factor on richness, shift of humidity and factor on dripstone at
+    /// `(x, z)`, by the share of each character and the provinces' strength.
+    fn provinces(&self, x: i32, z: i32) -> [f64; 3] {
+        let Some(plan) = &self.plan else {
+            return [1.0, 0.0, 1.0];
+        };
+        let mix = plan.province(self.model.as_ref(), x, z);
+        let mut sum = [0.0; 3];
+        for (weight, factors) in mix.weights.iter().zip(CHARACTERS) {
+            for (s, v) in sum.iter_mut().zip(factors) {
+                *s += f64::from(*weight) * v;
+            }
+        }
+        let strength = f64::from(mix.strength);
+        [
+            1.0 + strength * (sum[0] - 1.0),
+            strength * sum[1],
+            1.0 + strength * (sum[2] - 1.0),
+        ]
+    }
+
     /// Dresses every run of cave air in the column `(x, z)`.
-    fn column(&self, area: &Area<'_>, [x, z]: [i32; 2], [rich, wet]: [f64; 2], b: &mut Buffers) {
+    fn column(
+        &self,
+        area: &Area<'_>,
+        [x, z]: [i32; 2],
+        [rich, wet, drip]: [f64; 3],
+        b: &mut Buffers,
+    ) {
         let mut y = area.max_y;
         while y > area.min_y
             && matches!(
@@ -532,6 +591,7 @@ impl Dressing {
             z,
             rich,
             wet,
+            drip,
             ground: y,
             forest,
         };
@@ -677,11 +737,12 @@ impl Dressing {
         }
         let roll = self.roll(at, ROLL);
         let crack = look == DRIPSTONE && self.noise(CRACK, at, [15.0, 9.0]).abs() < 0.05;
-        let share = if look == DRIPSTONE {
-            SHARES.dripstone_tufts
-        } else {
-            SHARES.tufts
-        };
+        let share = c.drip
+            * if look == DRIPSTONE {
+                SHARES.dripstone_tufts
+            } else {
+                SHARES.tufts
+            };
         let tuft = self.noise(TUFT, at, [10.0, 7.0]) > above(share * c.rich) && roll < 0.45;
         if (crack || tuft) && height >= 3 {
             let longest = if crack { 4 } else { 3 };

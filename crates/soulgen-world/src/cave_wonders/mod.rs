@@ -14,6 +14,14 @@
 //!   and a little magma; nothing that burns within [`lava::CLEAR`] blocks; never lava within
 //!   that distance of a structure. Magma chambers now and then get a lava fall from the
 //!   ceiling into their lake.
+//! - **The crystal heart** ([`legends`]): a geode, its rock in shells behind its air
+//!   (amethyst, calcite, smooth basalt), buds and clusters on every face of its amethyst, giant
+//!   spires. Never budding amethyst.
+//! - **The frozen cathedral** ([`legends`]): walls of packed and blue ice with snow, a floor of
+//!   blue ice, its columns sheathed in ice, frozen falls down its walls.
+//! - **The abyss**: its lava lake as the lava lakes'.
+//! - **The underground sea** ([`legends`]): with fantasy on, a ceiling glowing with lichen
+//!   and cave vines with glow berries along its cracks.
 //! - **Ore guard** ([`guard`]): diamond ore the caverns lay bare turns back into its stone.
 //!
 //! It runs in the populate step after Vanilla's features and the cave dressing, so what they
@@ -26,6 +34,7 @@ mod blocks;
 mod dress;
 mod guard;
 mod lava;
+mod legends;
 
 #[cfg(test)]
 mod tests;
@@ -52,6 +61,11 @@ struct Indices {
     steam: Option<u16>,
     lava: Option<u16>,
     magma: Option<u16>,
+    abyss: Option<u16>,
+    heart: Option<u16>,
+    frozen: Option<u16>,
+    /// The underground sea, where its ceiling glows (fantasy on).
+    sea: Option<u16>,
 }
 
 /// What a cavern is dressed as.
@@ -62,6 +76,9 @@ enum Dressing {
     Steam,
     Lava,
     Magma,
+    Heart,
+    Frozen,
+    Sea,
 }
 
 impl Indices {
@@ -73,6 +90,10 @@ impl Indices {
             (self.steam, Dressing::Steam),
             (self.lava, Dressing::Lava),
             (self.magma, Dressing::Magma),
+            (self.abyss, Dressing::Lava),
+            (self.heart, Dressing::Heart),
+            (self.frozen, Dressing::Frozen),
+            (self.sea, Dressing::Sea),
         ]
         .into_iter()
         .find_map(|(i, d)| (i == k).then_some(d))
@@ -155,6 +176,15 @@ impl Dresser {
                 Some(Dressing::Steam) if sited.reaches(own) => {
                     dress::steam(&mut paint, sited, seed);
                 }
+                Some(Dressing::Heart) if sited.reaches(own) => {
+                    legends::heart(&mut paint, sited, seed);
+                }
+                Some(Dressing::Frozen) if sited.reaches(own) => {
+                    legends::frozen(&mut paint, sited, seed);
+                }
+                Some(Dressing::Sea) if sited.reaches(own) => {
+                    legends::sea(&mut paint, sited, seed);
+                }
                 Some(Dressing::Lava) => lava::lake(&mut paint, sited, seed, false),
                 Some(Dressing::Magma) => lava::lake(&mut paint, sited, seed, true),
                 _ => {}
@@ -234,11 +264,12 @@ fn chance(seed: u64, x: i32, y: i32, z: i32) -> f64 {
     ))
 }
 
-/// The populate hook of the cave wonders of `plan` on `model`; `None` when the world has none
-/// of their caverns and no guard.
+/// The populate hook of the cave wonders of `plan` on `model`, the underground sea's ceiling
+/// glowing where `fantasy` is on; `None` when the world has none of their caverns and no guard.
 pub(crate) fn build(
     plan: Arc<CavePlan>,
     guard: bool,
+    fantasy: bool,
     seed: u64,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
@@ -250,6 +281,10 @@ pub(crate) fn build(
         steam: sited("steam_grottos"),
         lava: sited("lava_lakes"),
         magma: sited("magma_chambers"),
+        abyss: sited("abyss"),
+        heart: sited("crystal_heart"),
+        frozen: sited("frozen_cathedral"),
+        sea: sited("underground_sea").filter(|_| fantasy),
     };
     let any = [
         indices.crystal,
@@ -257,6 +292,10 @@ pub(crate) fn build(
         indices.steam,
         indices.lava,
         indices.magma,
+        indices.abyss,
+        indices.heart,
+        indices.frozen,
+        indices.sea,
     ]
     .iter()
     .any(Option::is_some);

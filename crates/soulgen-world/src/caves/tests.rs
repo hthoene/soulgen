@@ -105,7 +105,7 @@ fn defaults_are_valid_and_plan_provinces_and_the_built_caverns() {
     // The kinds whose shapes are built are on, and only they lie anywhere.
     assert!(plan.any());
     let on = |name: &str| config.kinds().any(|(k, o)| k.name() == name && o.enabled);
-    assert!(on("great_halls") && on("underground_rivers") && !on("underground_sea"));
+    assert!(on("great_halls") && on("underground_rivers") && on("underground_sea"));
     for c in caves_in(&plan, [-5000, -5000, 5000, 5000]) {
         assert!(
             CavePlan::kind(c.kind).is_some_and(|k| on(k.name())),
@@ -173,7 +173,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0xceeb_dde8_cdc1_38d8);
+    assert_golden("caverns", hash, 0xfb66_9896_2ef5_29f4);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))

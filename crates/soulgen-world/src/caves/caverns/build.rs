@@ -15,8 +15,8 @@ use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 
 use super::passage::Waypoint;
 use super::{
-    Chasm, Funnel, Galleries, Hall, HallVariant, Part, Passage, Shaft, Shape, between, sub, unit,
-    whole,
+    Abyss, Chasm, Funnel, Galleries, Hall, HallVariant, Part, Passage, Shaft, Shape, between, sub,
+    unit, whole,
 };
 
 /// The steepest grade of an approach: walkable without jumping.
@@ -36,6 +36,9 @@ const DEEPEST: f64 = 115.0;
 const SINKHOLE_ROOF: f64 = 8.0;
 /// Directions tried for an approach, a window or a sea cave.
 const DIRECTIONS: usize = 12;
+/// The shares of its radius a fitted roof reads the ground at, and at most how far apart.
+const ROOF_RINGS: [f64; 5] = [0.3, 0.55, 0.75, 0.9, 1.05];
+const FIT_STEP: f64 = 40.0;
 /// The fields builders read.
 const FIELDS: FieldSet =
     FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River, Field::Site]);
@@ -59,6 +62,37 @@ pub(crate) enum Great {
     Sinkhole,
     /// C8: a sea cave in a coastal cliff.
     SeaCave,
+}
+
+/// How a hall is built: what the plan's kinds may choose beyond the great halls' defaults.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HallSpec {
+    /// Its variant, drawn per site if `None`.
+    pub(crate) variant: Option<HallVariant>,
+    /// Its height in blocks, drawn from its size if `None`.
+    pub(crate) height: Option<f64>,
+    /// Whether it lies inside a mountain, entered through windows in its flanks, rather than
+    /// through an approach.
+    pub(crate) mountain: bool,
+    /// Whether its roof follows the ground over it ring by ring (a dome fitted under a
+    /// mountain's slopes) rather than the lowest ground around it; a fitted mountain hall
+    /// without windows climbs out through an approach.
+    pub(crate) fitted: bool,
+    /// Whether it may get a light shaft.
+    pub(crate) light: bool,
+}
+
+impl HallSpec {
+    /// A great hall of `variant` (drawn if `None`).
+    pub(crate) const fn great(variant: Option<HallVariant>) -> Self {
+        Self {
+            variant,
+            height: None,
+            mountain: false,
+            fitted: false,
+            light: true,
+        }
+    }
 }
 
 /// Where the plan put a cavern and what it drew for it.
@@ -140,8 +174,15 @@ pub(crate) fn build(kind: Great, site: &Site, model: &dyn WorldModel) -> Option<
         sea: f64::from(model.sea_level()),
     };
     let parts = match kind {
-        Great::Hall => hall(site, &probe, false, None)?,
-        Great::MountainHall => hall(site, &probe, true, None)?,
+        Great::Hall => hall(site, &probe, HallSpec::great(None))?,
+        Great::MountainHall => hall(
+            site,
+            &probe,
+            HallSpec {
+                mountain: true,
+                ..HallSpec::great(None)
+            },
+        )?,
         Great::Chasm => chasm(site, &probe)?,
         Great::Shaft => shaft(site, &probe)?,
         Great::Galleries => galleries(site, &probe)?,
@@ -252,28 +293,39 @@ pub(crate) fn build_hall(
     model: &dyn WorldModel,
     variant: Option<HallVariant>,
 ) -> Option<Shape> {
+    build_spec(site, model, HallSpec::great(variant))
+}
+
+/// A hall as `spec` asks, with its approach or windows.
+pub(crate) fn build_spec(site: &Site, model: &dyn WorldModel, spec: HallSpec) -> Option<Shape> {
     let probe = Probe {
         model,
         sea: f64::from(model.sea_level()),
     };
-    let parts = hall(site, &probe, false, variant)?;
+    let parts = hall(site, &probe, spec)?;
     let openings = openings(&parts, &probe);
     Some(Shape::new(parts, openings))
 }
 
 /// A great hall with its approach and, now and then, a light shaft; a mountain hall with
 /// windows in the flanks where the mountain falls away.
-fn hall(
-    site: &Site,
-    probe: &Probe<'_>,
-    mountain: bool,
-    variant: Option<HallVariant>,
-) -> Option<Vec<Part>> {
+fn hall(site: &Site, probe: &Probe<'_>, spec: HallSpec) -> Option<Vec<Part>> {
+    let HallSpec {
+        variant,
+        mountain,
+        light,
+        ..
+    } = spec;
     let seed = site.seed;
     let size = site.size;
-    let height = (size * between(seed, 40, 0.3, 0.5)).clamp(25.0, 70.0);
-    let limit = probe.ceiling_limit(site.x, site.z, size * 0.55);
-    let roof = limit - 1.15 * height - 4.0;
+    let height = spec
+        .height
+        .unwrap_or_else(|| (size * between(seed, 40, 0.3, 0.5)).clamp(25.0, 70.0));
+    let roof = if spec.fitted {
+        fitted_roof(site, probe, height)
+    } else {
+        probe.ceiling_limit(site.x, site.z, size * 0.55) - 1.15 * height - 4.0
+    };
     let floor = if mountain {
         // As high in the mountain as its roof allows: above the valleys around.
         roof
@@ -303,7 +355,17 @@ fn hall(
     if mountain {
         let windows = windows(&hall, probe, seed);
         if windows.is_empty() {
-            return None;
+            // A hall fitted under a peak lies too high for windows: it climbs out instead.
+            if !spec.fitted {
+                return None;
+            }
+            parts.push(Part::Passage(approach(
+                [site.x, site.z],
+                hall.radii()[1] * 0.7,
+                hall.floor() + 2.0,
+                probe,
+                seed,
+            )?));
         }
         parts.extend(windows.into_iter().map(Part::Passage));
     } else {
@@ -314,7 +376,8 @@ fn hall(
             probe,
             seed,
         )?));
-        if unit(seed, 43) < 0.35
+        if light
+            && unit(seed, 43) < 0.35
             && let Some(light) = light_shaft(&hall, probe, seed)
         {
             parts.push(Part::Shaft(light));
@@ -322,6 +385,34 @@ fn hall(
     }
     parts.push(Part::Hall(hall));
     Some(parts)
+}
+
+/// The highest floor of a hall `height` high under the ground at `site`, its dome fitted ring by
+/// ring under the ground above: under a mountain it rises into the peak.
+fn fitted_roof(site: &Site, probe: &Probe<'_>, height: f64) -> f64 {
+    let a = site.size / 2.0;
+    let mut floor = probe.at(site.x, site.z).ceiling_limit() - 1.15 * height - 4.0;
+    // A vast hall reads its ground in even rings and directions no further apart than
+    // `FIT_STEP`, so no valley slips between them.
+    let rings = whole((ROOF_RINGS[4] * a / FIT_STEP).ceil()).max(ROOF_RINGS.len());
+    for i in 1..=rings {
+        let rho = if rings == ROOF_RINGS.len() {
+            ROOF_RINGS[i - 1]
+        } else {
+            ROOF_RINGS[4] * super::count(i) / super::count(rings)
+        };
+        // The dome's ceiling at this share of the radius (as `Hall` draws it), with room for its
+        // roughness and the warp of its outline.
+        let dome = (1.0 - (rho * 0.85_f64).powi(2)).max(0.0).powf(0.45);
+        let r = rho * a;
+        let directions = whole((TAU * r / FIT_STEP).ceil()).max(DIRECTIONS);
+        for k in 0..directions {
+            let angle = TAU * super::count(k) / super::count(directions);
+            let g = probe.at(site.x + r * angle.cos(), site.z + r * angle.sin());
+            floor = floor.min(g.ceiling_limit() - height * (dome + 0.15) - 4.0);
+        }
+    }
+    floor
 }
 
 /// A passage climbing from `(from, y)` (`start` blocks out from it, inside the cavern) at a
@@ -734,6 +825,149 @@ fn sea_cave(site: &Site, probe: &Probe<'_>) -> Option<Vec<Part>> {
         return Some(vec![Part::Passage(Passage::new(points, sub(seed, 134)))]);
     }
     None
+}
+
+/// The steepest grade of the abyss's ledge.
+const ABYSS_GRADE: f64 = 0.36;
+/// The least height of the abyss's shaft above its lake hall's floor.
+const ABYSS_DEPTH: f64 = 60.0;
+
+/// The abyss at `site` with the floor of its lake hall at `floor`: its shape, the hall at its
+/// foot and the column where its ledge reaches that hall's floor; `None` where the ground
+/// leaves no dry, level enough rim or too little depth.
+pub(crate) fn build_abyss(
+    site: &Site,
+    model: &dyn WorldModel,
+    floor: f64,
+) -> Option<(Shape, Hall, [f64; 2])> {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    let seed = site.seed;
+    let radius = (site.size / 2.0).max(14.0);
+    // A sinkhole at the top on dry, level enough ground, well away from water.
+    let rim_radius = radius * 1.35 + 6.0;
+    let g = probe.at(site.x, site.z);
+    let ring: Vec<Ground> = (0..DIRECTIONS)
+        .flat_map(|k| {
+            let a = TAU * super::count(k) / super::count(DIRECTIONS);
+            [0.7, 1.0, 1.25].map(|f| {
+                let r = rim_radius * f;
+                probe.at(site.x + r * a.cos(), site.z + r * a.sin())
+            })
+        })
+        .collect();
+    let low = ring.iter().map(|r| r.height).fold(g.height, f64::min);
+    let high = ring.iter().map(|r| r.height).fold(g.height, f64::max);
+    if !g.dry() || !ring.iter().all(Ground::dry) || high - low > 0.7 * rim_radius {
+        return None;
+    }
+    let funnel_depth = rim_radius / 1.25 * between(seed, 200, 0.6, 0.8);
+    let funnel_bottom = low - funnel_depth;
+    let top = funnel_bottom + funnel_depth * (radius / rim_radius).powf(1.25);
+    let hall_height = between(seed, 201, 24.0, 32.0);
+    if top - floor < ABYSS_DEPTH + hall_height {
+        return None;
+    }
+    let ledge = between(seed, 202, 4.5, 7.0);
+    let phase = TAU * unit(seed, 203);
+    let mut shaft = Abyss::new(
+        [site.x, site.z],
+        [floor, top],
+        radius,
+        (ledge, ABYSS_GRADE, phase),
+        sub(seed, 204),
+    );
+    let bridges = 1 + whole(between(seed, 205, 0.0, 2.99));
+    for k in 0..bridges {
+        let s = sub(seed, 206 + k as u64);
+        let y = between(s, 1, floor + hall_height + 14.0, top - 14.0);
+        shaft.add_bridge(y, TAU * unit(s, 2), sub(s, 3));
+    }
+    let hall = Hall::new(
+        shaft.centre(floor),
+        floor,
+        2.0 * radius * between(seed, 210, 1.4, 1.7),
+        hall_height,
+        HallVariant::Plain,
+        sub(seed, 211),
+    );
+    let mut parts = vec![
+        Part::Funnel(Funnel::new(
+            [site.x, site.z],
+            [funnel_bottom, low],
+            rim_radius,
+            sub(seed, 212),
+        )),
+        Part::Hall(hall.clone()),
+    ];
+    // Side caves open from the ledge at every level.
+    let mut y = top - between(seed, 213, 16.0, 28.0);
+    let mut k = 0_u64;
+    while y > floor + hall_height + 8.0 {
+        let s = sub(seed, 300 + k);
+        k += 1;
+        if unit(s, 1) < 0.8
+            && let Some([passage, chamber]) = side_cave(&shaft, y, &probe, s)
+        {
+            parts.push(passage);
+            parts.push(chamber);
+        }
+        y -= between(s, 2, 22.0, 40.0);
+    }
+    let [cx, cz] = shaft.centre(floor);
+    let out = shaft.radius_at(floor) - shaft.ledge() / 2.0;
+    let foot = [cx + out * phase.cos(), cz + out * phase.sin()];
+    parts.insert(1, Part::Abyss(shaft));
+    let openings = openings(&parts, &probe);
+    Some((Shape::new(parts, openings), hall, foot))
+}
+
+/// A side cave opening from the abyss's ledge at `y`: a passage into the wall and a chamber at
+/// its end, where the rock above holds them.
+fn side_cave(shaft: &Abyss, y: f64, probe: &Probe<'_>, seed: u64) -> Option<[Part; 2]> {
+    let angle = shaft.turn_at(y);
+    let r = shaft.radius_at(y);
+    let [cx, cz] = shaft.centre(y);
+    let length = between(seed, 3, 14.0, 34.0);
+    let bend = between(seed, 4, -0.5, 0.5);
+    let size = between(seed, 5, 16.0, 28.0);
+    let tall = between(seed, 6, 6.0, 9.0);
+    let height = between(seed, 7, 9.0, 13.0);
+    let at = |out: f64, turn: f64| {
+        let a = angle + turn;
+        [cx + out * a.cos(), cz + out * a.sin()]
+    };
+    let end_y = y + between(seed, 8, -5.0, 5.0);
+    let mid = at(r + length * 0.5, bend * 0.5);
+    let end = at(r + length, bend);
+    let centre = at(r + length + size * 0.35, bend);
+    for [x, z] in [mid, end, centre] {
+        let g = probe.at(x, z);
+        if end_y + height.max(tall) + 4.0 > g.ceiling_limit() {
+            return None;
+        }
+    }
+    let start = at(r - shaft.ledge() * 0.6, 0.0);
+    let half = between(seed, 9, 2.5, 4.0);
+    let passage = Passage::new(
+        vec![
+            [start[0], y, start[1], half, tall],
+            [mid[0], f64::midpoint(y, end_y), mid[1], half * 0.9, tall],
+            [end[0], end_y, end[1], half, tall],
+        ],
+        sub(seed, 10),
+    );
+    let chamber = Hall::new(
+        centre,
+        end_y,
+        size,
+        height,
+        HallVariant::Plain,
+        sub(seed, 11),
+    );
+    Some([Part::Passage(passage), Part::Hall(chamber)])
 }
 
 /// The smaller angle between two directions.

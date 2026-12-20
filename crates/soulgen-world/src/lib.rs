@@ -188,7 +188,19 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
         .section::<fantasy::FantasyConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let depths = options.depths(model::MIN_Y, model::SEA_LEVEL);
-    Ok(caves::CavePlan::new(&options, &fantasy, seed, depths))
+    let plan = caves::CavePlan::new(&options, &fantasy, seed, depths);
+    let trees = config
+        .section::<flora::TreesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    if !trees.enabled {
+        return Ok(plan);
+    }
+    let wonders = config
+        .section::<wonders::WondersConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    // The world trees stand on the legendary grid, which the shaped wonders leave alone.
+    let siting = wonders::Siting::new(&wonders, &fantasy, seed);
+    Ok(plan.with_world_trees(Arc::new(siting)))
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
@@ -208,6 +220,9 @@ fn caves(
     let options = config
         .section::<caves::CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let plan = Arc::new(cave_plan(config, seed)?);
     if let Some(hook) = cave_water::build(
         plan.clone(),
@@ -223,6 +238,7 @@ fn caves(
     if let Some(hook) = cave_wonders::build(
         plan.clone(),
         options.hide_exposed_diamonds,
+        fantasy.factor() > 0.0,
         seed.derive("caves.wonders"),
         resolver,
         model.clone(),

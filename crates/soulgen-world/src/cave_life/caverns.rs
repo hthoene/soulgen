@@ -49,6 +49,7 @@ impl Caverns for CavePlan {
 /// Blocks between the cells of the grids mushrooms and columns stand in.
 const MUSHROOM_SPACING: i32 = 12;
 const COLUMN_SPACING: i32 = 13;
+const ROOT_SPACING: i32 = 9;
 /// The heights of giant mushrooms, and the room they keep under the ceiling.
 const MUSHROOM_HEIGHTS: (i32, i32) = (10, 30);
 const HEADROOM: i32 = 3;
@@ -83,10 +84,14 @@ enum Role {
     CathedralFloor,
     /// A lush garden under a light shaft (its variant: the opening's index).
     Garden,
+    /// The floor and ceiling of a root cathedral.
+    RootCathedral,
+    /// A root of the world tree hanging into a root cathedral.
+    Root,
 }
 
 impl Role {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 9] = [
         Self::Mushroom,
         Self::Column,
         Self::Stalagmite,
@@ -94,6 +99,8 @@ impl Role {
         Self::MushroomFloor,
         Self::CathedralFloor,
         Self::Garden,
+        Self::RootCathedral,
+        Self::Root,
     ];
 }
 
@@ -194,11 +201,14 @@ pub(super) struct Life {
     model: Arc<dyn WorldModel>,
     mushrooms: GiantMushrooms,
     blocks: Blocks,
-    /// The blocks of lush gardens, if they grow.
-    gardens: Option<gardens::Blocks>,
+    /// The blocks of lush gardens and root cathedrals, if any grow.
+    lush: Option<gardens::Blocks>,
+    /// Whether gardens grow under light shafts.
+    gardens: bool,
     /// The cavern kinds dressed here.
     mushroom_caverns: Option<u16>,
     cathedrals: Option<u16>,
+    root_cathedrals: Option<u16>,
 }
 
 thread_local! {
@@ -210,7 +220,7 @@ impl Life {
         caverns: Arc<dyn Caverns>,
         model: Arc<dyn WorldModel>,
         resolver: &dyn Resolver,
-        kinds: [Option<u16>; 2],
+        kinds: [Option<u16>; 3],
         gardens: bool,
     ) -> soulgen_core::Result<Self> {
         Ok(Self {
@@ -218,11 +228,13 @@ impl Life {
             model,
             mushrooms: GiantMushrooms::new(resolver)?,
             blocks: Blocks::new(resolver)?,
-            gardens: gardens
+            lush: (gardens || kinds[2].is_some())
                 .then(|| gardens::Blocks::new(resolver))
                 .transpose()?,
+            gardens,
             mushroom_caverns: kinds[0],
             cathedrals: kinds[1],
+            root_cathedrals: kinds[2],
         })
     }
 
@@ -230,8 +242,8 @@ impl Life {
     pub(super) fn add_kinds(&self, kinds: &mut Kinds) {
         self.mushrooms.add_kinds(kinds);
         self.blocks.add_kinds(kinds);
-        if let Some(gardens) = &self.gardens {
-            gardens.add_kinds(kinds);
+        if let Some(lush) = &self.lush {
+            lush.add_kinds(kinds);
         }
     }
 
@@ -259,7 +271,7 @@ impl LargeObject for Life {
         ];
         self.with_caverns(wide, |caverns| {
             for s in caverns {
-                if self.gardens.is_some() {
+                if self.gardens {
                     gardens_of(s, self.model.as_ref(), found);
                 }
                 let kind = Some(s.cavern.kind);
@@ -272,6 +284,11 @@ impl LargeObject for Life {
                     floor_object(s, Role::CathedralFloor, found);
                     grid(s, wide, COLUMN_SPACING, &mut |x, z, h| {
                         spikes(s, [x, z], h, found);
+                    });
+                } else if kind == self.root_cathedrals {
+                    floor_object(s, Role::RootCathedral, found);
+                    grid(s, wide, ROOT_SPACING, &mut |x, z, h| {
+                        root(s, [x, z], h, found);
                     });
                 }
             }
@@ -297,8 +314,34 @@ impl LargeObject for Life {
                     }
                 });
             }
+            Role::RootCathedral => {
+                let Some(blocks) = &self.lush else {
+                    return;
+                };
+                self.with_caverns(canvas.clip(), |caverns| {
+                    if let Some(s) = caverns.iter().find(|s| s.cavern.seed == object.seed) {
+                        gardens::cathedral(blocks, s, object, canvas);
+                    }
+                });
+            }
+            Role::Root => {
+                if let Some(blocks) = &self.lush {
+                    let anchor = [
+                        object.extent.min[0] + (object.extent.max[0] - object.extent.min[0]) / 2,
+                        object.extent.min[2] + (object.extent.max[2] - object.extent.min[2]) / 2,
+                    ];
+                    gardens::root(
+                        blocks,
+                        anchor,
+                        (p.floor, p.ceiling),
+                        (p.height, f64::from(p.radius)),
+                        object.seed,
+                        canvas,
+                    );
+                }
+            }
             Role::Garden => {
-                let Some(blocks) = &self.gardens else {
+                let Some(blocks) = &self.lush else {
                     return;
                 };
                 self.with_caverns(canvas.clip(), |caverns| {
@@ -439,6 +482,43 @@ fn mushroom(s: &Sited, [x, z]: [i32; 2], h: u64, found: &mut dyn FnMut(Object)) 
             height,
             variant,
             radius: 0.0,
+        }
+        .encode(),
+    });
+}
+
+/// A root of the world tree hanging into root cathedral `s` at `(x, z)` from hash `h`, if it
+/// has room there: thicker and longer towards the middle, some reaching the floor.
+fn root(s: &Sited, [x, z]: [i32; 2], h: u64, found: &mut dyn FnMut(Object)) {
+    let mut rng = Rng::new(h);
+    let Some((floor, ceiling)) = span(s, x, z) else {
+        return;
+    };
+    let room = ceiling - floor - 1;
+    let out = f(x - s.cavern.x).hypot(f(z - s.cavern.z)) / f(s.cavern.radius.max(1));
+    if room < 8 || out > 0.9 || !rng.chance(0.75 - 0.4 * out) {
+        return;
+    }
+    let length = if rng.chance(0.45 - 0.3 * out) {
+        room
+    } else {
+        round(f(room) * rng.range(0.25, 0.7)).max(4)
+    };
+    let radius = rng.range(0.8, 1.6) + (1.0 - out);
+    let reach = round((radius + 2.5).ceil()) + 2;
+    found(Object {
+        extent: Extent {
+            min: [x - reach, floor - ANCHOR_REACH, z - reach],
+            max: [x + reach, ceiling + ANCHOR_REACH, z + reach],
+        },
+        seed: rng.next(),
+        params: Params {
+            role: Role::Root,
+            floor,
+            ceiling,
+            height: length,
+            variant: 0,
+            radius: crate::to_f32(radius),
         }
         .encode(),
     });

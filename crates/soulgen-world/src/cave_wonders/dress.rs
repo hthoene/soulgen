@@ -35,7 +35,7 @@ fn span(sited: &Sited, x: i32, z: i32) -> Option<(i32, i32)> {
 }
 
 /// Whether `(x, y, z)` lies near enough to `sited`'s planned air to be dressed as its part.
-fn inside(sited: &Sited, x: i32, y: i32, z: i32) -> bool {
+pub(super) fn inside(sited: &Sited, x: i32, y: i32, z: i32) -> bool {
     sited.shape.carve(f64::from(x), f64::from(y), f64::from(z)) < REACH
 }
 
@@ -49,7 +49,7 @@ thread_local! {
 
 /// Calls `f` with every column of the chunk in `sited`'s main space and the blocks dressed
 /// there.
-fn columns(
+pub(super) fn columns(
     p: &mut Paint<'_, '_>,
     sited: &Sited,
     mut f: impl FnMut(&mut Paint<'_, '_>, i32, i32, (i32, i32)),
@@ -121,7 +121,7 @@ pub(super) fn crystal(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
 
 /// Giant amethyst spires: rooted a few blocks deep in the floor or ceiling, leaning, tapering
 /// to a cluster. Each is a pure function of the cavern, drawn by every chunk it reaches.
-fn spires(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
+pub(super) fn spires(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let c = &sited.cavern;
     let more = (SPIRES - 6)
         .min(u64::from(c.size.unsigned_abs() / 3))
@@ -274,7 +274,7 @@ pub(super) fn glow(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
 
 /// A curtain of cave vines hanging from the ceiling above `(x, y, z)`, 2–12 blocks long, never
 /// closer than 3 blocks to the floor.
-fn vine(p: &mut Paint<'_, '_>, x: i32, y: i32, z: i32, seed: u64) {
+pub(super) fn vine(p: &mut Paint<'_, '_>, x: i32, y: i32, z: i32, seed: u64) {
     let b = p.blocks;
     let want = 2 + whole(10.0 * chance(seed ^ 0xb, x, y, z).powi(2));
     let mut length = 0;
@@ -319,6 +319,6 @@ pub(super) fn steam(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     clippy::cast_possible_truncation,
     reason = "block coordinates lie far inside i32"
 )]
-fn whole(v: f64) -> i32 {
+pub(super) fn whole(v: f64) -> i32 {
     v.floor() as i32
 }

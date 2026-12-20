@@ -120,6 +120,10 @@ pub(super) struct Blocks {
     pub(super) deepslate: BlockId,
     pub(super) diamond: BlockId,
     pub(super) deep_diamond: BlockId,
+    pub(super) ice: BlockId,
+    pub(super) packed_ice: BlockId,
+    pub(super) blue_ice: BlockId,
+    pub(super) snow: BlockId,
     /// Small, medium and large amethyst buds and amethyst clusters, by the face they point to
     /// ([`FACES`]).
     pub(super) crystals: [[BlockId; 6]; 4],
@@ -176,6 +180,10 @@ impl Blocks {
             deepslate: b("deepslate", "axis=y")?,
             diamond: b("diamond_ore", "")?,
             deep_diamond: b("deepslate_diamond_ore", "")?,
+            ice: b("ice", "")?,
+            packed_ice: b("packed_ice", "")?,
+            blue_ice: b("blue_ice", "")?,
+            snow: b("snow_block", "")?,
             crystals: [
                 crystal("small_amethyst_bud")?,
                 crystal("medium_amethyst_bud")?,
@@ -223,7 +231,16 @@ impl Blocks {
         for b in decor {
             kinds.add(*b, Spot::Decor, 0);
         }
-        for b in [self.basalt, self.blackstone, self.magma, self.obsidian] {
+        for b in [
+            self.basalt,
+            self.blackstone,
+            self.magma,
+            self.obsidian,
+            self.ice,
+            self.packed_ice,
+            self.blue_ice,
+            self.snow,
+        ] {
             kinds.add(b, Spot::Rock, 0);
         }
         for (name, properties) in FLAMMABLE {

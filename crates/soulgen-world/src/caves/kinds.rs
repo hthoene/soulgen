@@ -9,7 +9,7 @@
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 
-use super::{CavesConfig, caverns, highlights, life, water};
+use super::{CavesConfig, caverns, highlights, legendary, life, water};
 use crate::wonders::KindOptions;
 
 /// One registered kind: its options in the configuration and the kind.
@@ -81,27 +81,27 @@ pub(super) const REGISTRY: [Entry; 23] = [
     },
     Entry {
         options: |c| &c.underground_sea,
-        kind: &UNDERGROUND_SEA,
+        kind: &legendary::UNDERGROUND_SEA,
     },
     Entry {
         options: |c| &c.abyss,
-        kind: &ABYSS,
+        kind: &legendary::ABYSS,
     },
     Entry {
         options: |c| &c.hollow_mountain,
-        kind: &HOLLOW_MOUNTAIN,
+        kind: &legendary::HOLLOW_MOUNTAIN,
     },
     Entry {
         options: |c| &c.crystal_heart,
-        kind: &CRYSTAL_HEART,
+        kind: &legendary::CRYSTAL_HEART,
     },
     Entry {
         options: |c| &c.root_cathedral,
-        kind: &ROOT_CATHEDRAL,
+        kind: &legendary::ROOT_CATHEDRAL,
     },
     Entry {
         options: |c| &c.frozen_cathedral,
-        kind: &FROZEN_CATHEDRAL,
+        kind: &legendary::FROZEN_CATHEDRAL,
     },
     Entry {
         options: |c| &c.magma_chambers,
@@ -182,6 +182,17 @@ impl CaveKind for Profile {
 const MIDDLE: &[CaveLayer] = &[CaveLayer::Upper, CaveLayer::Deep];
 /// Deep caves and abyss.
 const LOW: &[CaveLayer] = &[CaveLayer::Deep, CaveLayer::Abyss];
+/// Raised landforms: the high ones, hills, karst and escarpments.
+const RAISED: &[&str] = &[
+    "mountains",
+    "great_peaks",
+    "plateaus",
+    "tepuis",
+    "mesas",
+    "hills",
+    "karst",
+    "escarpments",
+];
 /// High landforms.
 const MOUNTAINS: &[&str] = &["mountains", "great_peaks", "plateaus", "tepuis", "mesas"];
 
@@ -370,28 +381,30 @@ pub(super) const SEA_CAVES: Profile = Profile {
     height: 0.3,
     radius: 0.5,
 };
-/// L1: a cavern 300–600 across with a lake; drowned or cavern provinces.
+/// L1: a cavern 300–600 across with a lake; drowned or cavern provinces, under raised
+/// landforms: only high ground holds its dome above the underground structures.
 pub(super) const UNDERGROUND_SEA: Profile = Profile {
     name: "underground_sea",
     tier: CaveTier::Legendary,
     fantasy: false,
     sizes: (300, 600),
     layers: &[CaveLayer::Deep],
-    provinces: [0.0, 0.8, 0.2, 1.0, 0.0, 0.0, 0.0, 0.0],
-    landforms: &[],
+    provinces: [0.2, 0.8, 0.4, 1.0, 0.1, 0.2, 0.3, 0.1],
+    landforms: RAISED,
     height: 0.15,
     radius: 0.5,
 };
-/// L2: a ragged shaft from a sinkhole down to a lava lake; karst or volcanic.
+/// L2: a ragged shaft from a sinkhole down to a lava lake; karst or volcanic. Sited by its
+/// lake hall's floor in the abyss layer.
 pub(super) const ABYSS: Profile = Profile {
     name: "abyss",
     tier: CaveTier::Legendary,
     fantasy: false,
     sizes: (40, 100),
-    layers: &[CaveLayer::Deep],
-    provinces: [0.0, 0.2, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+    layers: &[CaveLayer::Abyss],
+    provinces: [0.3, 0.4, 1.0, 0.0, 1.0, 0.2, 0.5, 0.0],
     landforms: &[],
-    height: 2.0,
+    height: 0.15,
     radius: 0.5,
 };
 /// L3: a mountain hollowed into one cathedral.
@@ -412,14 +425,14 @@ pub(super) const CRYSTAL_HEART: Profile = Profile {
     tier: CaveTier::Legendary,
     fantasy: true,
     sizes: (80, 120),
-    layers: LOW,
-    provinces: [0.0, 0.6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+    layers: &[CaveLayer::Deep],
+    provinces: [0.3, 0.8, 0.2, 0.0, 1.0, 0.2, 0.3, 0.0],
     landforms: &[],
     height: 0.8,
     radius: 0.5,
 };
-/// L5: a lush cavern below the world tree. Only where the world tree stands: its package
-/// gives it its weight.
+/// L5: a lush cavern below the world tree. Only where the world tree stands: the plan sites it
+/// under every world tree, never in the grid's cells.
 pub(super) const ROOT_CATHEDRAL: Profile = Profile {
     name: "root_cathedral",
     tier: CaveTier::Legendary,

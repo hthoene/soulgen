@@ -16,7 +16,7 @@ use soulgen_noise::{gradient2, gradient3};
 
 use crate::caves::Sited;
 use crate::flora::blocks::{Wood, block};
-use crate::flora::shape::{Rng, f, round};
+use crate::flora::shape::{Rng, Y, f, round};
 
 /// How far a garden spreads beyond its opening's radius, and its least and largest radius.
 const SPREAD: f64 = 9.0;
@@ -48,6 +48,15 @@ const BIG_DRIPLEAF: f64 = 0.015;
 const VINES: f64 = 0.16;
 const SPORE_BLOSSOMS: f64 = 0.012;
 const HANGING_ROOTS: f64 = 0.03;
+/// Shares among a root cathedral's ceiling: hanging roots (under rooted dirt) and vines; how
+/// long its vines grow.
+const ROOT_HANGING: f64 = 0.2;
+const ROOT_VINES: f64 = 0.12;
+const ROOT_VINE: i32 = 16;
+/// How far a root of the world tree wanders sideways, and how far its blocks reach on to the
+/// rock.
+const ROOT_WANDER: f64 = 2.5;
+const ROOT_ANCHOR: i32 = 24;
 /// Salts.
 const LAWN: u64 = 0x1a3;
 const ROOF: u64 = 0x200f;
@@ -135,6 +144,14 @@ impl Blocks {
     }
 }
 
+/// What a garden grows towards: a column and how far the garden reaches from it.
+#[derive(Debug, Clone, Copy)]
+struct Light {
+    x: i32,
+    z: i32,
+    r: f64,
+}
+
 /// The radius of the garden under `opening`.
 pub(super) fn radius(opening: &Opening) -> f64 {
     (f64::from(opening.radius) * 1.5 + SPREAD).clamp(RADII.0, RADII.1)
@@ -159,12 +176,16 @@ pub(super) fn draw(
     object: &Object,
     c: &mut Canvas<'_, '_>,
 ) {
-    let r = radius(opening);
+    let light = Light {
+        x: opening.x,
+        z: opening.z,
+        r: radius(opening),
+    };
     let seed = object.seed;
     let [x0, z0, x1, z1] = c.clip();
     for z in z0..=z1 {
         for x in x0..=x1 {
-            let Some(t) = closeness(seed, opening, r, [x, z]) else {
+            let Some(t) = closeness(seed, light, light.r, [x, z]) else {
                 continue;
             };
             let Some((floor, ceiling)) = super::caverns::span(s, x, z) else {
@@ -174,11 +195,151 @@ pub(super) fn draw(
             roof(b, seed, [x, z], (floor, ceiling), t, c);
         }
     }
-    trees(b, s, opening, object, c);
+    trees(b, s, light, object, c);
+}
+
+/// The root cathedral `s` in `c`: moss over all its floor, a ceiling of rooted dirt hung with
+/// roots, cave vines heavy with glow berries and spore blossoms, azaleas leaning towards its
+/// middle.
+pub(super) fn cathedral(b: &Blocks, s: &Sited, object: &Object, c: &mut Canvas<'_, '_>) {
+    let light = Light {
+        x: s.cavern.x,
+        z: s.cavern.z,
+        r: f(s.cavern.radius) * 1.2,
+    };
+    let seed = object.seed;
+    let [x0, z0, x1, z1] = c.clip();
+    for z in z0..=z1 {
+        for x in x0..=x1 {
+            let Some(span) = super::caverns::span(s, x, z) else {
+                continue;
+            };
+            let t = closeness(seed, light, light.r, [x, z]).unwrap_or(0.0);
+            lawn(b, seed, [x, z], span, 0.6 + 0.4 * t, c);
+            root_roof(b, seed, [x, z], span, c);
+        }
+    }
+    trees(
+        b,
+        s,
+        Light {
+            r: light.r * 0.8,
+            ..light
+        },
+        object,
+        c,
+    );
+}
+
+/// The ceiling of a root cathedral over the column `(x, z)`, where it is rock: rooted dirt in
+/// broad patches, hanging roots under it, long cave vines, mostly with glow berries, and now
+/// and then a spore blossom.
+fn root_roof(
+    b: &Blocks,
+    seed: u64,
+    [x, z]: [i32; 2],
+    (floor, ceiling): (i32, i32),
+    c: &mut Canvas<'_, '_>,
+) {
+    let Some(top) = (floor + 1..=ceiling + 6).find(|&y| !c.spot(x, y, z).is_open()) else {
+        return;
+    };
+    if c.spot(x, top, z) != Spot::Rock || c.spot(x, top - 1, z) != Spot::Air {
+        return;
+    }
+    let roll = hash::unit(mix64(
+        seed ^ ROOF ^ lattice(x, PRIME_X) ^ lattice(z, PRIME_Z),
+    ));
+    let dirt = gradient3(seed ^ ROOF, f(x) / 9.0, f(top) / 6.0, f(z) / 9.0) > -0.25;
+    let hang = top - 1;
+    if dirt {
+        c.place(x, top, z, b.rooted_dirt, Layer::Root);
+    }
+    if dirt && roll < ROOT_HANGING {
+        c.place(x, hang, z, b.hanging_roots, Layer::Decor);
+    } else if roll < ROOT_HANGING + ROOT_VINES {
+        let room = (hang - floor - 3).min(ROOT_VINE);
+        let length = round(f64::from(room) * hash::unit(mix64(seed ^ roll.to_bits()))).max(1);
+        for k in 0..length {
+            if c.spot(x, hang - k, z) != Spot::Air {
+                break;
+            }
+            let berries = usize::from(hash::unit(mix64(seed ^ lattice(hang - k, PRIME_X))) < 0.6);
+            let part = usize::from(k == length - 1 || c.spot(x, hang - k - 1, z) != Spot::Air);
+            c.place(x, hang - k, z, b.vines[berries][part], Layer::Decor);
+            if part == 1 {
+                break;
+            }
+        }
+    } else if roll < ROOT_HANGING + ROOT_VINES + SPORE_BLOSSOMS {
+        c.place(x, hang, z, b.spore_blossom, Layer::Decor);
+    }
+}
+
+/// A root of the world tree hanging from the ceiling at `anchor`: oak wood `radius` thick at
+/// the ceiling, wandering down `length` blocks; where it reaches the floor it roots there in
+/// rooted dirt, else hanging roots hang from its tip. Its blocks reach on to the rock above.
+pub(super) fn root(
+    b: &Blocks,
+    anchor: [i32; 2],
+    (floor, ceiling): (i32, i32),
+    (length, radius): (i32, f64),
+    seed: u64,
+    c: &mut Canvas<'_, '_>,
+) {
+    let wood = &b.azalea[0];
+    let end = (ceiling - length).max(floor + 1);
+    let grounded = end == floor + 1;
+    let axis = |y: i32| {
+        let t = f(ceiling - y) / 12.0;
+        [
+            f(anchor[0]) + ROOT_WANDER * gradient2(seed ^ 0xa1, t, 0.5),
+            f(anchor[1]) + ROOT_WANDER * gradient2(seed ^ 0xa2, t, 0.5),
+        ]
+    };
+    let [x0, z0, x1, z1] = c.clip();
+    let reach = round((radius + ROOT_WANDER).ceil()) + 1;
+    for z in (anchor[1] - reach).max(z0)..=(anchor[1] + reach).min(z1) {
+        for x in (anchor[0] - reach).max(x0)..=(anchor[0] + reach).min(x1) {
+            let mut drawn: Option<(i32, i32)> = None;
+            for y in end..ceiling {
+                let t = f(ceiling - y) / f(length.max(1));
+                // Thinning towards the tip, flaring again where it roots in the floor.
+                let flare = if grounded { 0.6 * (t * t * t) } else { 0.0 };
+                let r = radius * ((1.0 - 0.6 * t) + flare) + 0.35;
+                let [cx, cz] = axis(y);
+                if (f(x) - cx).hypot(f(z) - cz) <= r && wood.log(c, [x, y, z], Y) {
+                    drawn = Some(drawn.map_or((y, y), |(lo, _)| (lo, y)));
+                }
+            }
+            let Some((lo, hi)) = drawn else {
+                continue;
+            };
+            // On up to the rock it hangs from.
+            for y in hi + 1..=hi + ROOT_ANCHOR {
+                if !c.spot(x, y, z).is_open() || !wood.log(c, [x, y, z], Y) {
+                    break;
+                }
+            }
+            if grounded {
+                let below = (lo - ROOT_ANCHOR..lo)
+                    .rev()
+                    .find(|&y| !c.spot(x, y, z).is_open());
+                if let Some(g) = below {
+                    for y in g + 1..lo {
+                        wood.log(c, [x, y, z], Y);
+                    }
+                    c.place(x, g, z, b.rooted_dirt, Layer::Root);
+                }
+            } else if c.spot(x, lo - 1, z) == Spot::Air {
+                c.place(x, lo - 1, z, b.hanging_roots, Layer::Decor);
+            }
+        }
+    }
 }
 
 /// How near `(x, z)` lies to the middle of the garden, `0..=1`, if inside its ragged outline.
-fn closeness(seed: u64, o: &Opening, r: f64, [x, z]: [i32; 2]) -> Option<f64> {
+fn closeness(seed: u64, o: Light, r: f64, [x, z]: [i32; 2]) -> Option<f64> {
     let (dx, dz) = (f(x - o.x), f(z - o.z));
     let edge = r * (1.0 - SWING * (0.5 + 0.5 * gradient2(seed ^ LAWN, f(x) / 11.0, f(z) / 11.0)));
     let d = dx.hypot(dz);
@@ -277,19 +438,20 @@ fn roof(
     }
 }
 
-/// The azalea trees of the garden under `opening` reaching into `c`, leaning towards the light.
-fn trees(b: &Blocks, s: &Sited, opening: &Opening, object: &Object, c: &mut Canvas<'_, '_>) {
-    let r = radius(opening);
+/// The azalea trees of the garden growing towards `light` reaching into `c`, leaning towards
+/// it.
+fn trees(b: &Blocks, s: &Sited, light: Light, object: &Object, c: &mut Canvas<'_, '_>) {
+    let r = light.r;
     let reach = round(r.ceil()) + TREE_REACH;
     let [x0, z0, x1, z1] = c.clip();
     let cell = |v: i32| v.div_euclid(TREE_SPACING);
     let (ax0, az0) = (
-        (opening.x - reach).max(x0 - TREE_REACH),
-        (opening.z - reach).max(z0 - TREE_REACH),
+        (light.x - reach).max(x0 - TREE_REACH),
+        (light.z - reach).max(z0 - TREE_REACH),
     );
     let (ax1, az1) = (
-        (opening.x + reach).min(x1 + TREE_REACH),
-        (opening.z + reach).min(z1 + TREE_REACH),
+        (light.x + reach).min(x1 + TREE_REACH),
+        (light.z + reach).min(z1 + TREE_REACH),
     );
     for cz in cell(az0)..=cell(az1) {
         for cx in cell(ax0)..=cell(ax1) {
@@ -297,7 +459,7 @@ fn trees(b: &Blocks, s: &Sited, opening: &Opening, object: &Object, c: &mut Canv
             let mut rng = Rng::new(h);
             let x = cx * TREE_SPACING + rng.int(0, TREE_SPACING - 1);
             let z = cz * TREE_SPACING + rng.int(0, TREE_SPACING - 1);
-            let Some(t) = closeness(object.seed, opening, r * 0.85, [x, z]) else {
+            let Some(t) = closeness(object.seed, light, r * 0.85, [x, z]) else {
                 continue;
             };
             if !rng.chance(TREES * (0.4 + 0.6 * t)) {
@@ -311,24 +473,24 @@ fn trees(b: &Blocks, s: &Sited, opening: &Opening, object: &Object, c: &mut Canv
                 continue;
             }
             let height = rng.int(TREE_HEIGHTS.0, room.min(TREE_HEIGHTS.1));
-            tree(b, [x, floor + 1, z], height, opening, &mut rng, c);
+            tree(b, [x, floor + 1, z], height, light, &mut rng, c);
         }
     }
 }
 
-/// An azalea tree standing at `foot`, `height` high, its trunk bending towards `opening`.
+/// An azalea tree standing at `foot`, `height` high, its trunk bending towards `light`.
 fn tree(
     b: &Blocks,
     [x, y, z]: [i32; 3],
     height: i32,
-    opening: &Opening,
+    light: Light,
     rng: &mut Rng,
     c: &mut Canvas<'_, '_>,
 ) {
     let [wood, flowering] = &b.azalea;
     let straight = rng.int(1, 2);
     wood.trunk(c, [x, y, z], straight, 1, b.rooted_dirt);
-    let (dx, dz) = (f(opening.x - x), f(opening.z - z));
+    let (dx, dz) = (f(light.x - x), f(light.z - z));
     let d = dx.hypot(dz).max(1.0);
     let lean = rng.range(1.0, 3.0).min(d);
     let from = [f(x), f(y + straight - 1), f(z)];

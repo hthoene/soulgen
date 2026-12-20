@@ -372,6 +372,7 @@ mod caverns {
 
     const MUSHROOMS: u16 = 0;
     const CATHEDRAL: u16 = 1;
+    const ROOTS: u16 = 2;
 
     fn sited(kind: u16, centre: [f64; 3]) -> Sited {
         let hall = Hall {
@@ -398,12 +399,14 @@ mod caverns {
         }
     }
 
-    /// A plot of 9 × 9 chunks with a mushroom cavern and a dripstone cathedral carved into
-    /// it, each with a lush garden under a light shaft, and their life drawn in its inner chunks in `order` (reversed if `reverse`); with the chunks as carved.
+    /// A plot of 9 × 9 chunks with a mushroom cavern, a dripstone cathedral and a root
+    /// cathedral carved into it, each with a lush garden under a light shaft, and their life
+    /// drawn in its inner chunks in `order` (reversed if `reverse`); with the chunks as carved.
     fn drawn(reverse: bool, structures: Vec<Extent>) -> (Plot, BTreeMap<ChunkPos, OwnedChunk>) {
         let caverns = vec![
             sited(MUSHROOMS, [42.0, 34.0, 42.0]),
             sited(CATHEDRAL, [95.0, 34.0, 95.0]),
+            sited(ROOTS, [42.0, 34.0, 100.0]),
         ];
         let mut plot = Plot::bare(9, "forest", Ground::Grass);
         let air = plot.names.block_id("minecraft:air").0;
@@ -429,7 +432,7 @@ mod caverns {
             Arc::new(Fixed(caverns)),
             model.clone(),
             &plot.names,
-            [Some(MUSHROOMS), Some(CATHEDRAL)],
+            [Some(MUSHROOMS), Some(CATHEDRAL), Some(ROOTS)],
             true,
         )
         .unwrap();
@@ -495,6 +498,8 @@ mod caverns {
             ("minecraft:azalea_leaves", 30),
             ("minecraft:moss_block", 60),
             ("minecraft:cave_vines", 5),
+            ("minecraft:rooted_dirt", 100),
+            ("minecraft:hanging_roots", 20),
         ] {
             let n = counts.get(block).copied().unwrap_or(0);
             assert!(n >= least, "{block}: {n} below {least} in {counts:?}");

@@ -51,7 +51,7 @@ struct Column {
 
 /// A natural bridge: a band of rock from wall to wall, arching up a little, bowed sideways.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Bridge {
+pub(super) struct Bridge {
     from: [f64; 2],
     to: [f64; 2],
     /// Y of its axis at the ends.
@@ -66,9 +66,25 @@ struct Bridge {
 }
 
 impl Bridge {
+    /// A bridge from `from` to `to` (ends deep in the walls) with its axis at `y`, its arch,
+    /// bow and thickness drawn from `seed`.
+    pub(super) fn span(from: [f64; 2], to: [f64; 2], y: f64, seed: u64) -> Self {
+        let half = (to[0] - from[0]).hypot(to[1] - from[1]) / 2.0;
+        Self {
+            from,
+            to,
+            y,
+            rise: between(seed, 1, 2.0, 7.0),
+            bow: between(seed, 2, -0.12, 0.12) * half,
+            half_thick: between(seed, 3, 4.5, 6.0),
+            half_width: between(seed, 4, 3.0, 5.0),
+            seed: sub(seed, 5),
+        }
+    }
+
     /// The depth of the hall's air the bridge leaves at `pos`: negative inside the bridge,
     /// `f64::INFINITY` beyond its ends.
-    fn depth(&self, pos: [f64; 3]) -> f64 {
+    pub(super) fn depth(&self, pos: [f64; 3]) -> f64 {
         let [x, y, z] = pos;
         let (ex, ez) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
         let len2 = ex * ex + ez * ez;

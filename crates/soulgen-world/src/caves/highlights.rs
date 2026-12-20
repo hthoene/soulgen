@@ -368,7 +368,7 @@ pub(crate) struct Lake {
 
 impl Lake {
     /// A lake of lava in `shape`'s `basin`.
-    fn lava(shape: Shape, basin: Basin) -> Self {
+    pub(in crate::caves) fn lava(shape: Shape, basin: Basin) -> Self {
         Self {
             shape,
             basin,

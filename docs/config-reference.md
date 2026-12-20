@@ -16,7 +16,7 @@ then not match old ones).
 
 Top level: `version` (`u32`, default `1`): the format version; files may leave it out.
 
-Built-in presets: `default`, `calm`.
+Built-in presets: `default`, `calm`, `vanilla_caves`.
 
 ## `[continents]`
 
@@ -2169,6 +2169,910 @@ Waterfall caves (natural, notable): a hollow behind the curtain of every river
 waterfall of 12 blocks and more that falls free into its pool.
 
 Type `bool`, default `true`.
+
+## `[caves]`
+
+Caves: the cave plan's provinces, caverns and their kinds. Kinds whose shapes are still
+to come are off; switched on, they already show on the cave map.
+
+### `caves.enabled`
+
+Whether SoulGen plans caves at all; off, the underground is Vanilla's (the
+`vanilla_caves` preset).
+
+Type `bool`, default `true`.
+
+### `caves.intensity`
+
+How often cave highlights appear, as a factor on every kind's frequency: 0 none, 1
+as tuned, 2 twice as often.
+
+Type `f64`, default `1.0`, range `0.0..=2.0`.
+
+### `caves.volume`
+
+The cave air the provinces aim at, against Vanilla's: 1 as much.
+
+Type `f64`, default `1.0`, range `0.5..=1.5`.
+
+### `caves.spawn_clearance_blocks`
+
+Blocks every cavern keeps from the spawn.
+
+Type `i32`, default `200`, range `0..=4096`.
+
+### `caves.structure_clearance_blocks`
+
+Blocks every cavern keeps from the candidates of trial chambers, ancient cities and
+strongholds.
+
+Type `i32`, default `24`, range `0..=512`.
+
+### `caves.layers`
+
+The depth layers.
+
+Table (`LayerOptions`).
+
+### `caves.layers.abyss_blocks`
+
+Blocks of the abyss above the dimension's minimum (Overworld: Y −64 to −41).
+
+Type `i32`, default `24`, range `1..=512`.
+
+### `caves.layers.deep_blocks`
+
+Blocks of the deep caves above the abyss (Overworld: Y −40 to −1).
+
+Type `i32`, default `40`, range `1..=512`.
+
+### `caves.layers.mouth_blocks`
+
+Blocks of the mouths below the surface; the upper caves lie between them and the
+deep caves.
+
+Type `i32`, default `20`, range `1..=256`.
+
+### `caves.provinces`
+
+The provinces.
+
+Table (`ProvincesOptions`).
+
+### `caves.provinces.scale_blocks`
+
+Blocks per cell of the province map: provinces are about 0.75 to 1.5 of it across.
+
+Type `i32`, default `2048`, range `256..=16384`.
+
+### `caves.provinces.blend_blocks`
+
+Width of the band over which neighbouring provinces blend, in blocks.
+
+Type `i32`, default `200`, range `1..=2048`.
+
+### `caves.provinces.strength`
+
+How far the provinces move the caves away from Vanilla's mix: 0 not at all, 1 fully.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `caves.provinces.randomness`
+
+Share of provinces whose character ignores the surface above.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `caves.provinces.labyrinth`
+
+Weight of labyrinths: winding passages, many junctions; under hills and forests.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.caverns`
+
+Weight of cavern countries: big rooms; under mountains and plateaus.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.karst`
+
+Weight of karst: stacked galleries, dripstone; under karst and humid inland.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.drowned`
+
+Weight of drowned provinces: a water table; under swamps and low coasts.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.volcanic`
+
+Weight of volcanic provinces: lava lakes, basalt; under hot mountains.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.frozen`
+
+Weight of frozen provinces: ice caves; under snowy land.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.sandstone`
+
+Weight of sandstone provinces: dry banded walls; under deserts and badlands.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.provinces.quiet`
+
+Weight of quiet rock: few caves; about a sixth of the land.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.highlight`
+
+Highlight caverns: great halls, chasms, crystal caverns; 2–4 per km².
+
+Table (`TierOptions`).
+
+### `caves.highlight.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `caves.highlight.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `512`, range `64..=65536`.
+
+### `caves.highlight.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.8`, range `0.0..=1.0`.
+
+### `caves.highlight.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
+### `caves.highlight.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `6.0`, range `1.0..=64.0`.
+
+### `caves.highlight.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.15`, range `0.0..=1.0`.
+
+### `caves.highlight.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `250`, range `16..=16384`.
+
+### `caves.legendary`
+
+Legendary caverns: the underground sea, the abyss, the crystal heart; about one per
+36 km².
+
+Table (`TierOptions`).
+
+### `caves.legendary.enabled`
+
+Whether wonders of this tier stand at all.
+
+Type `bool`, default `true`.
+
+### `caves.legendary.cell_blocks`
+
+Blocks per cell side of the tier's grid: the mean spacing of its wonders. Each cell
+holds at most one, anywhere in it, so neighbours may stand from a few dozen blocks to
+almost two cells apart.
+
+Type `i32`, default `6144`, range `64..=65536`.
+
+### `caves.legendary.fill`
+
+Share of cells holding a wonder in a region of average richness.
+
+Type `f64`, default `0.9`, range `0.0..=1.0`.
+
+### `caves.legendary.variation`
+
+How much richer and quieter regions differ: 0 the same everywhere, 1 from long empty
+stretches to regions with a wonder in every cell.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `caves.legendary.region_cells`
+
+Size of the richer and quieter regions, in cells.
+
+Type `f64`, default `3.0`, range `1.0..=64.0`.
+
+### `caves.legendary.cluster`
+
+Share of wonders that bring one or two more close by (a cluster of 2 or 3).
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `caves.legendary.cluster_reach_blocks`
+
+The farthest a wonder of a cluster stands from the first one, in blocks; below
+`cell_blocks`.
+
+Type `i32`, default `1024`, range `16..=16384`.
+
+### `caves.great_halls`
+
+Great halls (natural, highlight): ragged halls with columns, bridges and terraces;
+size: the width.
+
+Table (`KindOptions`).
+
+### `caves.great_halls.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.great_halls.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `3.0`, range `0.0..=10.0`.
+
+### `caves.great_halls.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.great_halls.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `160`, range `1..=4096`.
+
+### `caves.chasms`
+
+Chasms (natural, highlight): ragged rifts crossed by natural bridges; size: the
+length.
+
+Table (`KindOptions`).
+
+### `caves.chasms.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.chasms.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.chasms.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `150`, range `1..=4096`.
+
+### `caves.chasms.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `500`, range `1..=4096`.
+
+### `caves.mountain_halls`
+
+Mountain halls (natural, highlight): halls inside high mountains with windows to
+the outside; size: the width.
+
+Table (`KindOptions`).
+
+### `caves.mountain_halls.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.mountain_halls.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.mountain_halls.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `50`, range `1..=4096`.
+
+### `caves.mountain_halls.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `caves.underground_lakes`
+
+Underground lakes (natural, highlight): still lakes on cavern floors; size: the
+width.
+
+Table (`KindOptions`).
+
+### `caves.underground_lakes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.underground_lakes.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.5`, range `0.0..=10.0`.
+
+### `caves.underground_lakes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `20`, range `1..=4096`.
+
+### `caves.underground_lakes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `caves.lava_lakes`
+
+Lava lakes (natural, highlight): lava lakes in halls deep down; size: the width.
+
+Table (`KindOptions`).
+
+### `caves.lava_lakes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.lava_lakes.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.lava_lakes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `20`, range `1..=4096`.
+
+### `caves.lava_lakes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `100`, range `1..=4096`.
+
+### `caves.glow_caverns`
+
+Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen;
+size: the width.
+
+Table (`KindOptions`).
+
+### `caves.glow_caverns.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.glow_caverns.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.glow_caverns.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `40`, range `1..=4096`.
+
+### `caves.glow_caverns.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `100`, range `1..=4096`.
+
+### `caves.crystal_caverns`
+
+Crystal caverns (fantasy, highlight): caverns lined with amethyst and calcite; size:
+the width.
+
+Table (`KindOptions`).
+
+### `caves.crystal_caverns.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.crystal_caverns.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.crystal_caverns.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `caves.crystal_caverns.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `caves.mushroom_caverns`
+
+Giant mushroom caverns (fantasy, highlight): halls of giant mushrooms; size: the
+width.
+
+Table (`KindOptions`).
+
+### `caves.mushroom_caverns.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.mushroom_caverns.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.mushroom_caverns.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `50`, range `1..=4096`.
+
+### `caves.mushroom_caverns.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `caves.dripstone_cathedrals`
+
+Dripstone cathedrals (natural, highlight): dripstone caves with giant columns;
+size: the width.
+
+Table (`KindOptions`).
+
+### `caves.dripstone_cathedrals.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.dripstone_cathedrals.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.dripstone_cathedrals.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `40`, range `1..=4096`.
+
+### `caves.dripstone_cathedrals.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `100`, range `1..=4096`.
+
+### `caves.shafts`
+
+Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
+surface; size: the depth.
+
+Table (`KindOptions`).
+
+### `caves.shafts.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.shafts.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.shafts.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `20`, range `1..=4096`.
+
+### `caves.shafts.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.karst_galleries`
+
+Karst galleries (natural, highlight): stacked levels of galleries in karst; size:
+the width.
+
+Table (`KindOptions`).
+
+### `caves.karst_galleries.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.karst_galleries.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.karst_galleries.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `caves.karst_galleries.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `440`, range `1..=4096`.
+
+### `caves.walk_in_mouths`
+
+Walk-in cave mouths (natural, highlight): big entrances in hillsides and cliffs;
+size: the width of the mouth.
+
+Table (`KindOptions`).
+
+### `caves.walk_in_mouths.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.walk_in_mouths.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.walk_in_mouths.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `8`, range `1..=4096`.
+
+### `caves.walk_in_mouths.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `caves.sinkholes`
+
+Sinkholes (natural, highlight): collapsed funnels into an upper cave; size: the
+width.
+
+Table (`KindOptions`).
+
+### `caves.sinkholes.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.sinkholes.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.sinkholes.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `caves.sinkholes.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `70`, range `1..=4096`.
+
+### `caves.sea_caves`
+
+Sea caves (natural, highlight): caves in coastal cliffs at sea level; size: the
+length.
+
+Table (`KindOptions`).
+
+### `caves.sea_caves.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.sea_caves.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.sea_caves.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `30`, range `1..=4096`.
+
+### `caves.sea_caves.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `caves.underground_sea`
+
+The underground sea (natural, legendary): a vast cavern with a lake; size: the
+width.
+
+Table (`KindOptions`).
+
+### `caves.underground_sea.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.underground_sea.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.underground_sea.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `300`, range `1..=4096`.
+
+### `caves.underground_sea.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `600`, range `1..=4096`.
+
+### `caves.abyss`
+
+The abyss (natural, legendary): a shaft from a sinkhole down to a lava lake; size:
+the width.
+
+Table (`KindOptions`).
+
+### `caves.abyss.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.abyss.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.abyss.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `40`, range `1..=4096`.
+
+### `caves.abyss.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `100`, range `1..=4096`.
+
+### `caves.hollow_mountain`
+
+The hollow mountain (natural, legendary): a mountain hollowed into one cathedral;
+size: the width.
+
+Table (`KindOptions`).
+
+### `caves.hollow_mountain.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.hollow_mountain.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.hollow_mountain.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `caves.hollow_mountain.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `250`, range `1..=4096`.
+
+### `caves.crystal_heart`
+
+The crystal heart (fantasy, legendary): a giant geode cavern; size: the width.
+
+Table (`KindOptions`).
+
+### `caves.crystal_heart.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.crystal_heart.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.crystal_heart.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `caves.crystal_heart.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `caves.root_cathedral`
+
+The root cathedral (fantasy, legendary): a lush cavern below the world tree; size:
+the width.
+
+Table (`KindOptions`).
+
+### `caves.root_cathedral.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.root_cathedral.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.root_cathedral.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.root_cathedral.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `120`, range `1..=4096`.
+
+### `caves.frozen_cathedral`
+
+The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
+size: the width.
+
+Table (`KindOptions`).
+
+### `caves.frozen_cathedral.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `false`.
+
+### `caves.frozen_cathedral.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `caves.frozen_cathedral.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `80`, range `1..=4096`.
+
+### `caves.frozen_cathedral.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `160`, range `1..=4096`.
 
 ## `[surface]`
 

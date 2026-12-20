@@ -1,0 +1,716 @@
+//! Caves: the cave plan, the one place that knows what lies underground
+//! (`docs/design/caves.md`, sections 2 "The cave plan", 5 and 6).
+//!
+//! - **Provinces** ([`provinces`]): a warped, jittered map of regions of 1.5–3 km, each of one
+//!   character drawn from the surface above and a share of randomness, blending over their
+//!   borders ([`CavePlan::province`]).
+//! - **Cells**: the wonder grid ([`WonderGrid`]) with cells of 512 blocks for highlight
+//!   caverns and of 6 km for legendary ones, jittered, with richer and quieter regions and
+//!   clusters. A candidate takes a kind drawn by how well each fits its province, the layer it
+//!   lies in and the surface above ([`CaveKind`], registered in [`kinds`]), with random size,
+//!   depth and orientation; no kind lies in two neighbouring cells (of two neighbours, the one
+//!   of the lower parity class chooses first, so the plan is a pure function whichever area
+//!   asks first).
+//! - **Underground sites** ([`underground`]): caverns keep `structure_clearance_blocks` from
+//!   every candidate of a trial chamber, ancient city or stronghold; where the drawn spot has
+//!   no room, a candidate tries a few spots nearby. The spawn search keeps
+//!   `spawn_clearance_blocks` from every cavern ([`Caves::spawn`]).
+//! - **Depth layers** ([`Depths`]) count from the dimension's minimum and its surface.
+//!
+//! Steps ask [`CavePlan::caves_in`] for the caverns reaching their area; an area without any
+//! costs a few cache lookups. Nothing here carves: the shapes come with each kind's package.
+
+mod kinds;
+mod provinces;
+mod underground;
+
+use std::sync::Arc;
+
+use soulgen_config::{Problems, Section};
+use soulgen_core::cache::Cache;
+use soulgen_core::cave::{CaveKind, CaveTier, Cavern, CavernShape, Character, Depths, ProvinceMix};
+use soulgen_core::field::{ColumnSample, WorldModel};
+use soulgen_core::seed::WorldSeed;
+use soulgen_core::wonder_grid::{Candidate, WonderGrid};
+use soulgen_noise::hash::{self, mix64};
+
+use crate::fantasy::FantasyConfig;
+use crate::wonders::{KindOptions, TierOptions};
+use provinces::{CLIMATE, Provinces, pick};
+use underground::Underground;
+
+pub use provinces::ProvincesOptions;
+
+/// Kinds a candidate tries per spot.
+const TRIES: u64 = 3;
+/// Spots a highlight candidate tries: its own and others within a quarter cell.
+const SPOTS: u64 = 5;
+/// Spots a legendary candidate tries.
+const LEGENDARY_SPOTS: u64 = 16;
+/// Cells of the highlight tier kept.
+const HIGHLIGHT_CACHE: usize = 1024;
+/// Cells of the legendary tier kept.
+const LEGENDARY_CACHE: usize = 64;
+/// The 8 neighbouring cells.
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-1, 0),
+    (1, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+];
+/// Blocks a cavern keeps above the dimension's minimum.
+const FLOOR_BLOCKS: i32 = 4;
+/// Salts of a candidate's draws.
+const ACCEPT: u64 = 0xacce;
+const PICK: u64 = 0x91c4;
+const SPOT: u64 = 0x5907;
+const LAYER: u64 = 0x1a7e;
+const DEPTH: u64 = 0xde97;
+const ANGLE: u64 = 0xa961;
+
+/// A kind's options, off until its shape is built.
+const fn kind(min_size: i32, max_size: i32) -> KindOptions {
+    KindOptions {
+        enabled: false,
+        frequency: 1.0,
+        min_size,
+        max_size,
+    }
+}
+
+soulgen_config::options! {
+    /// The depth layers, counted from the dimension's minimum and its surface.
+    pub struct LayerOptions {
+        /// Blocks of the abyss above the dimension's minimum (Overworld: Y −64 to −41).
+        pub abyss_blocks: i32 = 24, 1..=512;
+        /// Blocks of the deep caves above the abyss (Overworld: Y −40 to −1).
+        pub deep_blocks: i32 = 40, 1..=512;
+        /// Blocks of the mouths below the surface; the upper caves lie between them and the
+        /// deep caves.
+        pub mouth_blocks: i32 = 20, 1..=256;
+    }
+}
+
+soulgen_config::options! {
+    /// Caves: the cave plan's provinces, caverns and their kinds. Kinds whose shapes are still
+    /// to come are off; switched on, they already show on the cave map.
+    pub struct CavesConfig {
+        /// Whether SoulGen plans caves at all; off, the underground is Vanilla's (the
+        /// `vanilla_caves` preset).
+        pub enabled: bool = true;
+        /// How often cave highlights appear, as a factor on every kind's frequency: 0 none, 1
+        /// as tuned, 2 twice as often.
+        pub intensity: f64 = 1.0, 0.0..=2.0;
+        /// The cave air the provinces aim at, against Vanilla's: 1 as much.
+        pub volume: f64 = 1.0, 0.5..=1.5;
+        /// Blocks every cavern keeps from the spawn.
+        pub spawn_clearance_blocks: i32 = 200, 0..=4096;
+        /// Blocks every cavern keeps from the candidates of trial chambers, ancient cities and
+        /// strongholds.
+        pub structure_clearance_blocks: i32 = 24, 0..=512;
+        /// The depth layers.
+        pub layers: LayerOptions = LayerOptions::default();
+        /// The provinces.
+        pub provinces: ProvincesOptions = ProvincesOptions::default();
+        /// Highlight caverns: great halls, chasms, crystal caverns; 2–4 per km².
+        pub highlight: TierOptions = TierOptions {
+            enabled: true,
+            cell_blocks: 512,
+            fill: 0.8,
+            variation: 1.0,
+            region_cells: 6.0,
+            cluster: 0.15,
+            cluster_reach_blocks: 250,
+        };
+        /// Legendary caverns: the underground sea, the abyss, the crystal heart; about one per
+        /// 36 km².
+        pub legendary: TierOptions = TierOptions {
+            enabled: true,
+            cell_blocks: 6144,
+            fill: 0.9,
+            variation: 0.5,
+            region_cells: 3.0,
+            cluster: 0.0,
+            cluster_reach_blocks: 1024,
+        };
+        /// Great halls (natural, highlight): ragged halls with columns, bridges and terraces;
+        /// size: the width.
+        pub great_halls: KindOptions = KindOptions {
+            frequency: 3.0,
+            ..kind(60, 160)
+        };
+        /// Chasms (natural, highlight): ragged rifts crossed by natural bridges; size: the
+        /// length.
+        pub chasms: KindOptions = kind(150, 500);
+        /// Mountain halls (natural, highlight): halls inside high mountains with windows to
+        /// the outside; size: the width.
+        pub mountain_halls: KindOptions = kind(50, 120);
+        /// Underground lakes (natural, highlight): still lakes on cavern floors; size: the
+        /// width.
+        pub underground_lakes: KindOptions = KindOptions {
+            frequency: 1.5,
+            ..kind(20, 80)
+        };
+        /// Lava lakes (natural, highlight): lava lakes in halls deep down; size: the width.
+        pub lava_lakes: KindOptions = kind(20, 100);
+        /// Glow caverns (fantasy, highlight): halls with a starry ceiling of glow lichen;
+        /// size: the width.
+        pub glow_caverns: KindOptions = kind(40, 100);
+        /// Crystal caverns (fantasy, highlight): caverns lined with amethyst and calcite; size:
+        /// the width.
+        pub crystal_caverns: KindOptions = kind(30, 80);
+        /// Giant mushroom caverns (fantasy, highlight): halls of giant mushrooms; size: the
+        /// width.
+        pub mushroom_caverns: KindOptions = kind(50, 120);
+        /// Dripstone cathedrals (natural, highlight): dripstone caves with giant columns;
+        /// size: the width.
+        pub dripstone_cathedrals: KindOptions = kind(40, 100);
+        /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
+        /// surface; size: the depth.
+        pub shafts: KindOptions = kind(20, 60);
+        /// Karst galleries (natural, highlight): stacked levels of galleries in karst; size:
+        /// the width.
+        pub karst_galleries: KindOptions = kind(200, 440);
+        /// Walk-in cave mouths (natural, highlight): big entrances in hillsides and cliffs;
+        /// size: the width of the mouth.
+        pub walk_in_mouths: KindOptions = kind(8, 30);
+        /// Sinkholes (natural, highlight): collapsed funnels into an upper cave; size: the
+        /// width.
+        pub sinkholes: KindOptions = kind(30, 70);
+        /// Sea caves (natural, highlight): caves in coastal cliffs at sea level; size: the
+        /// length.
+        pub sea_caves: KindOptions = kind(30, 80);
+        /// The underground sea (natural, legendary): a vast cavern with a lake; size: the
+        /// width.
+        pub underground_sea: KindOptions = kind(300, 600);
+        /// The abyss (natural, legendary): a shaft from a sinkhole down to a lava lake; size:
+        /// the width.
+        pub abyss: KindOptions = kind(40, 100);
+        /// The hollow mountain (natural, legendary): a mountain hollowed into one cathedral;
+        /// size: the width.
+        pub hollow_mountain: KindOptions = kind(120, 250);
+        /// The crystal heart (fantasy, legendary): a giant geode cavern; size: the width.
+        pub crystal_heart: KindOptions = kind(80, 120);
+        /// The root cathedral (fantasy, legendary): a lush cavern below the world tree; size:
+        /// the width.
+        pub root_cathedral: KindOptions = kind(60, 120);
+        /// The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
+        /// size: the width.
+        pub frozen_cathedral: KindOptions = kind(80, 160);
+    }
+}
+
+impl CavesConfig {
+    /// Every built-in kind with its options.
+    pub fn kinds(&self) -> impl Iterator<Item = (&'static dyn CaveKind, &KindOptions)> + '_ {
+        kinds::REGISTRY.iter().map(|e| (e.kind, (e.options)(self)))
+    }
+
+    /// The depth layers of a dimension from `min_y` with its sea at `sea_level`.
+    pub fn depths(&self, min_y: i32, sea_level: i32) -> Depths {
+        Depths {
+            min_y,
+            sea_level,
+            abyss_blocks: self.layers.abyss_blocks,
+            deep_blocks: self.layers.deep_blocks,
+            mouth_blocks: self.layers.mouth_blocks,
+        }
+    }
+}
+
+impl Section for CavesConfig {
+    const NAME: &'static str = "caves";
+
+    fn rules(&self, problems: &mut Problems) {
+        for (name, tier) in [
+            ("highlight", &self.highlight),
+            ("legendary", &self.legendary),
+        ] {
+            if tier.cluster_reach_blocks >= tier.cell_blocks {
+                problems.push(
+                    &format!("{}.{name}.cluster_reach_blocks", Self::NAME),
+                    "must be below cell_blocks",
+                );
+            }
+        }
+        self.provinces
+            .rules(&format!("{}.provinces", Self::NAME), problems);
+        for (kind, options) in self.kinds() {
+            let at = format!("{}.{}", Self::NAME, kind.name());
+            if options.min_size > options.max_size {
+                problems.push(
+                    &at,
+                    format_args!(
+                        "min_size {} is above max_size {}",
+                        options.min_size, options.max_size
+                    ),
+                );
+            }
+            let (low, high) = kind.sizes();
+            if options.min_size < low || options.max_size > high {
+                problems.push(
+                    &at,
+                    format_args!(
+                        "sizes must lie in {low}..={high} blocks for {}",
+                        kind.name()
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// A cavern of the plan with its shape.
+#[derive(Debug, Clone)]
+pub struct Sited {
+    /// Where, what and how big.
+    pub cavern: Cavern,
+    /// Its shape, built once with the world model.
+    pub shape: Arc<dyn CavernShape>,
+}
+
+impl Sited {
+    /// Whether its shape's box reaches into the columns `x0..=x1` by `z0..=z1`.
+    pub fn reaches(&self, [x0, z0, x1, z1]: [i32; 4]) -> bool {
+        let [bx0, _, bz0, bx1, _, bz1] = self.shape.bounds();
+        bx0 <= x1 && bx1 >= x0 && bz0 <= z1 && bz1 >= z0
+    }
+}
+
+/// One enabled kind of a world.
+#[derive(Debug, Clone, Copy)]
+struct Member {
+    /// Its index in the registry: [`Cavern::kind`].
+    index: u16,
+    kind: &'static dyn CaveKind,
+    /// The factor on its weight: frequency, fantasy and intensity.
+    factor: f64,
+    sizes: (i32, i32),
+}
+
+/// The caverns of one tier: the grid and the kinds lying in its cells.
+#[derive(Debug)]
+struct TierSet {
+    tier: CaveTier,
+    grid: WonderGrid,
+    /// Indices of its kinds in [`CavePlan::members`].
+    members: Vec<usize>,
+    spots: u64,
+    /// How far a candidate moves at most to find room, in blocks: a quarter of a cell.
+    shift: i32,
+    /// How far a cavern's shape may reach from its cell's candidate.
+    reach: i32,
+    cache: Cache<(i32, i32), [Option<Sited>; 3]>,
+}
+
+/// The cave plan of a world: a pure function of the seed, the configuration and the model,
+/// which every query passes in.
+#[derive(Debug)]
+pub struct CavePlan {
+    members: Vec<Member>,
+    tiers: Vec<TierSet>,
+    provinces: Option<Provinces>,
+    underground: Underground,
+    depths: Depths,
+    spawn_clearance: i32,
+    structure_clearance: i32,
+}
+
+impl CavePlan {
+    /// The plan of `config` with the fantasy dial `fantasy` in a dimension of `depths`, drawn
+    /// from `seed`.
+    pub fn new(
+        config: &CavesConfig,
+        fantasy: &FantasyConfig,
+        seed: WorldSeed,
+        depths: Depths,
+    ) -> Self {
+        let members: Vec<Member> = if config.enabled {
+            kinds::REGISTRY
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| {
+                    let options = (e.options)(config);
+                    let fantasy = if e.kind.fantasy() {
+                        fantasy.factor()
+                    } else {
+                        1.0
+                    };
+                    let factor = options.frequency * fantasy * config.intensity;
+                    (options.enabled && factor > 0.0).then(|| Member {
+                        index: u16::try_from(i).unwrap_or(u16::MAX),
+                        kind: e.kind,
+                        factor,
+                        sizes: (options.min_size, options.max_size),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let tiers = [
+            (CaveTier::Highlight, &config.highlight, "caves.highlight"),
+            (CaveTier::Legendary, &config.legendary, "caves.legendary"),
+        ]
+        .into_iter()
+        .filter_map(|(tier, options, name)| {
+            let grid = options.grid(seed.derive(name))?;
+            let mine: Vec<usize> = (0..members.len())
+                .filter(|&m| members[m].kind.tier() == tier)
+                .collect();
+            if mine.is_empty() {
+                return None;
+            }
+            let reach = mine
+                .iter()
+                .map(|&m| members[m].kind.extent(members[m].sizes.1).0 + members[m].kind.reach())
+                .max()
+                .unwrap_or(0);
+            let t = grid.tier();
+            let spill = if t.cluster > 0.0 { t.cluster_reach } else { 0 };
+            let shift = t.cell / 4;
+            Some(TierSet {
+                tier,
+                grid,
+                members: mine,
+                spots: match tier {
+                    CaveTier::Highlight => SPOTS,
+                    CaveTier::Legendary => LEGENDARY_SPOTS,
+                },
+                shift,
+                reach: reach + spill + shift,
+                cache: Cache::new(match tier {
+                    CaveTier::Highlight => HIGHLIGHT_CACHE,
+                    CaveTier::Legendary => LEGENDARY_CACHE,
+                }),
+            })
+        })
+        .collect();
+        Self {
+            members,
+            tiers,
+            provinces: config
+                .enabled
+                .then(|| Provinces::new(&config.provinces, seed.derive("caves.provinces"))),
+            underground: Underground::new(seed, depths.sea_level),
+            depths,
+            spawn_clearance: config.spawn_clearance_blocks,
+            structure_clearance: config.structure_clearance_blocks,
+        }
+    }
+
+    /// Whether any cavern can lie in this world.
+    pub fn any(&self) -> bool {
+        !self.tiers.is_empty()
+    }
+
+    /// The depth layers of its dimension.
+    pub fn depths(&self) -> &Depths {
+        &self.depths
+    }
+
+    /// The kind of [`Cavern::kind`] `index`.
+    pub fn kind(index: u16) -> Option<&'static dyn CaveKind> {
+        kinds::REGISTRY.get(usize::from(index)).map(|e| e.kind)
+    }
+
+    /// The [`Cavern::kind`] of the kind named `name` (`great_halls`), if there is one.
+    pub fn kind_index(name: &str) -> Option<u16> {
+        let i = kinds::REGISTRY.iter().position(|e| e.kind.name() == name)?;
+        u16::try_from(i).ok()
+    }
+
+    /// The provinces at `(x, z)`, blended over their borders; Vanilla's mix (strength 0)
+    /// where caves are not planned.
+    pub fn province(&self, model: &dyn WorldModel, x: i32, z: i32) -> ProvinceMix {
+        self.provinces.as_ref().map_or(
+            ProvinceMix {
+                weights: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                strength: 0.0,
+            },
+            |p| p.mix(model, x, z),
+        )
+    }
+
+    /// Adds every cavern whose shape reaches into the columns `x0..=x1` by `z0..=z1` to `out`,
+    /// highlights first, by their cells' order.
+    pub fn caves_in(&self, model: &dyn WorldModel, area: [i32; 4], out: &mut Vec<Sited>) {
+        self.each(model, area, |s| out.push(s.clone()));
+    }
+
+    /// The grid candidates of every tier within the columns `x0..=x1` by `z0..=z1`, whether a
+    /// cavern lies there or not: for maps.
+    pub fn candidates(&self, area: [i32; 4], out: &mut Vec<(CaveTier, Candidate)>) {
+        let mut found = Vec::new();
+        for tier in &self.tiers {
+            found.clear();
+            tier.grid.query(area, 0, &mut found);
+            out.extend(found.iter().map(|c| (tier.tier, *c)));
+        }
+    }
+
+    /// Whether the spawn may lie at `(x, z)`: no cavern within the spawn clearance.
+    pub fn spawn(&self, model: &dyn WorldModel, x: i32, z: i32) -> bool {
+        let r = self.spawn_clearance;
+        let mut clear = true;
+        self.each(model, [x - r, z - r, x + r, z + r], |_| clear = false);
+        clear
+    }
+
+    /// Calls `f` with every cavern reaching into `area`.
+    fn each(&self, model: &dyn WorldModel, area: [i32; 4], mut f: impl FnMut(&Sited)) {
+        let [x0, z0, x1, z1] = area;
+        for tier in &self.tiers {
+            let cell = tier.grid.tier().cell;
+            let cells = |a: i32, b: i32| {
+                a.saturating_sub(tier.reach).div_euclid(cell)
+                    ..=b.saturating_add(tier.reach).div_euclid(cell)
+            };
+            let xs = cells(x0, x1);
+            for cz in cells(z0, z1) {
+                for cx in xs.clone() {
+                    for s in self.cell(model, tier, cx, cz).iter().flatten() {
+                        if s.reaches(area) {
+                            f(s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The caverns of cell `(cx, cz)` of `tier`.
+    fn cell(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        cx: i32,
+        cz: i32,
+    ) -> Arc<[Option<Sited>; 3]> {
+        tier.cache
+            .get_or_compute((cx, cz), || self.site_cell(model, tier, cx, cz))
+    }
+
+    /// Sites the candidates of cell `(cx, cz)`: none of a kind its neighbours of a lower
+    /// parity class or its cell's earlier candidates already have.
+    fn site_cell(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        cx: i32,
+        cz: i32,
+    ) -> [Option<Sited>; 3] {
+        let mut out = [None, None, None];
+        let mut candidates = Vec::with_capacity(3);
+        tier.grid.cell(cx, cz, &mut candidates);
+        let mut own = Vec::new();
+        let mut neighbours = None;
+        for c in &candidates {
+            let Some(slot) = out.get_mut(usize::from(c.member)) else {
+                continue;
+            };
+            *slot = self.site(model, tier, c, &own, &mut neighbours);
+            if let Some(s) = slot {
+                own.push(s.cavern.kind);
+            }
+        }
+        out
+    }
+
+    /// The kinds of the caverns of the neighbours of cell `(cx, cz)` of a lower parity class.
+    fn neighbour_kinds(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        (cx, cz): (i32, i32),
+    ) -> Vec<u16> {
+        let class = parity(cx, cz);
+        let mut kinds = Vec::new();
+        for (dx, dz) in NEIGHBOURS {
+            let (nx, nz) = (cx + dx, cz + dz);
+            if parity(nx, nz) < class {
+                kinds.extend(
+                    self.cell(model, tier, nx, nz)
+                        .iter()
+                        .flatten()
+                        .map(|s| s.cavern.kind),
+                );
+            }
+        }
+        kinds
+    }
+
+    /// The cavern at candidate `c`, if one fits: a kind drawn by how well each fits, none of
+    /// `own` or the neighbours'. Where its first choices find no room, the candidate tries a
+    /// few spots nearby.
+    fn site(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        c: &Candidate,
+        own: &[u16],
+        neighbours: &mut Option<Vec<u16>>,
+    ) -> Option<Sited> {
+        for spot in 0..tier.spots {
+            let (x, z) = if spot == 0 {
+                (c.x, c.z)
+            } else {
+                let draw = |salt: u64| 2.0 * hash::unit(mix64(c.seed ^ SPOT ^ salt)) - 1.0;
+                let shift = f64::from(tier.shift);
+                (
+                    offset(c.x, draw(spot) * shift),
+                    offset(c.z, draw(spot << 8) * shift),
+                )
+            };
+            let mut sample = [ColumnSample::default()];
+            model.sample(&[[x, z]], CLIMATE, &mut sample);
+            let [column] = sample;
+            let landform = model.landform_name(column.landform);
+            let mix = self.province(model, x, z);
+            let mut chances: Vec<f64> = tier
+                .members
+                .iter()
+                .map(|&m| {
+                    let member = &self.members[m];
+                    member.kind.weight(&mix, &column, landform).clamp(0.0, 1.0) * member.factor
+                })
+                .collect();
+            // The candidate's own spot decides whether a cavern lies here at all: where little
+            // fits, the cell stays quiet.
+            if spot == 0 {
+                let total: f64 = chances.iter().sum();
+                if hash::unit(mix64(c.seed ^ ACCEPT)) >= total.min(1.0) {
+                    return None;
+                }
+            }
+            for attempt in 0..TRIES {
+                let Some(i) = pick(
+                    &chances,
+                    hash::unit(mix64(c.seed ^ PICK ^ (spot * TRIES + attempt))),
+                ) else {
+                    break;
+                };
+                chances[i] = 0.0;
+                let member = &self.members[tier.members[i]];
+                if own.contains(&member.index) {
+                    continue;
+                }
+                let Some(sited) = self.fit(model, member, c, (x, z), mix.dominant()) else {
+                    continue;
+                };
+                let taken =
+                    neighbours.get_or_insert_with(|| self.neighbour_kinds(model, tier, c.cell));
+                if !taken.contains(&member.index) {
+                    return Some(sited);
+                }
+            }
+        }
+        None
+    }
+
+    /// The cavern of `member` for candidate `c` at `(x, z)` in a province of `character`, if
+    /// it finds room there.
+    fn fit(
+        &self,
+        model: &dyn WorldModel,
+        member: &Member,
+        c: &Candidate,
+        (x, z): (i32, i32),
+        character: Character,
+    ) -> Option<Sited> {
+        let (low, high) = member.sizes;
+        let span = f64::from(high - low);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a share of a size range in i32"
+        )]
+        let size = low + ((span + 1.0) * c.size).floor().min(span) as i32;
+        let (radius, half_height) = member.kind.extent(size);
+        let seed = mix64(c.seed ^ u64::from(member.index));
+        let layers = member.kind.layers();
+        let count = u64::try_from(layers.len()).unwrap_or(1).max(1);
+        let layer = *layers.get(usize::try_from(mix64(seed ^ LAYER) % count).ok()?)?;
+        let (bottom, top) = self.depths.range(layer, self.depths.sea_level);
+        let bottom = bottom.max(self.depths.min_y + FLOOR_BLOCKS + half_height);
+        if top < bottom {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a share of a layer's blocks"
+        )]
+        let y = bottom + (hash::unit(mix64(seed ^ DEPTH)) * f64::from(top - bottom + 1)) as i32;
+        let cavern = Cavern {
+            kind: member.index,
+            tier: member.kind.tier(),
+            x,
+            y: y.min(top),
+            z,
+            size,
+            radius,
+            half_height,
+            angle: crate::to_f32(hash::unit(mix64(seed ^ ANGLE)) * std::f64::consts::TAU),
+            layer,
+            character,
+            seed,
+        };
+        let shape = member.kind.build(&cavern, model)?;
+        self.underground
+            .clear(model, shape.bounds(), self.structure_clearance)
+            .then_some(Sited { cavern, shape })
+    }
+}
+
+/// The cave plan of a world on its model, for the steps and tools that ask without one in
+/// hand.
+#[derive(Debug)]
+pub struct Caves {
+    plan: Arc<CavePlan>,
+    model: Arc<dyn WorldModel>,
+}
+
+impl Caves {
+    /// The plan `plan` on `model`.
+    pub fn on(plan: Arc<CavePlan>, model: Arc<dyn WorldModel>) -> Self {
+        Self { plan, model }
+    }
+
+    /// The plan.
+    pub fn plan(&self) -> &Arc<CavePlan> {
+        &self.plan
+    }
+
+    /// The caverns reaching into the columns `area` ([`CavePlan::caves_in`]).
+    pub fn caves_in(&self, area: [i32; 4], out: &mut Vec<Sited>) {
+        self.plan.caves_in(&*self.model, area, out);
+    }
+
+    /// The provinces at `(x, z)` ([`CavePlan::province`]).
+    pub fn province(&self, x: i32, z: i32) -> ProvinceMix {
+        self.plan.province(&*self.model, x, z)
+    }
+
+    /// Whether the spawn may lie at `(x, z)` ([`CavePlan::spawn`]).
+    pub fn spawn(&self, x: i32, z: i32) -> bool {
+        self.plan.spawn(&*self.model, x, z)
+    }
+}
+
+/// `v` moved by `by` blocks (at most a cell).
+fn offset(v: i32, by: f64) -> i32 {
+    #[expect(clippy::cast_possible_truncation, reason = "at most a cell, an i32")]
+    let by = by.round() as i32;
+    v.saturating_add(by)
+}
+
+/// The parity class of cell `(cx, cz)`: neighbouring cells never share one.
+const fn parity(cx: i32, cz: i32) -> i32 {
+    (cx & 1) + 2 * (cz & 1)
+}
+
+#[cfg(test)]
+mod tests;

@@ -262,7 +262,13 @@ fn spawn(args: &Args) -> Result<(), Error> {
     let wonders = wonders(args, &model, seed)?;
     let rules = config(args)?.section::<soulgen_world::spawn::SpawnConfig>()?;
     let wonders = wonders.any().then_some(&wonders);
-    let Some([x, y, z]) = soulgen_world::spawn::find(model.as_ref(), &rules, wonders) else {
+    let plan = soulgen_world::cave_plan(&config(args)?, soulgen_core::seed::WorldSeed::new(seed))?;
+    let caves = plan
+        .any()
+        .then(|| soulgen_world::caves::Caves::on(std::sync::Arc::new(plan), model.clone()));
+    let Some([x, y, z]) =
+        soulgen_world::spawn::find(model.as_ref(), &rules, wonders, caves.as_ref())
+    else {
         println!("seed {seed}: no fitting land within the search; the server searches around 0, 0");
         return Ok(());
     };
@@ -416,6 +422,16 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
     } else {
         None
     };
+    let caves = if maps.contains(&fields::Map::Caves) {
+        let plan =
+            soulgen_world::cave_plan(&config(args)?, soulgen_core::seed::WorldSeed::new(seed))?;
+        Some(soulgen_world::caves::Caves::on(
+            std::sync::Arc::new(plan),
+            model.clone(),
+        ))
+    } else {
+        None
+    };
     let request = fields::Request {
         area,
         blocks_per_pixel,
@@ -431,6 +447,7 @@ fn render_fields(args: &Args, threads: usize) -> Result<String, Error> {
         ),
         table: table.as_ref(),
         wonders: wonders.as_ref(),
+        caves: caves.as_ref(),
     };
     let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
     fields::render(model.as_ref(), &request, &dir)?;

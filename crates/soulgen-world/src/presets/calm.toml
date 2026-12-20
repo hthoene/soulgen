@@ -58,3 +58,14 @@ glades = 0.3
 [surface.materials]
 vivid_strata = 0.15
 glaciers = 0.35
+
+# A natural, regional underground: fantasy caverns are off with [fantasy], natural highlights
+# at about half frequency, provinces at half strength.
+[caves.highlight]
+fill = 0.4
+
+[caves.legendary]
+fill = 0.45
+
+[caves.provinces]
+strength = 0.5

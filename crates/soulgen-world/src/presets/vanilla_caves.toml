@@ -1,0 +1,5 @@
+# vanilla_caves: SoulGen's surface over Vanilla's underground, for servers that want exactly
+# that.
+
+[caves]
+enabled = false

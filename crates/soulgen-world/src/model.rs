@@ -30,6 +30,9 @@ use crate::{climate, continents};
 /// The Overworld's sea level, until the host tells it (ROADMAP S6).
 pub const SEA_LEVEL: i32 = 63;
 
+/// The Overworld's lowest block, until the host tells it (ROADMAP S6).
+pub const MIN_Y: i32 = -64;
+
 /// Fields that need the landforms and hydrology; of the climate fields only the ridges do
 /// (rivers lower them).
 const SHAPED: FieldSet = FieldSet::of(&[

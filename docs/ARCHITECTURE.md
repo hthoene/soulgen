@@ -335,6 +335,5 @@ All are merged: SoulGen builds against Soulshale `dev` (pinned in `Cargo.lock`, 
 `soulshale.slots` 1.12) until a Soulshale release after 0.1.0-beta.34 has them. While a PR
 SoulGen needs is open, the dependency points at a Soulshale branch merging the open PR
 branches into `dev` instead, so SoulGen never waits for a merge.
-Open now: the cave API of `docs/design/caves.md` (A1 wrapping density functions, A2 aquifer
-targets, A3 structure boxes in the terrain steps, A4 carver rules; Soulshale PRs #48 to #51), so
-SoulGen pins `soulgen-cave-api` (`soulshale.slots` 1.13).
+Open now: cheaper block copies between chunks and plugin generators (Soulshale PR #55, host
+only), so SoulGen pins `plugin-hook-block-copies` (`dev` plus that PR, `soulshale.slots` 1.13).

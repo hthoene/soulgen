@@ -90,6 +90,17 @@ server refuses to load the plugin.
 3. Start the server with a new world. The generator only matters when a world is created; an
    existing world keeps the generator it was made with.
 
+### Recommended
+
+SoulGen's landscapes are made to be seen from afar. For the best experience:
+
+- **[Soulshale Distant](https://github.com/hthoene/soulshale-distant):** the Soulshale plugin that
+  sends far-away terrain to players with the [Distant Horizons](https://modrinth.com/mod/distanthorizons) mod, so
+  they see mountains, rivers and highlights far beyond the normal view distance.
+- **[Complementary Reimagined](https://modrinth.com/shader/complementary-reimagined):** a client
+  shader pack (via [Iris](https://modrinth.com/mod/iris)) that brings out the light, water and
+  colours of the terrain.
+
 ## Configuration
 
 A world takes the built-in preset named in its generator (`default` or `calm`). To change it,

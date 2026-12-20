@@ -4,7 +4,9 @@
 //! no water runs out of its body when the chunk first ticks: no water walls, no sheets.
 //!
 //! Kept as they are: a lone source with no water beside it (a Vanilla spring, meant to flow),
-//! flowing and falling water (falls), the air of structures, and water's open surface.
+//! flowing and falling water (falls), the air of structures, water's open surface, and the air
+//! beside that surface above lower water: where a river steps down over rapids or a waterfall,
+//! its surface flows over the lip into the water below.
 
 use soulgen_core::block::{BlockId, Resolver};
 use soulgen_core::chunk::ChunkData;
@@ -82,6 +84,30 @@ impl SpillSeal {
                 .any(|&(dx, dy, dz)| at(x + dx, y + dy, z + dz) == Some(self.water))
     }
 
+    /// Whether the air at `(x, y, z)` of the area lets the surface water beside it at `(wx, y,
+    /// wz)` (open above) flow over: the first block below the air that is not open is still
+    /// water, which the flow falls into.
+    fn falls_over(
+        &self,
+        chunk: &ChunkData<'_>,
+        (x, y, z): (usize, i32, usize),
+        wx: i32,
+        wz: i32,
+    ) -> bool {
+        let surface = usize::try_from(wx)
+            .ok()
+            .zip(usize::try_from(wz).ok())
+            .is_some_and(|(wx, wz)| self.open(chunk.get(wx, y + 1, wz)));
+        if !surface {
+            return false;
+        }
+        let mut below = y - 1;
+        while self.open(chunk.get(x, below, z)) {
+            below -= 1;
+        }
+        chunk.get(x, below, z) == Some(self.water)
+    }
+
     /// The rock beside `(x, y, z)` of the area (below first), or stone.
     fn rock_near(&self, chunk: &ChunkData<'_>, x: usize, y: i32, z: usize) -> BlockId {
         [(0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)]
@@ -110,7 +136,8 @@ impl Hook for SpillSeal {
     }
 
     /// Walks the layers that hold water in or next to the chunk: each block of air of the chunk
-    /// with still water of a body beside or above it turns to rock.
+    /// with still water of a body beside or above it turns to rock, unless that water flows
+    /// over into lower water ([`Self::falls_over`]).
     fn run(&self, chunk: &mut ChunkData<'_>) {
         let w = chunk.width();
         if w < 48 {
@@ -147,9 +174,11 @@ impl Hook for SpillSeal {
                         continue;
                     }
                     let (ix, iz) = (i32::try_from(x).unwrap_or(0), i32::try_from(z).unwrap_or(0));
-                    let spills = FROM
-                        .iter()
-                        .any(|&(dx, dy, dz)| self.body(chunk, ix + dx, y + dy, iz + dz));
+                    let spills = FROM.iter().any(|&(dx, dy, dz)| {
+                        let (wx, wz) = (ix + dx, iz + dz);
+                        self.body(chunk, wx, y + dy, wz)
+                            && (dy != 0 || !self.falls_over(chunk, (x, y, z), wx, wz))
+                    });
                     if spills && !Self::in_structure(chunk, ax + ix, y, az + iz) {
                         let rock = self.rock_near(chunk, x, y, z);
                         chunk.set(x, y, z, rock);

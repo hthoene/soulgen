@@ -4,11 +4,12 @@
 //! wall becomes a row of plane facets, one per lattice cell, its flutes evenly spaced and
 //! equally deep, its top edge sharp. This hook reshapes the faces of such walls, whichever
 //! landform raised them: each block of a face takes the ground of the wall a few blocks in or
-//! out of it ([`REACH`]), by multi-scale noise. Buttresses and recesses stand along the wall,
-//! narrow gullies cut into it, rock bands stick out as ledges or weather back, the face turns
-//! gentler or steeper along the wall and its foot bulges out in slumps. Now and then ledge
-//! paths run across a wall, benches with a flat tread and headroom above it, descending where
-//! the wall runs across their dip: ways down a cliff that is otherwise too steep to walk.
+//! out of it ([`REACH`]), by multi-scale noise. Broad buttresses and recesses stand along the
+//! wall, now and then a narrow gully cuts into it, a few rock bands stick out as ledges, the
+//! face turns gentler or steeper along the wall and its foot bulges out in slumps. Now and
+//! then ledge paths run across a wall, benches with a flat tread and headroom above it,
+//! descending where the wall runs across their dip: ways down a cliff that is otherwise too
+//! steep to walk.
 //!
 //! What the hook places is the wall's own rock moved a few blocks, so the surface rules paint
 //! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Right
@@ -307,10 +308,12 @@ impl Faces {
             fz + 9.0 * self.noise2(WARP_Z, fx, fz, 45.0),
         ];
         let [wx, wz] = warped;
-        // Gullies along the zero lines of a noise: narrow, irregularly spaced, at any angle.
-        let gully = 1.0 - smoothstep(0.0, 0.09, self.noise2(GULLY, wx, wz, 70.0).abs());
-        let shift = 2.0 * self.noise2(BUTTRESS, wx, wz, 30.0)
-            + 0.8 * self.noise2(BUTTRESS_FINE, wx, wz, 13.0)
+        // Gullies along the zero lines of a noise: narrow, irregularly spaced, at any angle,
+        // now and then.
+        let gully = 1.0 - smoothstep(0.0, 0.09, self.noise2(GULLY, wx, wz, 95.0).abs());
+        // Broad buttresses and recesses: long coherent faces with only a faint finer relief.
+        let shift = 2.2 * self.noise2(BUTTRESS, wx, wz, 48.0)
+            + 0.35 * self.noise2(BUTTRESS_FINE, wx, wz, 20.0)
             + 3.5 * gully;
         let path = (self.noise2(PATH_ZONE, fx, fz, 240.0) > self.paths).then(|| {
             // The planes only bend and shift over long distances: across the few blocks of a
@@ -343,7 +346,7 @@ impl Faces {
             warped,
             shift,
             tilt: 1.6 * self.noise2(TILT, wx, wz, 80.0),
-            slump: 0.5 + 0.5 * self.noise2(SLUMP, fx, fz, 24.0),
+            slump: 0.5 + 0.5 * self.noise2(SLUMP, fx, fz, 40.0),
             path,
         })
     }
@@ -353,12 +356,14 @@ impl Faces {
     fn shift(&self, c: &Column, y: f64) -> f64 {
         let [wx, wz] = c.warped;
         let f = ((y - c.foot) / (c.top - c.foot).max(1.0)).clamp(0.0, 1.0);
-        // Rock bands: a band noise sharpened to flat-topped ledges and recesses.
-        let bands = (5.0 * (gradient3(self.seeds[BANDS], wx / 40.0, y / 6.5, wz / 40.0) - 0.1))
-            .clamp(-1.0, 1.0);
-        let rough = 0.9 * gradient3(self.seeds[ROUGH], c.x / 3.7, y / 4.3, c.z / 3.7);
+        // Rock bands: the crests of a band noise sharpened to a few flat-topped ledges, far
+        // apart up the wall and running long along it.
+        let bands = (4.0 * (gradient3(self.seeds[BANDS], wx / 90.0, y / 11.0, wz / 90.0) - 0.25))
+            .clamp(0.0, 1.0);
+        // A faint grain, in patches of a few blocks rather than single blocks.
+        let rough = 0.3 * gradient3(self.seeds[ROUGH], c.x / 6.0, y / 5.5, c.z / 6.0);
         let slump = 2.5 * c.slump * (1.0 - f / 0.3).max(0.0);
-        (c.shift + c.tilt * (2.0 * f - 1.0) - 1.5 * bands + rough - slump) * self.relief
+        (c.shift + c.tilt * (2.0 * f - 1.0) - 1.8 * bands + rough - slump) * self.relief
     }
 
     /// The level of the ledge path of column `c` on plane `k` (in spacings above `path`'s), and

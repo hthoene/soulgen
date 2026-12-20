@@ -8,13 +8,16 @@
 //!   ones, positive closes them): labyrinths get more winding passages, cavern countries and
 //!   quiet rock fewer;
 //! - **rooms**: the entrances take an air field of their own (`min`), big flat halls from a
-//!   low noise where it is highest, covering a share of the province's rock: cavern
-//!   countries get many, karst and volcanic land some, quiet rock none;
+//!   low noise where it is highest, covering a share of the rock inside the province's hall
+//!   districts: patches of a few hundred blocks where a broad noise is highest, so halls
+//!   gather in some places and leave others without any. Cavern countries lie mostly in
+//!   districts, karst and volcanic land partly, the other characters seldom, quiet rock never;
 //! - **floods**: the aquifers' floodedness rises in drowned provinces and karst, so more of
 //!   their passages lie under water, and falls in dry sandstone and volcanic land;
 //! - **fill**: the pillars take a rock field of their own (`max`), solid where a noise is
 //!   highest, covering a share of the rock: quiet rock fills most of Vanilla's caves, so long
-//!   quiet stretches remain; labyrinths fill some of the cheese, leaving passages.
+//!   quiet stretches remain; labyrinths fill some of the cheese, leaving passages. Hall
+//!   districts keep their halls open: the fill fades out where they begin.
 //!
 //! Each character's values blend over the provinces' borders and scale with the provinces'
 //! strength; the configured cave volume scales rooms up and fill down. Rooms and fill keep off
@@ -40,32 +43,49 @@ pub const NOODLE: usize = 0;
 pub const SPAGHETTI: usize = 1;
 /// [`Modulation`]: the offset on the entrances.
 pub const ENTRANCES: usize = 2;
-/// [`Modulation`]: the share of rock the rooms take.
+/// [`Modulation`]: the share of rock the rooms take (inside hall districts).
 pub const ROOMS: usize = 3;
 /// [`Modulation`]: the share of rock the fill closes.
 pub const FILL: usize = 4;
 /// [`Modulation`]: the offset on the aquifers' floodedness (positive: more cells flooded).
 pub const FLOOD: usize = 5;
 
-/// Each character's [`Modulation`], by [`Character::ALL`].
+/// Each character's [`Modulation`], by [`Character::ALL`]; its rooms apply inside its hall
+/// districts ([`DISTRICTS`]).
 const PROFILES: [Modulation; 8] = [
     // Labyrinth: more and wider spaghetti and noodles, much of the cheese filled.
-    [-0.012, -0.04, -0.03, 0.0, 0.45, 0.0],
+    [-0.012, -0.04, -0.03, 0.3, 0.45, 0.0],
     // Cavern country: big halls instead of passages.
-    [0.06, 0.1, 0.08, 0.2, 0.0, 0.0],
+    [0.06, 0.1, 0.08, 0.3, 0.3, 0.0],
     // Karst: galleries, a few halls, wetter.
-    [-0.006, -0.02, -0.02, 0.01, 0.1, 0.1],
+    [-0.006, -0.02, -0.02, 0.3, 0.1, 0.1],
     // Drowned: Vanilla's mix, a little quieter, more of it under water.
-    [0.0, 0.0, 0.0, 0.0, 0.2, 0.3],
+    [0.0, 0.0, 0.0, 0.3, 0.2, 0.3],
     // Volcanic: some halls, fewer noodles, dry.
-    [0.015, 0.02, 0.0, 0.03, 0.1, -0.3],
+    [0.015, 0.02, 0.0, 0.3, 0.1, -0.3],
     // Frozen: fewer, quieter caves.
-    [0.01, 0.02, 0.0, 0.0, 0.25, 0.0],
+    [0.01, 0.02, 0.0, 0.3, 0.25, 0.0],
     // Sandstone: dry, some passages.
-    [0.0, -0.01, 0.0, 0.0, 0.2, -0.3],
+    [0.0, -0.01, 0.0, 0.3, 0.2, -0.3],
     // Quiet rock: few caves (×0.4).
     [0.05, 0.1, 0.1, 0.0, 0.6, 0.0],
 ];
+
+/// The share of each character's land its hall districts cover, by [`Character::ALL`].
+const DISTRICTS: [f32; 8] = [0.05, 0.9, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
+/// Hall districts: wavelength of the largest octave in blocks and octaves (flat: a map).
+const DISTRICT_NOISE: (f64, u8, f64) = (560.0, 3, 0.0);
+/// Sulfur springs: wavelength of the largest octave in blocks and octaves of the noise whose
+/// highest spots let a sulfur province's caves come up to the ground (flat: a map).
+const SPRING_NOISE: (f64, u8, f64) = (160.0, 3, 0.0);
+/// The share of a sulfur province's land its springs cover.
+const SPRING_SHARE: f32 = 0.05;
+/// Blocks above the ground the cave level rises at a spring's heart: the biome table's depth
+/// input on the ground reaches 0.3 there, inside the band of its cave biomes.
+const SPRING_LIFT: f32 = 40.0;
+/// The share of a district at its heart, where its rooms take their full share; they fade in
+/// from its edge.
+const DISTRICT_CORE: f32 = 0.95;
 
 /// Blocks below the ground where rooms and fill stop: the ground and its mouths stay Vanilla's.
 pub const ROOF_BLOCKS: f32 = 20.0;
@@ -134,9 +154,24 @@ impl Shares {
         self.sorted.get(i).copied().unwrap_or(f32::INFINITY)
     }
 
+    /// The noise at `(x, y, z)`.
+    fn sample(&self, x: f64, y: f64, z: f64) -> f32 {
+        crate::to_f32(self.noise.sample3(x, y * self.flatten, z))
+    }
+
     /// How far the noise at `(x, y, z)` lies above the threshold of `share`.
     fn above(&self, x: f64, y: f64, z: f64, share: f32) -> f32 {
-        crate::to_f32(self.noise.sample3(x, y * self.flatten, z)) - self.threshold(share)
+        self.sample(x, y, z) - self.threshold(share)
+    }
+
+    /// How far a noise `value` lies inside the part `share` of the volume covers: 0 outside, 1
+    /// in its inner [`DISTRICT_CORE`], between at its edge.
+    fn inside(&self, value: f32, share: f32) -> f32 {
+        if share <= 0.0 {
+            return 0.0;
+        }
+        let (edge, core) = (self.threshold(share), self.threshold(share * DISTRICT_CORE));
+        ((value - edge) / (core - edge).max(f32::EPSILON)).clamp(0.0, 1.0)
     }
 }
 
@@ -149,6 +184,8 @@ pub struct CaveCharacter {
     biome_factors: Option<[f64; 4]>,
     rooms: Shares,
     fill: Shares,
+    districts: Shares,
+    springs: Shares,
     min_y: f32,
     lined: bool,
 }
@@ -181,6 +218,8 @@ impl CaveCharacter {
             biome_factors: config.biomes.enabled.then(|| config.biomes.factors()),
             rooms: Shares::new(mix64(seed.derive("caves.rooms")), ROOM_NOISE),
             fill: Shares::new(mix64(seed.derive("caves.fill")), FILL_NOISE),
+            districts: Shares::new(mix64(seed.derive("caves.districts")), DISTRICT_NOISE),
+            springs: Shares::new(mix64(seed.derive("caves.springs")), SPRING_NOISE),
             min_y: crate::as_f32(min_y),
             lined: config.materials,
         })
@@ -196,11 +235,21 @@ impl CaveCharacter {
     pub fn at(&self, model: &dyn WorldModel, x: i32, z: i32) -> (Modulation, CaveBiome) {
         let located = self.provinces.locate(model, x, z);
         let (mix, character, hash) = (located.mix, located.character, located.hash);
+        let district = self.districts.sample(f64::from(x), 0.0, f64::from(z));
         let mut modulation = [0.0; 6];
         for c in Character::ALL {
             let w = mix.weight(c) * self.strength;
-            for (m, p) in modulation.iter_mut().zip(PROFILES[c as usize]) {
-                *m += w * p;
+            if w <= 0.0 {
+                continue;
+            }
+            let inside = self.districts.inside(district, DISTRICTS[c as usize]);
+            for (k, (m, p)) in modulation.iter_mut().zip(PROFILES[c as usize]).enumerate() {
+                let share = match k {
+                    ROOMS => inside,
+                    FILL => 1.0 - inside,
+                    _ => 1.0,
+                };
+                *m += w * p * share;
             }
         }
         modulation[ROOMS] *= self.volume;
@@ -209,6 +258,23 @@ impl CaveCharacter {
             .biome_factors
             .map_or(CaveBiome::Surface, |f| biomes::draw(f, character, hash));
         (modulation, biome)
+    }
+
+    /// The cave level ([`crate::depth`]) at `(x, z)` below a province with cave biome `biome`,
+    /// the ground at `height`: `level`, but lifted above the ground in the springs of sulfur
+    /// provinces, so their sulfur caves come up to the daylight in a few ragged patches, as
+    /// Vanilla's cave biomes do in places, with the grass and sand that grow there.
+    pub fn level(&self, biome: CaveBiome, [x, z]: [i32; 2], height: f32, level: f32) -> f32 {
+        if biome != CaveBiome::Sulfur {
+            return level;
+        }
+        let spring = self.springs.sample(f64::from(x), 0.0, f64::from(z));
+        let inside = self.springs.inside(spring, SPRING_SHARE);
+        if inside > 0.0 {
+            level.max(height + SPRING_LIFT * inside)
+        } else {
+            level
+        }
     }
 
     /// The shares of the provinces at `(x, z)` whose caves are lined with their own rock, by
@@ -287,5 +353,24 @@ mod tests {
         assert_eq!(character.fade(0.0, 80.0), Some(1.0));
         assert!(character.room([0.0, 0.0, 0.0], 0.5).is_some());
         assert!(character.room([0.0, 0.0, 0.0], 0.0).is_none());
+    }
+
+    /// Sulfur caves come up to the ground in a few springs; other cave biomes keep the level.
+    #[test]
+    fn sulfur_springs_reach_the_ground() {
+        let character =
+            CaveCharacter::new(&CavesConfig::default(), WorldSeed::new(1), -64).unwrap();
+        let mut lifted = 0;
+        for i in 0..10_000 {
+            let at = [i % 100 * 16, i / 100 * 16];
+            assert_eq!(character.level(CaveBiome::Lush, at, 80.0, 50.0), 50.0);
+            if character.level(CaveBiome::Sulfur, at, 80.0, 50.0) > 80.0 + 0.2 * 128.0 {
+                lifted += 1;
+            }
+        }
+        assert!(
+            (100..1000).contains(&lifted),
+            "{lifted} of 10000 in springs"
+        );
     }
 }

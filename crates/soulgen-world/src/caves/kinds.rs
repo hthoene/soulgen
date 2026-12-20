@@ -9,7 +9,7 @@
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 
-use super::{CavesConfig, caverns, highlights, life};
+use super::{CavesConfig, caverns, highlights, life, water};
 use crate::wonders::KindOptions;
 
 /// One registered kind: its options in the configuration and the kind.
@@ -22,7 +22,7 @@ pub(super) struct Entry {
 }
 
 /// Every built-in kind; their indices are the kinds of [`soulgen_core::cave::Cavern`].
-pub(super) const REGISTRY: [Entry; 22] = [
+pub(super) const REGISTRY: [Entry; 23] = [
     Entry {
         options: |c| &c.great_halls,
         kind: &caverns::GREAT_HALLS,
@@ -37,7 +37,7 @@ pub(super) const REGISTRY: [Entry; 22] = [
     },
     Entry {
         options: |c| &c.underground_lakes,
-        kind: &UNDERGROUND_LAKES,
+        kind: &water::UNDERGROUND_LAKES,
     },
     Entry {
         options: |c| &c.lava_lakes,
@@ -110,6 +110,10 @@ pub(super) const REGISTRY: [Entry; 22] = [
     Entry {
         options: |c| &c.steam_grottos,
         kind: &highlights::STEAM_GROTTOS,
+    },
+    Entry {
+        options: |c| &c.underground_rivers,
+        kind: &water::UNDERGROUND_RIVERS,
     },
 ];
 
@@ -231,6 +235,18 @@ pub(super) const UNDERGROUND_LAKES: Profile = Profile {
     landforms: &[],
     height: 0.4,
     radius: 0.6,
+};
+/// C10: rivers 200–800 long in galleries of the upper caves; in karst and drowned provinces.
+pub(super) const UNDERGROUND_RIVERS: Profile = Profile {
+    name: "underground_rivers",
+    tier: CaveTier::Highlight,
+    fantasy: false,
+    sizes: (200, 800),
+    layers: &[CaveLayer::Upper],
+    provinces: [0.25, 0.15, 1.0, 1.0, 0.0, 0.15, 0.05, 0.0],
+    landforms: &[],
+    height: 0.03,
+    radius: 0.55,
 };
 /// C13: lava lakes 20–100 across deep down; in volcanic provinces, rare elsewhere.
 pub(super) const LAVA_LAKES: Profile = Profile {

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cave_life;
+mod cave_water;
 mod cave_wonders;
 pub mod caves;
 pub mod climate;
@@ -191,7 +192,8 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities and its cave life added as hooks.
+/// caverns carved through `pipeline`'s densities, its water, cave life and wonders added as
+/// hooks, and last the seal keeping every water from spilling.
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -203,6 +205,14 @@ fn caves(
         .section::<caves::CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let plan = Arc::new(cave_plan(config, seed)?);
+    if let Some(hook) = cave_water::build(
+        plan.clone(),
+        seed.derive("caves.water"),
+        resolver,
+        model.clone(),
+    )? {
+        pipeline.add_hook(hook);
+    }
     for hook in cave_life::build(config, seed, resolver, model.clone(), plan.clone())? {
         pipeline.add_hook(hook);
     }
@@ -221,6 +231,8 @@ fn caves(
     for density in caves.iter().flat_map(caves::densities) {
         pipeline.add_density(density);
     }
+    // Last of all hooks: no water spills, whatever placed it.
+    pipeline.add_hook(Box::new(cave_water::SpillSeal::new(resolver)?));
     Ok(caves)
 }
 

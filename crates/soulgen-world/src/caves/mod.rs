@@ -27,6 +27,7 @@ mod kinds;
 mod life;
 mod provinces;
 mod underground;
+mod water;
 
 use std::sync::Arc;
 
@@ -169,10 +170,7 @@ soulgen_config::options! {
         pub mountain_halls: KindOptions = built(50, 120, 2.0);
         /// Underground lakes (natural, highlight): still lakes on cavern floors; size: the
         /// width.
-        pub underground_lakes: KindOptions = KindOptions {
-            frequency: 1.5,
-            ..kind(20, 80)
-        };
+        pub underground_lakes: KindOptions = built(20, 80, 1.5);
         /// Lava lakes (natural, highlight): halls deep down whose floor holds a lava lake
         /// with basalt and blackstone shores; size: the width of the hall.
         pub lava_lakes: KindOptions = built(30, 100, 1.0);
@@ -228,6 +226,10 @@ soulgen_config::options! {
         /// Steam grottos (fantasy, highlight): halls in volcanic provinces whose floor steps
         /// down in calcite sinter with warm pools over magma; size: the width.
         pub steam_grottos: KindOptions = built(30, 60, 0.6);
+        /// Underground rivers (natural, highlight): galleries whose water steps down in small
+        /// falls, banks to walk on; in karst now and then from a ponor to a resurgence; size:
+        /// the length.
+        pub underground_rivers: KindOptions = built(200, 800, 1.5);
         /// Pocket dressing: the small sights of every cave.
         pub dressing: DressingOptions = DressingOptions::default();
     }

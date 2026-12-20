@@ -241,6 +241,22 @@ pub trait CavernShape: Send + Sync + fmt::Debug {
     fn pool(&self, _x: f64, _z: f64) -> Option<(f32, f32)> {
         None
     }
+    /// Whether its pools hold lava; otherwise water.
+    fn lava(&self) -> bool {
+        false
+    }
+    /// Adds the falls pouring into its pools from the roof to `out`.
+    fn falls(&self, _out: &mut Vec<Fall>) {}
+}
+
+/// A narrow fall of water into a cavern's pool: a source set into the roof straight above the
+/// pool at `(x, z)` (its first solid block above the water), falling one block wide into it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fall {
+    /// Block X of its column.
+    pub x: i32,
+    /// Block Z of its column.
+    pub z: i32,
 }
 
 /// Where a cavern opens to the sky: a light shaft, a mouth, a sinkhole.

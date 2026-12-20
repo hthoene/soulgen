@@ -71,10 +71,9 @@ impl Config {
     /// The typed section `S`; its defaults if the configuration lacks it.
     pub fn section<S: Section>(&self) -> Result<S, ConfigError> {
         match self.table.get(S::NAME) {
-            Some(value) => value
-                .clone()
-                .try_into()
-                .map_err(|e| ConfigError(vec![format!("{}: {}", S::NAME, e.message())])),
+            Some(value) => deserialize::<S>(value.clone()).map_err(|e| {
+                ConfigError(vec![format!("{}: {}", S::NAME, e.into_inner().message())])
+            }),
             None => Ok(S::default()),
         }
     }
@@ -83,6 +82,14 @@ impl Config {
     pub fn to_toml(&self) -> String {
         toml::to_string(&self.table).unwrap_or_default()
     }
+}
+
+/// Section `S` from `value`, noting the path to a failing option. Every read of a section goes
+/// through this one deserializer: each further one would compile all sections' serde code again.
+fn deserialize<S: Section>(
+    value: toml::Value,
+) -> Result<S, serde_path_to_error::Error<toml::de::Error>> {
+    serde_path_to_error::deserialize(value)
 }
 
 impl Schema {
@@ -99,7 +106,7 @@ impl Schema {
             doc: S::DOC,
             defaults: || toml::Value::try_from(S::default()).map_err(|e| e.to_string()),
             parse: |value, origin, problems| {
-                if let Err(e) = serde_path_to_error::deserialize::<_, S>(value) {
+                if let Err(e) = deserialize::<S>(value) {
                     let path = e.path().to_string();
                     let at = if path == "." {
                         S::NAME.to_owned()
@@ -109,12 +116,12 @@ impl Schema {
                     problems.push(&format!("{origin}{at}"), e.into_inner().message());
                 }
             },
-            check: |value, problems| match value.try_into::<S>() {
+            check: |value, problems| match deserialize::<S>(value) {
                 Ok(section) => {
                     section.check(S::NAME, problems);
                     section.rules(problems);
                 }
-                Err(e) => problems.push(S::NAME, e.message()),
+                Err(e) => problems.push(S::NAME, e.into_inner().message()),
             },
             reference: |out| S::reference(S::NAME, out),
         });

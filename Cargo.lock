@@ -372,17 +372,17 @@ dependencies = [
 [[package]]
 name = "soulshale-abi"
 version = "0.1.0-beta.35"
-source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#187b1da3ce0d86c8ce830b1eba04c424d1dca6a2"
+source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#3975273e56438357a5766dfb43e9ba5acca6038a"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#187b1da3ce0d86c8ce830b1eba04c424d1dca6a2"
+source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#3975273e56438357a5766dfb43e9ba5acca6038a"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#187b1da3ce0d86c8ce830b1eba04c424d1dca6a2"
+source = "git+https://github.com/hthoene/soulshale.git?branch=plugin-hook-block-copies#3975273e56438357a5766dfb43e9ba5acca6038a"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

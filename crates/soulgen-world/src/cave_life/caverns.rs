@@ -44,7 +44,7 @@ impl Caverns for CavePlan {
 }
 
 /// Blocks between the cells of the grids mushrooms and columns stand in.
-const MUSHROOM_SPACING: i32 = 17;
+const MUSHROOM_SPACING: i32 = 12;
 const COLUMN_SPACING: i32 = 13;
 /// The heights of giant mushrooms, and the room they keep under the ceiling.
 const MUSHROOM_HEIGHTS: (i32, i32) = (10, 30);
@@ -335,7 +335,7 @@ fn span(s: &Sited, x: i32, z: i32) -> Option<(i32, i32)> {
 /// A giant mushroom of cavern `s` at `(x, z)` from hash `h`, if it has room there.
 fn mushroom(s: &Sited, [x, z]: [i32; 2], h: u64, found: &mut dyn FnMut(Object)) {
     let mut rng = Rng::new(h);
-    if !rng.chance(0.8) {
+    if !rng.chance(0.85) {
         return;
     }
     let Some((floor, ceiling)) = span(s, x, z) else {

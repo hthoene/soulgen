@@ -2657,7 +2657,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.mushroom_caverns.frequency`
 
@@ -2665,7 +2665,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.mushroom_caverns.min_size`
 
@@ -2690,7 +2690,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.dripstone_cathedrals.frequency`
 
@@ -2698,7 +2698,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.dripstone_cathedrals.min_size`
 

@@ -23,6 +23,7 @@
 mod caverns;
 mod density;
 mod kinds;
+mod life;
 mod provinces;
 mod underground;
 
@@ -177,10 +178,10 @@ soulgen_config::options! {
         pub crystal_caverns: KindOptions = kind(30, 80);
         /// Giant mushroom caverns (fantasy, highlight): halls of giant mushrooms; size: the
         /// width.
-        pub mushroom_caverns: KindOptions = kind(50, 120);
+        pub mushroom_caverns: KindOptions = built(50, 120, 1.5);
         /// Dripstone cathedrals (natural, highlight): dripstone caves with giant columns;
         /// size: the width.
-        pub dripstone_cathedrals: KindOptions = kind(40, 100);
+        pub dripstone_cathedrals: KindOptions = built(40, 100, 2.0);
         /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
         /// surface; size: the depth.
         pub shafts: KindOptions = built(20, 60, 0.5);

@@ -2668,7 +2668,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.mushroom_caverns.frequency`
 
@@ -2676,7 +2676,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `1.5`, range `0.0..=10.0`.
 
 ### `caves.mushroom_caverns.min_size`
 
@@ -2701,7 +2701,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.dripstone_cathedrals.frequency`
 
@@ -2709,7 +2709,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.dripstone_cathedrals.min_size`
 
@@ -3150,6 +3150,46 @@ Type `i32`, default `30`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.dressing`
+
+Pocket dressing: the small sights of every cave.
+
+Table (`DressingOptions`).
+
+### `caves.dressing.enabled`
+
+Whether caves get dressed at all.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.density`
+
+How richly, `0..=3`: 1 gives a small sight about every 30–60 blocks of passage,
+0 leaves Vanilla's caves bare. Regions vary around it.
+
+Type `f64`, default `1.0`, range `0.0..=3.0`.
+
+### `caves.dressing.puddles`
+
+Whether moss patches and rimstone get small pools of water, one block deep and
+closed on all sides.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.root_ceilings`
+
+Whether the ceilings of caves near the surface under forests turn to rooted dirt
+with hanging roots.
+
+Type `bool`, default `true`.
+
+### `caves.dressing.gardens`
+
+Whether lush gardens (moss lawns, azaleas leaning to the light, dripleaf, cave
+vines) grow under the light shafts of caverns.
+
+Type `bool`, default `true`.
 
 ## `[surface]`
 

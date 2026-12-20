@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod cave_wonders;
+pub mod cave_life;
 pub mod caves;
 pub mod climate;
 pub mod config;
@@ -190,7 +191,7 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities.
+/// caverns carved through `pipeline`'s densities and its cave life added as hooks.
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -202,6 +203,9 @@ fn caves(
         .section::<caves::CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
     let plan = Arc::new(cave_plan(config, seed)?);
+    for hook in cave_life::build(config, seed, resolver, model.clone(), plan.clone())? {
+        pipeline.add_hook(hook);
+    }
     if let Some(hook) = cave_wonders::build(
         plan.clone(),
         options.hide_exposed_diamonds,

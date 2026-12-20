@@ -9,7 +9,7 @@
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Character, ProvinceMix};
 use soulgen_core::field::ColumnSample;
 
-use super::{CavesConfig, caverns, highlights};
+use super::{CavesConfig, caverns, highlights, life};
 use crate::wonders::KindOptions;
 
 /// One registered kind: its options in the configuration and the kind.
@@ -53,11 +53,11 @@ pub(super) const REGISTRY: [Entry; 22] = [
     },
     Entry {
         options: |c| &c.mushroom_caverns,
-        kind: &MUSHROOM_CAVERNS,
+        kind: &life::MUSHROOM_CAVERNS,
     },
     Entry {
         options: |c| &c.dripstone_cathedrals,
-        kind: &DRIPSTONE_CATHEDRALS,
+        kind: &life::DRIPSTONE_CATHEDRALS,
     },
     Entry {
         options: |c| &c.shafts,

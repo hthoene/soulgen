@@ -24,6 +24,7 @@ mod caverns;
 mod density;
 mod highlights;
 mod kinds;
+mod life;
 mod provinces;
 mod underground;
 
@@ -37,6 +38,7 @@ use soulgen_core::seed::WorldSeed;
 use soulgen_core::wonder_grid::{Candidate, WonderGrid};
 use soulgen_noise::hash::{self, mix64};
 
+use crate::cave_life::DressingOptions;
 use crate::fantasy::FantasyConfig;
 use crate::wonders::{KindOptions, TierOptions};
 use provinces::{CLIMATE, Provinces, pick};
@@ -184,10 +186,10 @@ soulgen_config::options! {
         pub crystal_caverns: KindOptions = built(30, 80, 1.0);
         /// Giant mushroom caverns (fantasy, highlight): halls of giant mushrooms; size: the
         /// width.
-        pub mushroom_caverns: KindOptions = kind(50, 120);
+        pub mushroom_caverns: KindOptions = built(50, 120, 1.5);
         /// Dripstone cathedrals (natural, highlight): dripstone caves with giant columns;
         /// size: the width.
-        pub dripstone_cathedrals: KindOptions = kind(40, 100);
+        pub dripstone_cathedrals: KindOptions = built(40, 100, 2.0);
         /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
         /// surface; size: the depth.
         pub shafts: KindOptions = built(20, 60, 0.5);
@@ -226,6 +228,8 @@ soulgen_config::options! {
         /// Steam grottos (fantasy, highlight): halls in volcanic provinces whose floor steps
         /// down in calcite sinter with warm pools over magma; size: the width.
         pub steam_grottos: KindOptions = built(30, 60, 0.6);
+        /// Pocket dressing: the small sights of every cave.
+        pub dressing: DressingOptions = DressingOptions::default();
     }
 }
 

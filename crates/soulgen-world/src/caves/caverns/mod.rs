@@ -21,7 +21,7 @@ mod shaft;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use build::{Great, Site, build};
+pub(crate) use build::{Great, Site, build, build_hall};
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;
@@ -72,10 +72,6 @@ impl Box3 {
         }
     }
 
-    /// Whether the columns of the two boxes overlap.
-    pub(crate) fn overlaps_columns(&self, x0: f64, z0: f64, x1: f64, z1: f64) -> bool {
-        self.min[0] <= x1 && x0 <= self.max[0] && self.min[2] <= z1 && z0 <= self.max[2]
-    }
 }
 
 /// One part of a cavern.
@@ -176,6 +172,17 @@ impl Shape {
     /// A box holding all its air.
     pub(crate) fn bounds(&self) -> Box3 {
         self.bounds
+    }
+
+    /// Boxes holding its air part by part, passages stretch by stretch.
+    pub(crate) fn boxes(&self) -> impl Iterator<Item = Box3> + '_ {
+        self.parts.iter().flat_map(|(b, p)| {
+            let pieces: Box<dyn Iterator<Item = Box3>> = match p {
+                Part::Passage(p) => Box::new(p.pieces()),
+                _ => Box::new(std::iter::once(*b)),
+            };
+            pieces
+        })
     }
 
     /// Its parts.

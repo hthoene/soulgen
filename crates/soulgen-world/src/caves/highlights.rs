@@ -2,8 +2,8 @@
 //! shapes. What lines and fills them comes in the populate step ([`crate::cave_wonders`]).
 //!
 //! - **Crystal caverns**, **glow caverns** and **steam grottos** are great halls with their
-//!   approach (`caverns::build`): reachable on foot, their columns, bridges and terraces as the
-//!   great halls draw them.
+//!   approach (`caverns::build_hall`): reachable on foot, their columns, bridges and terraces
+//!   as the great halls draw them; steam grottos always step down in terraces.
 //! - **Lava lakes** are such halls deep down (or anywhere in volcanic provinces) whose floor
 //!   sinks into a ragged basin; the lake's surface lies at least two blocks below every rim
 //!   ([`RIM`]), so the lava never runs out of it.
@@ -20,8 +20,7 @@ use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_noise::Lobes;
 
 use super::caverns::{
-    Box3, Great, Hall, HallVariant, Part, ROCK, Shape, Site, between, build, noise2, sub, turn,
-    unit,
+    Box3, Hall, HallVariant, Part, ROCK, Shape, Site, between, build_hall, noise2, sub, turn, unit,
 };
 use super::kinds::{self, Profile};
 
@@ -130,11 +129,21 @@ impl CaveKind for HighlightKind {
             seed: cavern.seed,
         };
         match self.body {
-            Body::Crystal | Body::Glow | Body::Steam => {
-                Some(Arc::new(build(Great::Hall, &site, model)?))
-            }
+            Body::Crystal | Body::Glow => Some(Arc::new(build_hall(&site, model, None)?)),
+            // Sinter steps down terraces best.
+            Body::Steam => Some(Arc::new(build_hall(
+                &site,
+                model,
+                Some(HallVariant::Terraced),
+            )?)),
             Body::Lava => {
-                let shape = build(Great::Hall, &site, model)?;
+                // A bridge or columns over the lake, never terraces that would cut its rim.
+                let variant = if unit(cavern.seed, 0x1a5b) < 0.5 {
+                    HallVariant::Bridge
+                } else {
+                    HallVariant::Columns
+                };
+                let shape = build_hall(&site, model, Some(variant))?;
                 let hall = main_hall(&shape)?;
                 let volcanic = cavern.character == Character::Volcanic;
                 if !volcanic && hall.floor() > site.y + LAVA_RISE {

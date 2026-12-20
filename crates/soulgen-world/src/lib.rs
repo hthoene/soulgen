@@ -189,7 +189,8 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
     Ok(caves::CavePlan::new(&options, &fantasy, seed, depths))
 }
 
-/// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world.
+/// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
+/// caverns carved through `pipeline`'s densities.
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -210,9 +211,13 @@ fn caves(
     )? {
         pipeline.add_hook(hook);
     }
-    Ok(plan
+    let caves = plan
         .any()
-        .then(|| Arc::new(caves::Caves::on(plan, model.clone()))))
+        .then(|| Arc::new(caves::Caves::on(plan, model.clone())));
+    for density in caves.iter().flat_map(caves::densities) {
+        pipeline.add_density(density);
+    }
+    Ok(caves)
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

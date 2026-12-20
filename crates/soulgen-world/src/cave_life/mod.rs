@@ -1,4 +1,7 @@
-//! Cave life: what grows and gathers in caves (`docs/design/caves.md`, C18, C19, C23, C24).
+//! Cave life: what grows and gathers in caves (`docs/design/caves.md`, C17–C19, C23, C24).
+//!
+//! - **Cavern life** ([`caverns`]): giant mushrooms in mushroom caverns, dripstone columns and
+//!   spikes in dripstone cathedrals, and their floors.
 //!
 //! - **Pocket dressing** ([`DressingOptions`]): one pass over the floors, ceilings and walls of
 //!   every cave below a chunk's ground: moss patches with drip puddles, clay and gravel beds,
@@ -17,6 +20,7 @@
 //! vegetation are already there), and dresses each chunk's own columns, reading only blocks of
 //! the area around it.
 
+mod caverns;
 mod dressing;
 #[cfg(test)]
 mod tests;
@@ -29,6 +33,9 @@ use soulgen_core::field::WorldModel;
 use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 
+use soulgen_core::object::Objects;
+
+use self::caverns::Caverns;
 use crate::caves::{CavePlan, CavesConfig};
 
 soulgen_config::options! {
@@ -50,36 +57,74 @@ soulgen_config::options! {
     }
 }
 
-/// The hook of cave life in the world of `config` and `model` with its cave `plan`, if
-/// anything is on.
+/// The hooks of cave life in the world of `config` and `model` with its cave `plan`: the
+/// caverns' life first, then the dressing of every cave.
 pub(crate) fn build(
     config: &Config,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
     plan: Arc<CavePlan>,
-) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
+) -> soulgen_core::Result<Vec<Box<dyn Hook>>> {
     let caves = config
         .section::<CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let mut hooks = Vec::new();
     if !caves.enabled {
-        return Ok(None);
+        return Ok(hooks);
     }
-    dressing(&caves.dressing, seed, resolver, model, Some(plan))
+    let caverns: Arc<dyn Caverns> = plan.clone();
+    let kinds = [
+        CavePlan::kind_index("mushroom_caverns"),
+        CavePlan::kind_index("dripstone_cathedrals"),
+    ];
+    if plan.any() {
+        hooks.push(life(caverns.clone(), model.clone(), resolver, kinds)?);
+    }
+    let sources = Sources {
+        provinces: Some(plan),
+        cathedrals: kinds[1].map(|k| (caverns, k)),
+    };
+    hooks.extend(dressing(&caves.dressing, seed, resolver, model, sources)?);
+    Ok(hooks)
 }
 
-/// The pocket dressing of `options` in the provinces of `plan`, if on.
+/// The hook drawing the life of the mushroom caverns and dripstone cathedrals (`kinds`) of
+/// `caverns`.
+fn life(
+    caverns: Arc<dyn Caverns>,
+    model: Arc<dyn WorldModel>,
+    resolver: &dyn Resolver,
+    kinds: [Option<u16>; 2],
+) -> soulgen_core::Result<Box<dyn Hook>> {
+    let life = caverns::Life::new(caverns, model.clone(), resolver, kinds)?;
+    let mut spots = crate::flora::blocks::kinds(resolver)?;
+    life.add_kinds(&mut spots);
+    Ok(Box::new(Objects::new(vec![Box::new(life)], spots, model)))
+}
+
+/// What the dressing reads of the cave plan.
+#[derive(Debug, Default)]
+struct Sources {
+    /// The plan whose provinces change the dressing.
+    provinces: Option<Arc<CavePlan>>,
+    /// The caverns and the kind of dripstone cathedrals, whose columns the dressing keeps
+    /// off: they close air another chunk's dressing may read.
+    cathedrals: Option<(Arc<dyn Caverns>, u16)>,
+}
+
+/// The pocket dressing of `options` with `sources`, if on.
 fn dressing(
     options: &DressingOptions,
     seed: WorldSeed,
     resolver: &dyn Resolver,
     model: Arc<dyn WorldModel>,
-    plan: Option<Arc<CavePlan>>,
+    sources: Sources,
 ) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
     if !options.enabled || options.density <= 0.0 {
         return Ok(None);
     }
     let seed = seed.derive("cave_dressing");
-    let hook = dressing::Dressing::new(options, seed, resolver, model, plan)?;
+    let hook = dressing::Dressing::new(options, seed, resolver, model, sources)?;
     Ok(Some(Box::new(hook)))
 }

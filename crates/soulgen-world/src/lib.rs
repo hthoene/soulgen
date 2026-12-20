@@ -198,7 +198,7 @@ fn caves(
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
     let plan = Arc::new(cave_plan(config, seed)?);
-    if let Some(hook) = cave_life::build(config, seed, resolver, model.clone(), plan.clone())? {
+    for hook in cave_life::build(config, seed, resolver, model.clone(), plan.clone())? {
         pipeline.add_hook(hook);
     }
     let caves = plan

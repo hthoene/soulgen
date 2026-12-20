@@ -77,7 +77,14 @@ fn options() -> DressingOptions {
 
 fn pipeline(plot: &Plot) -> Pipeline {
     let mut pipeline = Pipeline::default();
-    let hook = dressing(&options(), SEED, &plot.names, Arc::new(Wet), None).unwrap();
+    let hook = dressing(
+        &options(),
+        SEED,
+        &plot.names,
+        Arc::new(Wet),
+        Sources::default(),
+    )
+    .unwrap();
     pipeline.add_hook(hook.unwrap());
     pipeline
 }
@@ -277,11 +284,251 @@ fn no_density_builds_no_hook() {
         ..DressingOptions::default()
     };
     assert!(
-        dressing(&off, SEED, &names, Arc::new(Wet), None)
+        dressing(&off, SEED, &names, Arc::new(Wet), Sources::default())
             .unwrap()
             .is_none()
     );
     let defaults = DressingOptions::default();
     assert!(defaults.enabled && defaults.puddles && defaults.root_ceilings);
     assert!((defaults.density - 1.0).abs() < 1e-9);
+}
+
+mod caverns {
+    #![expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "test shapes of small block coordinates"
+    )]
+
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+    use soulgen_core::cave::{CaveLayer, CaveTier, Cavern, CavernShape, Character};
+    use soulgen_core::object::Objects;
+
+    use super::*;
+    use crate::cave_life::caverns::{Caverns, Life, column_radius, spike_radius};
+    use crate::caves::Sited;
+
+    /// A ragged ellipsoid hall: a cavern shape for the tests.
+    #[derive(Debug)]
+    struct Hall {
+        centre: [f64; 3],
+        radius: f64,
+        half: f64,
+    }
+
+    impl Hall {
+        /// How far `(x, z)` lies from the axis, as a share of the radius.
+        fn reach(&self, x: f64, z: f64) -> f64 {
+            let wobble = 1.0 + 0.12 * (x / 5.0).sin() * (z / 7.0).cos();
+            (x - self.centre[0]).hypot(z - self.centre[2]) / (self.radius * wobble)
+        }
+    }
+
+    impl CavernShape for Hall {
+        fn bounds(&self) -> [i32; 6] {
+            let [x, y, z] = self.centre.map(|v| v as i32);
+            let r = (self.radius * 1.2) as i32 + 1;
+            let h = self.half as i32 + 1;
+            [x - r, y - h, z - r, x + r, y + h, z + r]
+        }
+
+        fn span(&self, x: f64, z: f64) -> Option<(f32, f32)> {
+            let d = self.reach(x, z);
+            (d < 1.0).then(|| {
+                let h = self.half * (1.0 - d * d).sqrt();
+                (
+                    (self.centre[1] - 0.4 * h) as f32,
+                    (self.centre[1] + h) as f32,
+                )
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct Fixed(Vec<Sited>);
+
+    impl Caverns for Fixed {
+        fn caverns(&self, _: &dyn WorldModel, area: [i32; 4], out: &mut Vec<Sited>) {
+            out.extend(self.0.iter().filter(|s| s.reaches(area)).cloned());
+        }
+    }
+
+    const MUSHROOMS: u16 = 0;
+    const CATHEDRAL: u16 = 1;
+
+    fn sited(kind: u16, centre: [f64; 3]) -> Sited {
+        let hall = Hall {
+            centre,
+            radius: 20.0,
+            half: 26.0,
+        };
+        Sited {
+            cavern: Cavern {
+                kind,
+                tier: CaveTier::Highlight,
+                x: centre[0] as i32,
+                y: centre[1] as i32,
+                z: centre[2] as i32,
+                size: 40,
+                radius: 20,
+                half_height: 26,
+                angle: 0.0,
+                layer: CaveLayer::Deep,
+                character: Character::Caverns,
+                seed: 7 + u64::from(kind),
+            },
+            shape: Arc::new(hall),
+        }
+    }
+
+    /// A plot of 9 × 9 chunks with a mushroom cavern and a dripstone cathedral carved into
+    /// it, and their life drawn in its inner chunks in `order` (reversed if `reverse`).
+    fn drawn(reverse: bool, structures: Vec<Extent>) -> (Plot, BTreeMap<[i32; 3], String>) {
+        let caverns = vec![
+            sited(MUSHROOMS, [42.0, 34.0, 42.0]),
+            sited(CATHEDRAL, [95.0, 34.0, 95.0]),
+        ];
+        let mut plot = Plot::bare(9, "forest", Ground::Grass);
+        let air = plot.names.block_id("minecraft:air").0;
+        for chunk in plot.chunks.values_mut() {
+            let (x0, z0) = (chunk.pos.x * 16, chunk.pos.z * 16);
+            for (i, block) in chunk.blocks.iter_mut().enumerate() {
+                let (y, z, x) = (i / 256, (i / 16) % 16, i % 16);
+                let (x, z) = (f64::from(x0) + x as f64, f64::from(z0) + z as f64);
+                let inside = caverns.iter().any(|s| {
+                    s.shape.span(x, z).is_some_and(|(lo, hi)| {
+                        (f64::from(lo)..f64::from(hi)).contains(&(y as f64))
+                    })
+                });
+                if inside {
+                    *block = air;
+                }
+            }
+        }
+        let bare: BTreeMap<[i32; 3], String> = blocks(&plot).into_iter().collect();
+        plot.structures = structures;
+        let model: Arc<dyn WorldModel> = Arc::new(Wet);
+        let life = Life::new(
+            Arc::new(Fixed(caverns)),
+            model.clone(),
+            &plot.names,
+            [Some(MUSHROOMS), Some(CATHEDRAL)],
+        )
+        .unwrap();
+        let mut kinds = crate::flora::blocks::kinds(&plot.names).unwrap();
+        life.add_kinds(&mut kinds);
+        let mut pipeline = Pipeline::default();
+        pipeline.add_hook(Box::new(Objects::new(vec![Box::new(life)], kinds, model)));
+        let mut order = plot.inner();
+        if reverse {
+            order.reverse();
+        }
+        plot.populate(&pipeline, order);
+        (plot, bare)
+    }
+
+    #[test]
+    fn columns_are_waisted_and_spikes_taper() {
+        assert!((column_radius(3.0, 0.0) - 3.0).abs() < 1e-9);
+        assert!((column_radius(3.0, 1.0) - 3.0).abs() < 1e-9);
+        assert!((column_radius(3.0, 0.5) - 1.5).abs() < 1e-9);
+        assert!((spike_radius(3.0, 0.0) - 3.0).abs() < 1e-9);
+        assert!(spike_radius(3.0, 1.0).abs() < 1e-9);
+        let mut last = f64::INFINITY;
+        for i in 0..=10 {
+            let r = spike_radius(3.0, f64::from(i) / 10.0);
+            assert!(r <= last);
+            last = r;
+        }
+    }
+
+    #[test]
+    fn cavern_life_meets_across_chunks_in_any_order_and_nothing_floats() {
+        let (plot, before) = drawn(false, Vec::new());
+        let (backwards, _) = drawn(true, Vec::new());
+        let forwards = blocks(&plot);
+        assert!(
+            forwards == blocks(&backwards),
+            "cavern life depends on the order"
+        );
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut placed = BTreeSet::new();
+        for (p, block) in &forwards {
+            if before.get(p) != Some(block) {
+                let base = block.split('[').next().unwrap().to_owned();
+                *counts.entry(base).or_default() += 1;
+                placed.insert(*p);
+            }
+        }
+        for (block, least) in [
+            ("minecraft:mushroom_stem", 30),
+            ("minecraft:mycelium", 100),
+            ("minecraft:dripstone_block", 150),
+            ("minecraft:pointed_dripstone", 2),
+        ] {
+            let n = counts.get(block).copied().unwrap_or(0);
+            assert!(n >= least, "{block}: {n} below {least} in {counts:?}");
+        }
+        let caps = counts
+            .get("minecraft:red_mushroom_block")
+            .copied()
+            .unwrap_or(0)
+            + counts
+                .get("minecraft:brown_mushroom_block")
+                .copied()
+                .unwrap_or(0);
+        assert!(caps > 30, "{counts:?}");
+        // Every piece of placed rock and mushroom hangs together with the plot's rock.
+        let solid = |name: &str| {
+            !name.contains("air")
+                && !name.contains("water")
+                && !name.contains("pointed")
+                && !name.ends_with("_mushroom")
+                && !name.contains("carpet")
+        };
+        let mut seen = BTreeSet::new();
+        for &start in &placed {
+            if seen.contains(&start) || !solid(&name(&plot, start)) {
+                continue;
+            }
+            let mut queue = VecDeque::from([start]);
+            seen.insert(start);
+            let mut anchored = false;
+            while let Some(p) = queue.pop_front() {
+                // Touching by an edge or corner counts (a mushroom cap's drooping rim).
+                for i in 0..27 {
+                    let d = [i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1];
+                    let n = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+                    let block = name(&plot, n);
+                    if !solid(&block) || block == "outside" {
+                        continue;
+                    }
+                    if !placed.contains(&n) {
+                        anchored = true;
+                    } else if seen.insert(n) {
+                        queue.push_back(n);
+                    }
+                }
+            }
+            assert!(anchored, "floating {} at {start:?}", name(&plot, start));
+        }
+    }
+
+    #[test]
+    fn cavern_life_keeps_out_of_structures() {
+        let structure = Extent {
+            min: [85, 0, 85],
+            max: [105, 100, 105],
+        };
+        let (plot, bare) = drawn(false, vec![structure]);
+        let m = soulgen_core::tree::STRUCTURE_MARGIN;
+        for x in structure.min[0] - m..=structure.max[0] + m {
+            for z in structure.min[2] - m..=structure.max[2] + m {
+                for y in 0..100 {
+                    assert_eq!(Some(&name(&plot, [x, y, z])), bare.get(&[x, y, z]));
+                }
+            }
+        }
+    }
 }

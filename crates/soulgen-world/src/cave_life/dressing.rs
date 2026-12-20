@@ -18,8 +18,9 @@ use soulgen_core::tree::{Canvas, Kinds, Layer, Spot};
 use soulgen_noise::hash::{self, PRIME_X, PRIME_Y, PRIME_Z, lattice, mix64};
 use soulgen_noise::{gradient2, gradient3};
 
-use super::DressingOptions;
-use crate::caves::CavePlan;
+use super::caverns::Caverns;
+use super::{DressingOptions, Sources};
+use crate::caves::{CavePlan, Sited};
 use crate::flora::blocks::{self, block};
 use crate::flora::shape::{DIRS, f};
 
@@ -85,6 +86,11 @@ const CHARACTERS: [[f64; 3]; 8] = [
     [0.7, -0.9, 0.5],
     [0.0, 0.0, 1.0],
 ];
+
+/// How far the dressing keeps off a dripstone cathedral's box, across and up and down: as far
+/// as its columns reach.
+const KEEP_OFF: i32 = 8;
+const KEEP_OFF_Y: i32 = 26;
 
 /// Wavelength of the regions of rich and bare caves, in blocks.
 const REGION_WAVE: f64 = 640.0;
@@ -293,6 +299,8 @@ pub(super) struct Dressing {
     model: Arc<dyn WorldModel>,
     /// The cave plan whose provinces change the dressing, if any.
     plan: Option<Arc<CavePlan>>,
+    /// The caverns and kind of dripstone cathedrals it keeps off, if any.
+    cathedrals: Option<(Arc<dyn Caverns>, u16)>,
 }
 
 /// One block to place.
@@ -314,6 +322,9 @@ struct Buffers {
     rich: Vec<f64>,
     wet: Vec<f64>,
     drip: Vec<f64>,
+    /// The caverns near the chunk, and the boxes it keeps off: `x0, y0, z0, x1, y1, z1`.
+    caverns: Vec<Sited>,
+    keep_off: Vec<[i32; 6]>,
 }
 
 thread_local! {
@@ -389,7 +400,7 @@ impl Dressing {
         seed: u64,
         resolver: &dyn Resolver,
         model: Arc<dyn WorldModel>,
-        plan: Option<Arc<CavePlan>>,
+        sources: Sources,
     ) -> soulgen_core::Result<Self> {
         let blocks = Blocks::new(resolver)?;
         let mut kinds = blocks::kinds(resolver)?;
@@ -423,7 +434,8 @@ impl Dressing {
             biomes,
             blocks,
             model,
-            plan,
+            plan: sources.provinces,
+            cathedrals: sources.cathedrals,
         })
     }
 
@@ -484,6 +496,7 @@ impl Dressing {
             if b.rich.iter().all(|&r| r <= 0.0) {
                 return;
             }
+            self.keep_off(b, x0, z0);
             let r = i32::try_from(chunk.radius).unwrap_or(0);
             let area = Area {
                 blocks: &*chunk.blocks,
@@ -511,6 +524,27 @@ impl Dressing {
                 canvas.place(x, y, z, p.block, p.layer);
             }
         });
+    }
+
+    /// The boxes around the dripstone cathedrals near chunk `(x0, z0)` into the buffers: their
+    /// columns close air another chunk's dressing may read, so the dressing keeps off them.
+    fn keep_off(&self, b: &mut Buffers, x0: i32, z0: i32) {
+        b.keep_off.clear();
+        let Some((caverns, kind)) = &self.cathedrals else {
+            return;
+        };
+        b.caverns.clear();
+        let m = KEEP_OFF;
+        let area = [x0 - m, z0 - m, x0 + 15 + m, z0 + 15 + m];
+        caverns.caverns(self.model.as_ref(), area, &mut b.caverns);
+        for s in &b.caverns {
+            if s.cavern.kind == *kind {
+                let [x0, y0, z0, x1, y1, z1] = s.shape.bounds();
+                let r = KEEP_OFF_Y;
+                b.keep_off
+                    .push([x0 - m, y0 - r, z0 - m, x1 + m, y1 + r, z1 + m]);
+            }
+        }
     }
 
     /// The richness, humidity and dripstone factor of the chunk's columns into the buffers:
@@ -603,7 +637,7 @@ impl Dressing {
         while y > area.min_y {
             let class = self.class_at(area, x, y, z);
             if class != Class::Air {
-                if on_edge && class == Class::Rock {
+                if on_edge && class == Class::Rock && !kept_off(b, [x, y, z]) {
                     self.edge_wall(area, &column, y, edge, b);
                 }
                 y -= 1;
@@ -613,7 +647,9 @@ impl Dressing {
             while y - 1 > area.min_y && self.class_at(area, x, y - 1, z) == Class::Air {
                 y -= 1;
             }
-            self.run(area, &column, [y, top], b);
+            if !kept_off(b, [x, y, z]) && !kept_off(b, [x, top, z]) {
+                self.run(area, &column, [y, top], b);
+            }
             y -= 1;
         }
     }
@@ -958,6 +994,13 @@ impl Hook for Dressing {
     fn run(&self, chunk: &mut ChunkData<'_>) {
         self.dress(chunk);
     }
+}
+
+/// Whether `(x, y, z)` lies in a box the dressing keeps off.
+fn kept_off(b: &Buffers, [x, y, z]: [i32; 3]) -> bool {
+    b.keep_off.iter().any(|&[x0, y0, z0, x1, y1, z1]| {
+        (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)
+    })
 }
 
 fn push(b: &mut Buffers, at: [i32; 3], block: BlockId, layer: Layer) {

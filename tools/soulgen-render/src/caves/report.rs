@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::grid::{DRESSING, Grid, Tally};
-use super::measure::{Census, DEPTHS, OPENNESS, TERRAIN, ratio};
+use super::measure::{Census, DEPTHS, OPENNESS, TERRAIN, Tile, ratio};
 use super::spill::Spills;
 use super::walk::{Routes, Tier, Walks};
 use crate::world::Area;
@@ -36,6 +36,13 @@ struct Row {
     num: Option<f64>,
 }
 
+/// How the census tells cave space from open sky.
+pub(crate) const METHOD: &str = "Everything below each column's highest terrain block is \
+     underground, except open sky under overhangs, arches and floating islands: air, water or \
+     lava from which at least 2 of the 8 horizontal directions see open sky (a block above its \
+     own column's ground) within 64 blocks through air, water or lava. The rest of the air, \
+     water and lava there is cave space: cave air and cave water (flooded caves) are counted \
+     apart; a cave's mouth stays cave space where only one direction sees out.";
 const SUMMARY: &str = "Summary (the table of docs/design/caves.md, section 1)";
 const ORES: &str = "Ore blocks exposed to cave air, per km²";
 /// Exposed ore as a share of all of that ore, overall and per terrain class of the ore's
@@ -139,7 +146,7 @@ fn per_km2(n: u64, g: &Grid) -> f64 {
 }
 
 /// The `q` quantile of sorted values.
-fn quantile<T: Copy + Default>(sorted: &[T], q: f64) -> T {
+pub(crate) fn quantile<T: Copy + Default>(sorted: &[T], q: f64) -> T {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -178,6 +185,21 @@ pub(crate) fn column(label: &str, path: &str, area: Area, m: &Measured<'_>) -> C
         "cave air, share of underground",
         format!("{air_pct:.1} %"),
         air_pct,
+    );
+    let water_pct = pct(c.water, ug);
+    r.num(
+        "cave water, share of underground",
+        format!("{water_pct:.1} %"),
+        water_pct,
+    );
+    r.num(
+        "cave air + water, share of underground",
+        format!("{:.1} %", air_pct + water_pct),
+        air_pct + water_pct,
+    );
+    r.add(
+        "open sky below the ground line (overhangs, arches; not counted), per column",
+        format!("{:.1} blocks", ratio(c.open_sky, g.columns)),
     );
     let peak = pct(c.depth[4].1, c.depth[4].0);
     r.num(
@@ -244,9 +266,9 @@ pub(crate) fn column(label: &str, path: &str, area: Area, m: &Measured<'_>) -> C
         format!("{runs40:.1}"),
         runs40,
     );
-    let mut tiles: Vec<f64> = c.tiles.iter().map(|t| t.0).collect();
+    let mut tiles: Vec<f64> = c.tiles.iter().map(Tile::air_pct).collect();
     tiles.sort_unstable_by(f64::total_cmp);
-    let mut rooms: Vec<f64> = c.tiles.iter().map(|t| t.1).collect();
+    let mut rooms: Vec<f64> = c.tiles.iter().map(Tile::rooms_pct).collect();
     rooms.sort_unstable_by(f64::total_cmp);
     r.add(
         "128-block tiles: cave air p10 – median – p90",
@@ -787,8 +809,7 @@ pub(crate) fn render(columns: &[Column]) -> String {
         .iter()
         .position(|c| c.label.to_ascii_lowercase().contains("vanilla"));
     let mut out = String::from(
-        "# Cave census\n\nEverything below each column's highest terrain block is underground; \
-         air, water and lava there are cave space. Openness: the shortest open run through a \
+        "# Cave census\n\n{METHOD} Openness: the shortest open run through a \
          block along X, Y and Z. Systems and bodies: 6-connected. A walker follows cave floors \
          (steps up 1, down 3, swimming) with a jittered heading; it meets what lies within about \
          16 blocks in sight. Routes: two-way walkable (steps of 1 block, swimming) from the \
@@ -800,7 +821,8 @@ pub(crate) fn render(columns: &[Column]) -> String {
          rift of 300+ columns with runs of 40+ over 64+ blocks, an abyss a run of 150+; \
          dressed pockets are 8-block cubes with 8+ dressing blocks of one group (32+ cubes or \
          crystals: notable).\n",
-    );
+    )
+    .replace("{METHOD}", METHOD);
     for table in tables {
         let _ = write!(out, "\n### {table}\n\n| |");
         for col in columns {

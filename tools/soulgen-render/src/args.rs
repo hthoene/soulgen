@@ -30,6 +30,10 @@ pub(crate) struct Args {
     /// Further worlds after the first (`caves`).
     pub(crate) more: Vec<String>,
     pub(crate) slices: Option<Vec<i32>>,
+    /// A fixed set of areas (`caves`).
+    pub(crate) set: Option<String>,
+    /// The level seed of the worlds, as in `server.properties` (`caves --set`).
+    pub(crate) level_seed: Option<String>,
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -77,6 +81,8 @@ impl Args {
                 "seeds" => args.seeds = Some(numbers(value, 0, flag)?),
                 "walks" => args.walks = Some(one(value, flag)?),
                 "slice" => args.slices = Some(numbers(value, 0, flag)?),
+                "set" => args.set = Some(value.clone()),
+                "level-seed" => args.level_seed = Some(value.clone()),
                 _ => return Err(format!("unknown option --{flag}").into()),
             }
         }

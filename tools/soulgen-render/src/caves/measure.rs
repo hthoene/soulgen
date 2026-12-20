@@ -33,6 +33,30 @@ pub(crate) const TILE: usize = 128;
 /// The fall beside a floor that counts as an unprotected drop.
 pub(crate) const DROP: usize = 20;
 
+/// One 128-block tile: its first column and its counts below ground.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Tile {
+    /// Grid column of its corner.
+    pub(crate) at: (usize, usize),
+    pub(crate) underground: u64,
+    pub(crate) air: u64,
+    pub(crate) water: u64,
+    /// Air of openness room or hall.
+    pub(crate) rooms: u64,
+}
+
+impl Tile {
+    /// Cave air, in percent of the underground.
+    pub(crate) fn air_pct(&self) -> f64 {
+        100.0 * ratio(self.air, self.underground)
+    }
+
+    /// Room and hall air, in percent of the underground.
+    pub(crate) fn rooms_pct(&self) -> f64 {
+        100.0 * ratio(self.rooms, self.underground)
+    }
+}
+
 /// A connected body of cells.
 #[derive(Debug, Clone)]
 pub(crate) struct Body {
@@ -68,8 +92,11 @@ pub(crate) struct Census {
     pub(crate) rooms: Vec<Body>,
     pub(crate) waters: Vec<Body>,
     pub(crate) lavas: Vec<Body>,
-    /// Per 128-block tile with underground: cave air and room air share, in percent.
-    pub(crate) tiles: Vec<(f64, f64)>,
+    /// Every 128-block tile with underground.
+    pub(crate) tiles: Vec<Tile>,
+    /// Air, water and lava below ground but open to the sky ([`super::enclose`]): not cave
+    /// space.
+    pub(crate) open_sky: u64,
     /// Ore blocks touching cave air, by ore (deepslate variants merged).
     pub(crate) exposed: BTreeMap<String, u64>,
     /// Every ore block below ground, by ore (deepslate variants merged).
@@ -280,12 +307,7 @@ impl Shape {
     reason = "one pass of fills, body kind by body kind"
 )]
 pub(crate) fn census(g: &mut Grid, tally: &Tally, threads: usize) -> Census {
-    let tall = openness(g, threads);
-    let mut c = Census {
-        depth: vec![(0, 0); DEPTHS.len()],
-        ..Census::default()
-    };
-    volumes(g, &mut c);
+    let (mut c, tall) = volume(g, threads);
     c.runs = (
         tall.len() as u64,
         tall.iter().filter(|t| t.3 >= 40).count() as u64,
@@ -426,10 +448,29 @@ fn halls(g: &mut Grid, stack: &mut Vec<u32>, features: &mut Vec<Feature>) {
     }
 }
 
+/// Marks the open-sky blocks below ground ([`super::enclose`]) and the openness of every cave
+/// block, and counts the cave space by class, depth band, layer, openness and tile; also
+/// returns the vertical runs of [`openness`].
+pub(crate) fn volume(g: &mut Grid, threads: usize) -> (Census, Vec<(usize, usize, usize, usize)>) {
+    let mut c = Census {
+        depth: vec![(0, 0); DEPTHS.len()],
+        open_sky: super::enclose::enclose(g, threads),
+        ..Census::default()
+    };
+    let tall = openness(g, threads);
+    volumes(g, &mut c);
+    (c, tall)
+}
+
 /// Totals by class, depth band, layer, openness and tile.
 fn volumes(g: &Grid, c: &mut Census) {
     let (tw, td) = (g.w.div_ceil(TILE), g.d.div_ceil(TILE));
-    let mut tiles = vec![(0u64, 0u64, 0u64); tw * td];
+    let mut tiles: Vec<Tile> = (0..tw * td)
+        .map(|t| Tile {
+            at: (t % tw * TILE, t / tw * TILE),
+            ..Tile::default()
+        })
+        .collect();
     for y in 0..g.h {
         let mut layer = (0u64, 0u64, 0u64, 0u64);
         for z in 0..g.d {
@@ -444,19 +485,22 @@ fn volumes(g: &Grid, c: &mut Census) {
                 let tile = &mut tiles[(z / TILE) * tw + x / TILE];
                 layer.0 += 1;
                 c.depth[band].0 += 1;
-                tile.0 += 1;
+                tile.underground += 1;
                 match class {
                     AIR => {
                         layer.1 += 1;
                         c.depth[band].1 += 1;
-                        tile.1 += 1;
+                        tile.air += 1;
                         let k = (cell & OPEN) >> OPEN_SHIFT;
                         if let Some(slot) = c.open.get_mut(usize::from(k.max(1) - 1)) {
                             *slot += 1;
                         }
-                        tile.2 += u64::from(k >= ROOM);
+                        tile.rooms += u64::from(k >= ROOM);
                     }
-                    WATER => layer.2 += 1,
+                    WATER => {
+                        layer.2 += 1;
+                        tile.water += 1;
+                    }
                     LAVA => layer.3 += 1,
                     _ => {}
                 }
@@ -477,11 +521,7 @@ fn volumes(g: &Grid, c: &mut Census) {
             _ => c.layers.push((at, layer.0, layer.1, layer.2, layer.3)),
         }
     }
-    c.tiles = tiles
-        .into_iter()
-        .filter(|t| t.0 > 0)
-        .map(|t| (100.0 * ratio(t.1, t.0), 100.0 * ratio(t.2, t.0)))
-        .collect();
+    c.tiles = tiles.into_iter().filter(|t| t.underground > 0).collect();
 }
 
 #[expect(

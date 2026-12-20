@@ -25,15 +25,20 @@ use std::sync::Arc;
 
 use soulgen_core::block::{BlockId, Resolver};
 use soulgen_core::chunk::ChunkData;
-use soulgen_core::course::Course;
+use soulgen_core::course::{Channel, Course};
 use soulgen_core::field::WorldModel;
 use soulgen_core::hook::{Hook, Step};
 use soulgen_core::role::{Bounds, Reach, WaterBodies};
 use soulgen_core::scratch::ColumnOwner;
+use soulgen_noise::gradient2;
 use soulgen_noise::hash::at2;
 
 use super::{HEIGHT, LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, lattice_point};
 use crate::model::Model;
+
+mod seal;
+
+pub(crate) use seal::WaterSeal;
 
 /// How far beyond a channel's edge its level holds, blocks: the terrain's lattice spreads a
 /// channel's dip up to a lattice cell's diagonal wider.
@@ -43,15 +48,21 @@ const EDGE_BLOCKS: f64 = 6.0;
 const FALL_MARGIN_BLOCKS: f64 = 4.0;
 /// Air the hook clears above a river's water in its channel, blocks.
 const HEADROOM_BLOCKS: i32 = 2;
+/// How far below a waterfall the hook clears the air up to the water above it, blocks along
+/// the river, on average: past the slope the terrain's lattice makes of the fall (a lattice
+/// cell's diagonal), so the water falls freely into its pool.
+const NOTCH_BLOCKS: f64 = 6.0;
+/// Salt of the noise that frays the sides and the end of the notch a waterfall falls through.
+const NOTCH_SALT: u64 = 0x6e6f_7463_6821;
 /// The most air below a water level the hook fills in one column; deeper, it closes the water
 /// with stone (a cave under a river).
 const MAX_FILL_BLOCKS: i32 = 48;
 /// Columns around the chunk the hook computes water for: as far as a bank slopes down from
 /// the water. A whole lattice cell, so the lake cells the hook needs stay the chunk's and one
 /// around ([`WaterHook::lake_levels`]).
-const BANK_BLOCKS: usize = LATTICE as usize;
+pub(super) const BANK_BLOCKS: usize = LATTICE as usize;
 /// Columns per side of the area the hook computes water for: the chunk and the ring around it.
-const RING: usize = 16 + 2 * BANK_BLOCKS;
+pub(super) const RING: usize = 16 + 2 * BANK_BLOCKS;
 /// No bank in a column ([`WaterHook::banks`]), far below any so steps never overflow.
 const NO_BANK: i32 = i32::MIN / 2;
 /// Salt of the hash choosing how steeply a bank drops at each column.
@@ -65,7 +76,7 @@ const SHORE_BLOCKS: i32 = 6;
 /// the one after its far edge.
 const SIDE: usize = 16 / LATTICE as usize + 3;
 /// No water in a column.
-const DRY: i32 = i32::MIN;
+pub(super) const DRY: i32 = i32::MIN;
 
 thread_local! {
     /// The water bodies and courses near the chunk in hand, reused across calls.
@@ -78,17 +89,6 @@ thread_local! {
 pub(crate) struct WaterHook {
     model: Arc<Model>,
     owner: ColumnOwner,
-    sea_level: i32,
-    water: BlockId,
-    air: BlockId,
-    stone: BlockId,
-}
-
-/// Closes the water of rivers and lakes from the caves the built-in carvers cut below it.
-#[derive(Debug)]
-pub(crate) struct WaterSeal {
-    /// Where the water of the next chunks stands.
-    hook: WaterHook,
     sea_level: i32,
     water: BlockId,
     air: BlockId,
@@ -161,6 +161,13 @@ impl WaterHook {
             };
             self.columns(chunk, courses, &lakes, ring_only)
         })
+    }
+
+    /// The highest water block of a river or lake in each column of the chunk and the ring
+    /// around it ([`RING`] columns per side, from [`BANK_BLOCKS`] before the chunk's corner);
+    /// [`DRY`] where the hook places none.
+    pub(super) fn tops(&self, chunk: &ChunkData<'_>) -> [i32; RING * RING] {
+        self.water(chunk, false).map(|c| c.top)
     }
 
     /// The water of the columns of the chunk and the ring around it with the `lakes`' levels
@@ -399,143 +406,6 @@ impl WaterHook {
     }
 }
 
-impl WaterSeal {
-    /// The seal of `hook`'s water.
-    pub(crate) fn new(hook: &WaterHook) -> Self {
-        Self {
-            hook: hook.clone(),
-            sea_level: hook.sea_level,
-            water: hook.water,
-            air: hook.air,
-            stone: hook.stone,
-        }
-    }
-
-    /// Closes the chunk's border beside the water of the next chunks, which the seal cannot
-    /// see: air the carvers cut there turns to stone down to the water's bed, except above
-    /// the chunk's own lower water, where the next chunk's water flows down.
-    fn seal_border(&self, chunk: &mut ChunkData<'_>) {
-        let columns = self.hook.water(chunk, true);
-        for k in 0..256 {
-            let (x, z) = (k % 16, k / 16);
-            if !(x == 0 || x == 15 || z == 0 || z == 15) {
-                continue;
-            }
-            for (dx, dz) in SIDES {
-                let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
-                if (0..16).contains(&nx) && (0..16).contains(&nz) {
-                    continue;
-                }
-                let ring = to_i32(BANK_BLOCKS);
-                let n = usize::try_from((nz + ring) * to_i32(RING) + nx + ring).unwrap_or(0);
-                let c = columns[n];
-                if c.top == DRY
-                    || (chunk.get(x, c.top, z) == Some(self.air)
-                        && self.over_water(chunk, x, c.top, z))
-                {
-                    continue;
-                }
-                let bed = c.bed.unwrap_or(c.top - SHORE_BLOCKS + 1);
-                for y in bed..=c.top {
-                    if chunk.get(x, y, z) == Some(self.air) {
-                        chunk.set(x, y, z, self.stone);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Turns the air beside the water at `(x, y, z)` of the chunk to stone; at the water's
-    /// `surface` only where no lower water lies below it: there the water flows down.
-    fn seal_sides(&self, chunk: &mut ChunkData<'_>, x: usize, y: i32, z: usize, surface: bool) {
-        for (dx, dz) in SIDES {
-            let (nx, nz) = (to_i32(x) + dx, to_i32(z) + dz);
-            if let (Ok(nx), Ok(nz)) = (usize::try_from(nx), usize::try_from(nz))
-                && chunk.get(nx, y, nz) == Some(self.air)
-                && !(surface && self.over_water(chunk, nx, y, nz))
-            {
-                chunk.set(nx, y, nz, self.stone);
-            }
-        }
-    }
-
-    /// Whether the first block below the air at `(x, y, z)` of the chunk is water.
-    fn over_water(&self, chunk: &ChunkData<'_>, x: usize, mut y: i32, z: usize) -> bool {
-        while chunk.get(x, y, z) == Some(self.air) {
-            y -= 1;
-        }
-        chunk.get(x, y, z) == Some(self.water)
-    }
-}
-
-impl Hook for WaterSeal {
-    fn step(&self) -> Step {
-        Step::Surface
-    }
-
-    /// Walks each column down from the sky to its first solid block, layer by layer: air right
-    /// below water above the sea turns to stone, and so does air beside it below its surface,
-    /// and beside its surface where no lower water lies below (a bank the carvers cut); then
-    /// the chunk's border beside the next chunks' water.
-    fn run(&self, chunk: &mut ChunkData<'_>) {
-        // Per column: Y of its water's surface, `DRY` while none was met, `DONE` once solid.
-        const DONE: i32 = i32::MAX;
-        if chunk.width() != 16 {
-            return;
-        }
-        let mut surface = [DRY; 256];
-        let mut left = surface.len();
-        let mut started = false;
-        let height = i32::try_from(chunk.height).unwrap_or(0);
-        for y in (chunk.min_y..chunk.min_y + height).rev() {
-            if !started {
-                // The sky's layers, skipped whole (`fold` without an early exit vectorizes).
-                let base = usize::try_from(y - chunk.min_y).unwrap_or(0) * 256;
-                let empty = chunk
-                    .blocks
-                    .get(base..base + 256)
-                    .is_some_and(|layer| layer.iter().fold(0, |a, &b| a | (b ^ self.air.0)) == 0);
-                if empty {
-                    continue;
-                }
-                started = true;
-            }
-            for (k, s) in surface.iter_mut().enumerate() {
-                if *s == DONE {
-                    continue;
-                }
-                let (x, z) = (k % 16, k / 16);
-                let block = chunk.get(x, y, z);
-                let done = if block == Some(self.water) {
-                    if *s == DRY {
-                        *s = y;
-                    }
-                    if y < *s || y >= self.sea_level {
-                        self.seal_sides(chunk, x, y, z, y == *s);
-                    }
-                    // The sea's water is the aquifers'.
-                    *s < self.sea_level
-                } else if block == Some(self.air) {
-                    if *s != DRY {
-                        chunk.set(x, y, z, self.stone);
-                    }
-                    *s != DRY
-                } else {
-                    true
-                };
-                if done {
-                    *s = DONE;
-                    left -= 1;
-                }
-            }
-            if left == 0 {
-                break;
-            }
-        }
-        self.seal_border(chunk);
-    }
-}
-
 impl Hook for WaterHook {
     fn step(&self) -> Step {
         Step::Noise
@@ -581,15 +451,54 @@ fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
             continue;
         }
         let top = water_top(c.level);
-        let clear = if c.pool {
-            water_top(c.upper) + 1
-        } else {
-            top + HEADROOM_BLOCKS
-        };
         let bed = c.bed.map(|b| to_i32_f(b.ceil()));
-        best = Some((inside, Column { top, bed, clear }));
+        let channel = Column {
+            top,
+            bed,
+            clear: top + HEADROOM_BLOCKS,
+        };
+        let column = if !c.pool {
+            channel
+        } else if under_fall(reach, &c, cx, cz) {
+            Column {
+                clear: water_top(c.upper) + 1,
+                ..channel
+            }
+        } else if c.distance < c.half_width {
+            channel
+        } else {
+            // Around where the water falls, the pool fills the terrain below its level as a
+            // lake does: the rock of the walls around it stays, and the faces break it up.
+            Column {
+                bed: None,
+                clear: DRY,
+                ..channel
+            }
+        };
+        best = Some((inside, column));
     }
     best.map(|(_, c)| c)
+}
+
+/// Whether `(x, z)` with channel `c` of `reach`, in a plunge pool, lies where the water falls
+/// into it: a ragged strip along the middle of the channel, [`NOTCH_BLOCKS`] below the fall,
+/// about. There the air is cleared up to the water above the fall, a notch the water falls
+/// through; the rest of the channel's edge holds its water, so the fall is narrower than the
+/// river, and the walls beside and behind it are the terrain's.
+fn under_fall(reach: &Reach, c: &Channel, x: f64, z: f64) -> bool {
+    let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
+    let length = (dx * dx + dz * dz).sqrt().max(1.0);
+    let Some(fall) = (0..reach.steps.max(1))
+        .map_while(|k| reach.fall_at(k))
+        .filter(|&at| at <= c.t)
+        .reduce(f64::max)
+    else {
+        return false;
+    };
+    let seed = reach.seed() ^ NOTCH_SALT;
+    let side = (0.7 * c.half_width + 0.8 * gradient2(seed, x / 5.0, z / 5.0)).max(1.0);
+    let along = NOTCH_BLOCKS + 2.0 * gradient2(seed.rotate_left(17), x / 7.0, z / 7.0);
+    c.distance < side && (c.t - fall) * length < along
 }
 
 /// Whether `t` along `reach` lies right before one of its waterfalls ([`FALL_MARGIN_BLOCKS`]).

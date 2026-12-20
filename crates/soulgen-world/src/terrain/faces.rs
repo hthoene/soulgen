@@ -11,10 +11,13 @@
 //! across their dip: ways down a cliff that is otherwise too steep to walk.
 //!
 //! What the hook places is the wall's own rock moved a few blocks, so the surface rules paint
-//! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Walls
-//! near rivers, lakes or the sea stay as the terrain made them, so no water runs out where the
-//! hook cut the rock. Only blocks the height field made change: the hook fills air above the
-//! ground and cuts rock below it, so what sculpted wonders cut or raised stays. Every block is a pure function of the seed and the
+//! it as any face; nothing hangs free: a block over air stands out of the wall behind it. Right
+//! beside the water of rivers and lakes, as the water hook places it, the rock stays as the
+//! terrain made it up to a few blocks above the water, and at the sea up to a few blocks above
+//! it, so no water runs out where the hook cut the rock and no ledge spreads a waterfall; the
+//! walls of gorges and around waterfalls get their relief above and beside it. Only blocks
+//! the height field made change: the hook fills air above the ground and cuts rock below it, so
+//! what sculpted wonders cut or raised stays. Every block is a pure function of the seed and the
 //! model, so chunks meet without seams.
 
 use std::cell::RefCell;
@@ -29,7 +32,8 @@ use soulgen_core::scratch::ColumnOwner;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::{gradient2, gradient3};
 
-use super::{HEIGHT, LATTICE, LATTICE_SHIFT, RIVER, WATER_LEVEL, lattice_point};
+use super::water::{BANK_BLOCKS, DRY, RING, WaterHook};
+use super::{HEIGHT, LATTICE, LATTICE_SHIFT, lattice_point};
 use crate::landforms::LandformsConfig;
 use crate::model::Model;
 
@@ -54,11 +58,19 @@ const REACH: f64 = 4.0;
 /// Rise per block where faces start to change, and where they change fully.
 const MIN_SLOPE: f64 = 1.4;
 const FULL_SLOPE: f64 = 2.4;
-/// Lattice points per side the hook reads: the chunk's, one before it and the one after the
-/// point past its far edge, so [`REACH`] around every column stays inside.
-const SIDE: usize = 16 / LATTICE as usize + 3;
-/// How far below a ground the water may stand before a wall counts as near water, in blocks.
-const WET_BLOCKS: f32 = 2.0;
+/// Lattice points the hook reads beyond the chunk's own on each side, so [`BACKING`] around
+/// every column stays inside.
+const MARGIN: i32 = 2;
+/// Lattice points per side the hook reads.
+const SIDE_I32: i32 = 16 / LATTICE + 1 + 2 * MARGIN;
+const SIDE: usize = SIDE_I32 as usize;
+/// The last lattice point index of a side.
+const LAST: i32 = SIDE_I32 - 1;
+/// How far around a column of water, in blocks along each axis, the rock stays up to
+/// [`WATER_KEEP`] above it.
+const WATER_REACH: usize = 2;
+/// Blocks above the water that stay as well: its surface and the headroom above a river.
+const WATER_KEEP: i32 = 2;
 /// How far the shelf of a ledge path stands out of the face, and how far its headroom cuts
 /// in, in blocks.
 const SHELF: f64 = 2.5;
@@ -67,6 +79,8 @@ const HEADROOM: f64 = 1.5;
 const HEADROOM_BLOCKS: usize = 3;
 /// How far a protruding block may stand from the wall behind it, in blocks.
 const ANCHOR: f64 = 2.0;
+/// How far behind a protruding block the ground must still rise above it, in blocks.
+const BACKING: f64 = 1.5 * REACH;
 
 /// The range of a column the faces left as it was.
 const UNCHANGED: (i32, i32) = (0, -1);
@@ -117,6 +131,8 @@ pub(crate) struct Faces {
     /// The direction ledge paths dip towards, as a unit vector.
     dip: [f64; 2],
     seeds: [u64; NOISES],
+    /// Where the water of rivers and lakes will stand.
+    rivers: WaterHook,
     air: BlockId,
     stone: BlockId,
     water: BlockId,
@@ -129,34 +145,24 @@ struct Lattice {
     i0: i32,
     j0: i32,
     heights: [f32; SIDE * SIDE],
-    /// Whether a point lies near water.
-    kept: [bool; SIDE * SIDE],
 }
 
 impl Lattice {
     fn read(model: &Model, owner: ColumnOwner, cx: i32, cz: i32) -> Self {
         let (i0, j0) = (
-            (cx << 4 >> LATTICE_SHIFT) - 1,
-            (cz << 4 >> LATTICE_SHIFT) - 1,
+            (cx << 4 >> LATTICE_SHIFT) - MARGIN,
+            (cz << 4 >> LATTICE_SHIFT) - MARGIN,
         );
         let mut heights = [0.0; SIDE * SIDE];
-        let mut kept = [false; SIDE * SIDE];
-        for (k, (h, kept)) in (0..).zip(heights.iter_mut().zip(&mut kept)) {
-            let p = lattice_point(model, owner, [i0 + k % 7, j0 + k / 7]);
-            *h = p[HEIGHT];
-            *kept = p[RIVER] > 0.0 || p[WATER_LEVEL] > p[HEIGHT] - WET_BLOCKS;
+        for (k, h) in (0..).zip(heights.iter_mut()) {
+            *h = lattice_point(model, owner, [i0 + k % SIDE_I32, j0 + k / SIDE_I32])[HEIGHT];
         }
-        Self {
-            i0,
-            j0,
-            heights,
-            kept,
-        }
+        Self { i0, j0, heights }
     }
 
     fn point(&self, i: i32, j: i32) -> f64 {
-        let (i, j) = ((i - self.i0).clamp(0, 6), (j - self.j0).clamp(0, 6));
-        let k = usize::try_from(j * 7 + i).unwrap_or(0);
+        let (i, j) = ((i - self.i0).clamp(0, LAST), (j - self.j0).clamp(0, LAST));
+        let k = usize::try_from(j * SIDE_I32 + i).unwrap_or(0);
         f64::from(self.heights.get(k).copied().unwrap_or(0.0))
     }
 
@@ -171,34 +177,19 @@ impl Lattice {
         top * (1.0 - tz) + bottom * tz
     }
 
-    /// Whether the column at `(x, z)` lies within a lattice cell of water.
-    fn kept(&self, x: i32, z: i32) -> bool {
-        let (i, j) = (
-            (x >> LATTICE_SHIFT) - self.i0,
-            (z >> LATTICE_SHIFT) - self.j0,
-        );
-        (i - 1..=i + 2).any(|i| {
-            (j - 1..=j + 2).any(|j| {
-                usize::try_from(j.clamp(0, 6) * 7 + i.clamp(0, 6))
-                    .ok()
-                    .and_then(|k| self.kept.get(k))
-                    .copied()
-                    .unwrap_or(true)
-            })
-        })
-    }
-
-    /// The steepest rise per block between neighbouring lattice points.
+    /// The steepest rise per block between neighbouring lattice points of the chunk and the
+    /// ones right around it.
     fn steepest(&self) -> f64 {
         let mut most = 0.0_f32;
-        for j in 0..7 {
-            for i in 0..7 {
-                let h = self.heights[j * 7 + i];
-                if i < 6 {
-                    most = most.max((self.heights[j * 7 + i + 1] - h).abs());
+        let (first, last) = (MARGIN as usize - 1, SIDE - MARGIN as usize);
+        for j in first..=last {
+            for i in first..=last {
+                let h = self.heights[j * SIDE + i];
+                if i < last {
+                    most = most.max((self.heights[j * SIDE + i + 1] - h).abs());
                 }
-                if j < 6 {
-                    most = most.max((self.heights[(j + 1) * 7 + i] - h).abs());
+                if j < last {
+                    most = most.max((self.heights[(j + 1) * SIDE + i] - h).abs());
                 }
             }
         }
@@ -207,8 +198,9 @@ impl Lattice {
 
     /// The highest ground of the chunk's own lattice points.
     fn chunk_top(&self) -> f64 {
-        (1..6)
-            .flat_map(|j| (1..6).map(move |i| self.heights[j * 7 + i]))
+        let own = MARGIN as usize..SIDE - MARGIN as usize;
+        own.clone()
+            .flat_map(|j| own.clone().map(move |i| self.heights[j * SIDE + i]))
             .fold(f32::MIN, f32::max)
             .into()
     }
@@ -269,6 +261,7 @@ impl Faces {
             },
             dip: [angle.cos(), angle.sin()],
             seeds,
+            rivers: WaterHook::new(model, owner, resolver)?,
             air: resolver.block("minecraft:air")?,
             stone: resolver.block("minecraft:stone")?,
             water: resolver.block("minecraft:water")?,
@@ -286,7 +279,7 @@ impl Faces {
         let gx = (lattice.height(fx + 1.0, fz) - lattice.height(fx - 1.0, fz)) / 2.0;
         let gz = (lattice.height(fx, fz + 1.0) - lattice.height(fx, fz - 1.0)) / 2.0;
         let slope = gx.hypot(gz);
-        if slope < MIN_SLOPE || lattice.kept(x, z) {
+        if slope < MIN_SLOPE {
             return None;
         }
         let down = [-gx / slope, -gz / slope];
@@ -347,12 +340,14 @@ impl Faces {
         lattice: &Lattice,
         (lx, lz): (usize, usize),
         c: &Column,
-        cap: f64,
+        (floor, cap): (i32, f64),
     ) -> Option<(i32, i32)> {
         let ground = |d: f64| lattice.height(c.x + d * c.down[0], c.z + d * c.down[1]);
         let here = ground(0.0);
         let behind = ground(-ANCHOR);
-        let low = to_i32(c.foot.min(here).floor()).max(self.sea_level + 2);
+        // Ground well inside the wall: low on a narrow tower or spur, which takes no caps.
+        let backing = ground(-BACKING);
+        let low = to_i32(c.foot.min(here).floor()).max(floor);
         let high = to_i32(c.top.max(here).min(cap).ceil());
         // How many blocks below the current one were shelf, for the headroom above a shelf.
         let mut since_shelf = usize::MAX;
@@ -375,8 +370,9 @@ impl Faces {
             let d = d.clamp(-REACH, REACH) * c.face;
             let was = fy < here;
             let mut solid = fy < ground(d);
-            // Nothing hangs free: rock over air only right out of the wall behind it.
-            if solid && !was && !solid_below && behind <= fy + 1.0 {
+            // Nothing hangs free: rock over air only right out of the wall behind it, and only
+            // out of a wall with rock far behind it.
+            if solid && !was && (!solid_below && behind <= fy + 1.0 || backing <= fy + 1.0) {
                 solid = false;
             }
             solid_below = solid;
@@ -385,6 +381,18 @@ impl Faces {
             }
         }
         changed.then_some((low, high))
+    }
+
+    /// The lowest block of column `(lx, lz)` the hook may change: a few blocks above the sea
+    /// and above the water within [`WATER_REACH`] with the `tops` of
+    /// [`WaterHook::tops`].
+    fn floor(&self, tops: &[i32; RING * RING], (lx, lz): (usize, usize)) -> i32 {
+        let (x, z) = (lx + BANK_BLOCKS, lz + BANK_BLOCKS);
+        let water = (z - WATER_REACH..=z + WATER_REACH)
+            .flat_map(|z| (x - WATER_REACH..=x + WATER_REACH).map(move |x| z * RING + x))
+            .filter_map(|k| tops.get(k).copied())
+            .fold(DRY, i32::max);
+        water.saturating_add(1 + WATER_KEEP).max(self.sea_level + 2)
     }
 
     /// Fills block `y` of column `(lx, lz)` with stone or cuts it to air, where it is the
@@ -533,6 +541,7 @@ impl Hook for Faces {
             return;
         }
         let cap = lattice.chunk_top();
+        let tops = self.rivers.tops(chunk);
         let mut ranges = [UNCHANGED; 256];
         for lz in 0..16 {
             for lx in 0..16 {
@@ -541,7 +550,13 @@ impl Hook for Faces {
                     chunk.pos.z * 16 + to_i32_u(lz),
                 );
                 if let Some(c) = self.column(&lattice, x, z)
-                    && let Some(range) = self.reshape(chunk, &lattice, (lx, lz), &c, cap)
+                    && let Some(range) = self.reshape(
+                        chunk,
+                        &lattice,
+                        (lx, lz),
+                        &c,
+                        (self.floor(&tops, (lx, lz)), cap),
+                    )
                 {
                     ranges[lz * 16 + lx] = range;
                 }
@@ -660,5 +675,53 @@ mod tests {
         }
         let (before, after) = faced(&faces, ChunkPos { x: -32, z: -375 });
         assert_eq!(before.blocks, after.blocks);
+    }
+
+    /// The wall a river falls down (seed `soulgen`, 16776 -5126) changes too, but no block
+    /// right beside the water or the air above it.
+    #[test]
+    fn faces_shape_waterfall_walls_but_not_beside_the_water() {
+        let config = crate::config::schema()
+            .resolve(DEFAULT_PRESET, None)
+            .unwrap();
+        let seed = WorldSeed::new(-2_022_051_715);
+        let model = Arc::new(Model::new(&config, seed).unwrap());
+        let faces = Faces::new(&config, &model, ColumnOwner::unique(), seed, &Ids)
+            .unwrap()
+            .unwrap();
+        let (mut before, mut after) = faced(&faces, ChunkPos { x: 1048, z: -321 });
+        let tops = faces.rivers.tops(&before.data());
+        let reach = to_i32_u(WATER_REACH);
+        let (mut changed, mut wet) = (0, 0);
+        let (before, after) = (before.data(), after.data());
+        for z in 0..16 {
+            for x in 0..16 {
+                let water = (-reach..=reach)
+                    .flat_map(|dz| (-reach..=reach).map(move |dx| (dx, dz)))
+                    .filter_map(|(dx, dz)| {
+                        let (i, j) = (
+                            to_i32_u(x + BANK_BLOCKS) + dx,
+                            to_i32_u(z + BANK_BLOCKS) + dz,
+                        );
+                        tops.get(usize::try_from(j * to_i32_u(RING) + i).ok()?)
+                            .copied()
+                    })
+                    .fold(DRY, i32::max);
+                if water > DRY {
+                    wet += 1;
+                }
+                for y in -64..320 {
+                    if before.get(x, y, z) != after.get(x, y, z) {
+                        changed += 1;
+                        assert!(
+                            y > water + WATER_KEEP,
+                            "{x} {y} {z} changed beside water at {water}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(wet > 10, "only {wet} columns lie by the water");
+        assert!(changed > 100, "only {changed} blocks of the wall changed");
     }
 }

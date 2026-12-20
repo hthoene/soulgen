@@ -667,10 +667,12 @@ fn wander(seed: u64, u: f64) -> f64 {
     0.6 * (u / 23.0 + phase(1)).sin() + 0.4 * (u / 9.7 + phase(2)).sin()
 }
 
-/// The ground at `(x, z)` shaped by a lake nearby: a basin at least a block below its level
-/// where its water stands, a shore at least a block above it around, higher land falling to
-/// it in a rough, stepped bank; and its level there. Where the water stands follows the lake's
-/// lattice nodes, smoothly, with a ragged shore.
+/// The ground at `(x, z)` shaped by the lakes nearby: a basin at least a block below its level
+/// where a lake's water stands, a shore at least a block above it around, higher land falling to
+/// it in a rough, stepped bank; and the level of the water there. Where the water stands follows
+/// each lake's lattice nodes, smoothly, with a ragged shore. Lakes at different levels near each
+/// other each keep their own water: a higher lake never stands over a lower one's nodes, its
+/// shore holds it above the land between them.
 fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, Option<f32>) {
     let (i, j) = plan.locate(x, z);
     let lake_near = (j - 1..=j + 2).any(|nj| {
@@ -681,7 +683,9 @@ fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, 
         return (ground, None);
     }
     let radius = LAKE_KERNEL * plan.spacing;
-    let (mut wet, mut total, mut level) = (0.0, 0.0, f32::NEG_INFINITY);
+    // The weight of each lake's nodes nearby, by level (a lake's nodes share its level).
+    let mut lakes = [(f32::NEG_INFINITY, 0.0); 16];
+    let (mut count, mut total) = (0, 0.0);
     for nj in j - 1..=j + 2 {
         for ni in i - 1..=i + 2 {
             let Some((k, node)) = plan.node(ni, nj) else {
@@ -695,31 +699,69 @@ fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, 
             let weight = (1.0 - d2) * (1.0 - d2);
             total += weight;
             if node.kind == Kind::Lake {
-                wet += weight;
-                level = level.max(node.level);
+                let same = |l: &&mut (f32, f64)| l.0.to_bits() == node.level.to_bits();
+                if let Some((_, wet)) = lakes[..count].iter_mut().find(same) {
+                    *wet += weight;
+                } else {
+                    lakes[count] = (node.level, weight);
+                    count += 1;
+                }
             }
         }
     }
-    if wet <= 0.0 {
+    let lakes = &mut lakes[..count];
+    if lakes.is_empty() {
         return (ground, None);
     }
-    let w = wet / total + SHORE_NOISE * (shape.shore.sample2(x, z) * 2.5).clamp(-1.0, 1.0);
-    let surface = f64::from(level);
+    let noise = SHORE_NOISE * (shape.shore.sample2(x, z) * 2.5).clamp(-1.0, 1.0);
+    // The water of the lake the column lies most inside of.
+    let (level, wet) =
+        lakes.iter().copied().fold(
+            (f32::NEG_INFINITY, 0.0),
+            |a, l| if l.1 > a.1 { l } else { a },
+        );
+    let w = wet / total + noise;
     if w > 0.5 {
-        let basin = surface - 1.0 - LAKE_DEPTH_BLOCKS * smoothstep(0.5, 0.9, w);
-        (ground.min(basin), Some(level))
-    } else {
-        let shore = ground.max(surface + 1.0);
-        let ground = ground + (shore - ground) * smoothstep(0.15, 0.3, w);
-        // About the distance from the shore, in blocks: `w` falls from 0.5 at the shore to 0
-        // about a spacing beyond it, where the lake's reach ends; spurs and gullies vary it.
-        let rough = (shape.banks.sample2(x, z) * 2.0).clamp(-1.0, 1.0);
-        let w = w.max(0.0);
-        let beyond = plan.spacing * (0.5 - w) / (0.2 + 1.6 * w) * (1.0 + 0.4 * rough);
-        let rise = LAKE_BANK_SLOPE * beyond / LAKE_BANK_STEP;
-        let steps = rise.floor() + smoothstep(0.5, 1.0, rise.fract());
-        (ground.min(surface + 1.0 + LAKE_BANK_STEP * steps), None)
+        let basin = f64::from(level) - 1.0 - LAKE_DEPTH_BLOCKS * smoothstep(0.5, 0.9, w);
+        return (ground.min(basin), Some(level));
     }
+    // Beside the water, each lake's shore and bank in turn, the higher lakes' last: their shores
+    // hold their water above the lower lakes' banks.
+    lakes.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let shore = lakes.iter().fold(ground, |ground, &(level, wet)| {
+        lake_bank(
+            plan,
+            shape,
+            (x, z),
+            ground,
+            f64::from(level),
+            wet / total + noise,
+        )
+    });
+    (shore, None)
+}
+
+/// The ground at `(x, z)` beside a lake with its surface at `surface`, `w` how much its nodes
+/// weigh there (below 0.5 outside its water): a shore at least a block above it, higher land
+/// falling to it in a rough, stepped bank.
+fn lake_bank(
+    plan: &Plan,
+    shape: &Shape,
+    (x, z): (f64, f64),
+    ground: f64,
+    surface: f64,
+    w: f64,
+) -> f64 {
+    let shore = ground.max(surface + 1.0);
+    let ground = ground + (shore - ground) * smoothstep(0.15, 0.3, w);
+    // About the distance from the shore, in blocks: `w` falls from 0.5 at the shore to 0
+    // about a spacing beyond it, where the lake's reach ends; spurs and gullies vary it.
+    let rough = (shape.banks.sample2(x, z) * 2.0).clamp(-1.0, 1.0);
+    let w = w.max(0.0);
+    let beyond = plan.spacing * (0.5 - w) / (0.2 + 1.6 * w) * (1.0 + 0.4 * rough);
+    let rise = LAKE_BANK_SLOPE * beyond / LAKE_BANK_STEP;
+    let steps = rise.floor() + smoothstep(0.5, 1.0, rise.fract());
+    ground.min(surface + 1.0 + LAKE_BANK_STEP * steps)
 }
 
 /// A reach's shape at a column.

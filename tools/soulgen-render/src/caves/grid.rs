@@ -64,7 +64,45 @@ struct Info {
     /// Counts as the ground of its column (solid, not a tree, not a fluid).
     terrain: bool,
     ore: bool,
+    /// Burns or catches fire from lava: what grows in caves ([`Burns::Plant`]) or what
+    /// structures are built of ([`Burns::Wood`]).
+    burns: Option<Burns>,
     dressing: Option<u8>,
+}
+
+/// What kind of burning block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Burns {
+    /// Cave plants, moss and lichen.
+    Plant,
+    /// Wood and wool, as structures place them.
+    Wood,
+}
+
+/// Whether a block (name without namespace) burns, and as what.
+fn burns(n: &str) -> Option<Burns> {
+    const PLANTS: [&str; 12] = [
+        "glow_lichen",
+        "moss_block",
+        "moss_carpet",
+        "cave_vines",
+        "cave_vines_plant",
+        "vine",
+        "spore_blossom",
+        "azalea",
+        "flowering_azalea",
+        "hanging_roots",
+        "small_dripleaf",
+        "big_dripleaf",
+    ];
+    const WOOD: [&str; 6] = ["_planks", "_log", "_wood", "_fence", "_wool", "_carpet"];
+    if PLANTS.contains(&n) || n == "big_dripleaf_stem" {
+        Some(Burns::Plant)
+    } else if WOOD.iter().any(|w| n.ends_with(w)) && n != "moss_carpet" {
+        Some(Burns::Wood)
+    } else {
+        None
+    }
 }
 
 fn info(name: &str) -> Info {
@@ -80,6 +118,7 @@ fn info(name: &str) -> Info {
         class,
         terrain: class == SOLID && kind == Kind::Solid,
         ore: n.ends_with("_ore"),
+        burns: burns(n),
         dressing: dressing(n),
     }
 }
@@ -209,6 +248,10 @@ pub(crate) struct Tally {
     pub(crate) biomes: FxHashMap<u16, (u64, u64)>,
     /// Ore blocks below ground: cell and block id.
     pub(crate) ores: Vec<(u32, u16)>,
+    /// Burning blocks below ground: cell and what burns.
+    pub(crate) burning: Vec<(u32, Burns)>,
+    /// Structure pieces whose start lies in the area: structure, lowest and highest block.
+    pub(crate) pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing blocks at least 8 below ground per cube (key `cube_key`) and group.
     pub(crate) dressing: FxHashMap<u32, [u16; DRESSING.len()]>,
     /// Structure starts by name.
@@ -236,6 +279,8 @@ struct Part {
     blocks: Vec<u32>,
     biomes: FxHashMap<u16, (u32, u32)>,
     ores: Vec<(u32, u16)>,
+    burning: Vec<(u32, Burns)>,
+    pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing: column of the cube's corner, its lowest layer, count, group.
     dressing: Vec<(usize, usize, usize, u8)>,
     starts: Vec<String>,
@@ -343,6 +388,13 @@ fn merge(grid: &mut Grid, tally: &mut Tally, part: &Part) {
         let i = grid.idx(x, local >> 8, z);
         tally.ores.push((u32::try_from(i).unwrap_or(0), id));
     }
+    for &(local, burns) in &part.burning {
+        let local = local as usize;
+        let (x, z) = column(local & 255);
+        let i = grid.idx(x, local >> 8, z);
+        tally.burning.push((u32::try_from(i).unwrap_or(0), burns));
+    }
+    tally.pieces.extend(part.pieces.iter().cloned());
     for &(c, y, n, group) in &part.dressing {
         let (x, z) = column(c);
         let counts = tally.dressing.entry(cube_key(grid, x, y, z)).or_default();
@@ -447,18 +499,19 @@ impl Ctx<'_> {
         let mut loader = std::mem::take(&mut worker.loader);
         let read = loader.chunk(self.world, cx, cz).and_then(|chunk| {
             chunk.status.ends_with("full").then(|| {
-                let mut starts: Vec<String> = chunk
+                let pieces: Vec<(String, [i32; 3], [i32; 3])> = chunk
                     .pieces
                     .iter()
-                    .map(|p| p.structure.to_owned())
+                    .map(|p| (p.structure.to_owned(), p.min, p.max))
                     .collect();
+                let mut starts: Vec<String> = pieces.iter().map(|p| p.0.clone()).collect();
                 starts.sort_unstable();
                 starts.dedup();
-                (self.read(worker, &chunk), starts)
+                (self.read(worker, &chunk), starts, pieces)
             })
         });
         worker.loader = loader;
-        let (cell_biomes, starts) = read?;
+        let (cell_biomes, starts, pieces) = read?;
         let h = self.h;
         let mut part = Part {
             pos: (cx, cz),
@@ -468,6 +521,8 @@ impl Ctx<'_> {
             blocks: vec![0; worker.infos.len()],
             biomes: FxHashMap::default(),
             ores: Vec::new(),
+            burning: Vec::new(),
+            pieces,
             dressing: Vec::new(),
             starts,
             slices: vec![[u16::MAX; 256]; self.keep.len()],
@@ -513,6 +568,10 @@ impl Ctx<'_> {
                     part.ores
                         .push((u32::try_from(y * 256 + c).unwrap_or(0), id));
                 }
+                if let Some(b) = f.burns {
+                    part.burning
+                        .push((u32::try_from(y * 256 + c).unwrap_or(0), b));
+                }
                 if let Some(group) = f.dressing.filter(|_| depth >= 8) {
                     let corner = ((c >> 4) / CUBE * CUBE) * 16 + (c & 15) / CUBE * CUBE;
                     *dressing
@@ -536,5 +595,6 @@ const AIR_INFO: Info = Info {
     class: AIR,
     terrain: false,
     ore: false,
+    burns: None,
     dressing: None,
 };

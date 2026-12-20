@@ -20,8 +20,8 @@ soulgen-world = { path = "crates/soulgen-world" }
 
 # External crates. Every new one needs a reason here and passes `cargo deny check`.
 # The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md). From
-# Soulshale's `dev` branch until a Soulshale release has the plugin API SoulGen needs
-# (`soulshale.slots` 1.12, after 0.1.0-beta.34).
+# Soulshale's `soulgen-cave-api` branch (`dev` plus the open cave API PRs, `soulshale.slots`
+# 1.13) until they are merged; then `dev` again until a Soulshale release has the plugin API.
 soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "soulgen-cave-api" }
 # Configuration files (TOML) into typed structs, and pinned configurations written back.
 serde = { version = "1", features = ["derive"] }

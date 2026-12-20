@@ -27,6 +27,9 @@ pub(crate) struct Args {
     pub(crate) preset: Option<String>,
     pub(crate) seeds: Option<Vec<i64>>,
     pub(crate) walks: Option<usize>,
+    /// Further worlds after the first (`caves`).
+    pub(crate) more: Vec<String>,
+    pub(crate) slices: Option<Vec<i32>>,
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -73,6 +76,7 @@ impl Args {
                 "preset" => args.preset = Some(value.clone()),
                 "seeds" => args.seeds = Some(numbers(value, 0, flag)?),
                 "walks" => args.walks = Some(one(value, flag)?),
+                "slice" => args.slices = Some(numbers(value, 0, flag)?),
                 _ => return Err(format!("unknown option --{flag}").into()),
             }
         }
@@ -84,6 +88,9 @@ impl Args {
             )
         }) {
             positional.push(String::new());
+        }
+        if positional.first().is_some_and(|c| c == "caves") && positional.len() > 2 {
+            args.more = positional.split_off(2);
         }
         let [command, world] =
             <[String; 2]>::try_from(positional).map_err(|_| "expected <command> <world>")?;
@@ -113,6 +120,11 @@ impl Args {
             return Err("--size must not be 0".into());
         }
         Ok(Some(Area::centered(self.center.unwrap_or((0, 0)), size)))
+    }
+
+    /// `--size`, or `default`.
+    pub(crate) fn size_or(&self, default: (u32, u32)) -> (u32, u32) {
+        self.size.unwrap_or(default)
     }
 
     /// The maps chosen with `--only` (all by default).
@@ -189,5 +201,8 @@ mod tests {
         assert!(parse("maps w").area().unwrap().is_none());
         let f = parse("fields --seed -5 --center 0,0 --size 64");
         assert_eq!((f.command.as_str(), f.seed), ("fields", Some(-5)));
+        let c = parse("caves a b@1,2 c --slice -40,0");
+        assert_eq!((c.world.as_str(), c.more.len()), ("a", 2));
+        assert_eq!(c.slices, Some(vec![-40, 0]));
     }
 }

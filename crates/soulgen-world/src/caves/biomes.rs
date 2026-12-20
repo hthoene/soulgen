@@ -4,8 +4,9 @@
 //! Vanilla's biome table chooses the lush, dripstone, sulfur and ice caves where the `depth`
 //! input lies between 0.2 and 0.9 and the climate inputs fall into each one's box; elsewhere in
 //! that band the surface biome continues down. Each province draws one cave biome (or none)
-//! from its character: lush caves below drowned land, dripstone below karst, sulfur caves below
-//! volcanic land, ice caves below frozen land. Below the cave level, in the band where the
+//! from its character: lush caves below drowned land, dripstone below karst, ice caves below
+//! frozen land. Sulfur caves lie below volcanic land in ragged patches between its basalt, tuff
+//! and magma ([`SULFUR_PATCHES`]), not below whole provinces. Below the cave level, in the band where the
 //! table chooses cave biomes, the inputs of a province with a cave biome move into that biome's
 //! box, so the whole band below the province is that biome; in a province without one the
 //! depth input skips the band, so the surface biome continues down as it does there today.
@@ -93,8 +94,8 @@ const CHANCES: [[f64; 4]; 8] = [
     [0.03, 0.6, 0.0, 0.0],
     // Drowned: lush below swamps, lake districts and low coasts.
     [0.4, 0.0, 0.0, 0.0],
-    // Volcanic: sulfur caves.
-    [0.0, 0.08, 0.2, 0.0],
+    // Volcanic: sulfur caves in patches ([`SULFUR_PATCHES`]), never a whole province's.
+    [0.0, 0.0, 0.0, 0.0],
     // Frozen: ice caves.
     [0.0, 0.08, 0.0, 0.11],
     // Sandstone: dry.
@@ -114,11 +115,20 @@ soulgen_config::options! {
         pub lush: f64 = 1.0, 0.0..=4.0;
         /// Dripstone caves: below karst, some cavern countries and labyrinths.
         pub dripstone: f64 = 1.0, 0.0..=4.0;
-        /// Sulfur caves: below volcanic land.
+        /// Sulfur caves: patches below volcanic land (1: about a quarter of its underground).
         pub sulfur: f64 = 1.0, 0.0..=4.0;
         /// Ice caves: below frozen land.
         pub ice: f64 = 1.0, 0.0..=4.0;
     }
+}
+
+/// The share of a volcanic province's underground its sulfur-cave patches cover at a factor of
+/// 1 (`docs/design/caves.md`, decision 762: about 20–30 %); the rest keeps its volcanic rock.
+const SULFUR_PATCHES: f64 = 0.25;
+
+/// The share of a volcanic province's underground in sulfur-cave patches, by `factors`.
+pub(crate) fn sulfur_patches(factors: [f64; 4]) -> f32 {
+    crate::to_f32((SULFUR_PATCHES * factors[2]).clamp(0.0, 1.0))
 }
 
 /// The cave biome below a province of `character` whose cell hashes to `hash`, with the

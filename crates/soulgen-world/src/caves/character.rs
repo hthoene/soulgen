@@ -19,6 +19,9 @@
 //!   quiet stretches remain; labyrinths fill some of the cheese, leaving passages. Hall
 //!   districts keep their halls open: the fill fades out where they begin.
 //!
+//! Volcanic land lays sulfur caves in patches where the hall districts' noise is lowest
+//! ([`biomes::sulfur_patches`]), between its basalt, tuff and magma.
+//!
 //! Each character's values blend over the provinces' borders and scale with the provinces'
 //! strength; the configured cave volume scales rooms up and fill down. Rooms and fill keep off
 //! the ground (the top [`ROOF_BLOCKS`]) and the dimension's floor, so no new hole opens to the
@@ -56,7 +59,7 @@ const PROFILES: [Modulation; 8] = [
     // Labyrinth: more and wider spaghetti and noodles, some of the cheese filled.
     [-0.012, -0.04, -0.03, 0.3, 0.15, 0.0],
     // Cavern country: big halls instead of passages.
-    [0.06, 0.1, 0.08, 0.2, 0.3, 0.0],
+    [0.06, 0.1, 0.08, 0.3, 0.3, 0.0],
     // Karst: galleries, a few halls, wetter.
     [-0.006, -0.02, -0.02, 0.3, 0.1, 0.1],
     // Drowned: Vanilla's mix, a little quieter, more of it under water.
@@ -67,12 +70,12 @@ const PROFILES: [Modulation; 8] = [
     [0.01, 0.02, 0.0, 0.3, 0.15, 0.0],
     // Sandstone: dry, some passages.
     [0.0, -0.01, 0.0, 0.3, 0.2, -0.3],
-    // Quiet rock: few caves (×0.4).
-    [0.05, 0.1, 0.1, 0.0, 0.6, 0.0],
+    // Quiet rock: few caves (×0.3).
+    [0.08, 0.15, 0.15, 0.0, 0.72, 0.0],
 ];
 
 /// The share of each character's land its hall districts cover, by [`Character::ALL`].
-const DISTRICTS: [f32; 8] = [0.05, 0.4, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
+const DISTRICTS: [f32; 8] = [0.05, 0.55, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
 /// Hall districts: wavelength of the largest octave in blocks and octaves (flat: a map).
 const DISTRICT_NOISE: (f64, u8, f64) = (560.0, 3, 0.0);
 /// Sulfur springs: wavelength of the largest octave in blocks and octaves of the noise whose
@@ -162,6 +165,11 @@ impl Shares {
     /// How far the noise at `(x, y, z)` lies above the threshold of `share`.
     fn above(&self, x: f64, y: f64, z: f64, share: f32) -> f32 {
         self.sample(x, y, z) - self.threshold(share)
+    }
+
+    /// Whether a noise `value` lies in the lowest `share` of the volume.
+    fn below(&self, value: f32, share: f32) -> bool {
+        share > 0.0 && value <= self.threshold(1.0 - share)
     }
 
     /// How far a noise `value` lies inside the part `share` of the volume covers: 0 outside, 1
@@ -254,9 +262,18 @@ impl CaveCharacter {
         }
         modulation[ROOMS] *= self.volume;
         modulation[FILL] = (modulation[FILL] / self.volume).min(1.0);
-        let biome = self
-            .biome_factors
-            .map_or(CaveBiome::Surface, |f| biomes::draw(f, character, hash));
+        let biome = self.biome_factors.map_or(CaveBiome::Surface, |f| {
+            match biomes::draw(f, character, hash) {
+                // Sulfur patches where the hall districts' noise is lowest: away from the halls.
+                CaveBiome::Surface
+                    if character == Character::Volcanic
+                        && self.districts.below(district, biomes::sulfur_patches(f)) =>
+                {
+                    CaveBiome::Sulfur
+                }
+                drawn => drawn,
+            }
+        });
         (modulation, biome)
     }
 
@@ -353,6 +370,27 @@ mod tests {
         assert_eq!(character.fade(0.0, 80.0), Some(1.0));
         assert!(character.room([0.0, 0.0, 0.0], 0.5).is_some());
         assert!(character.room([0.0, 0.0, 0.0], 0.0).is_none());
+    }
+
+    /// Volcanic land lays sulfur caves in patches over about a quarter of its underground, by
+    /// the configured factor.
+    #[test]
+    fn sulfur_patches_cover_their_share() {
+        let character =
+            CaveCharacter::new(&CavesConfig::default(), WorldSeed::new(1), -64).unwrap();
+        let share = biomes::sulfur_patches(CavesConfig::default().biomes.factors());
+        let inside = (0..10_000)
+            .filter(|i| {
+                let at = [f64::from(i % 100 * 64), f64::from(i / 100 * 64)];
+                let value = character.districts.sample(at[0], 0.0, at[1]);
+                character.districts.below(value, share)
+            })
+            .count();
+        assert!(
+            (2000..3000).contains(&inside),
+            "{inside} of 10000 in patches"
+        );
+        assert!(!character.districts.below(f32::MIN, 0.0));
     }
 
     /// Sulfur caves come up to the ground in a few springs; other cave biomes keep the level.

@@ -24,6 +24,7 @@ mod caverns;
 mod density;
 mod highlights;
 mod kinds;
+mod legendary;
 mod life;
 mod provinces;
 mod underground;
@@ -32,7 +33,9 @@ use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::cache::Cache;
-use soulgen_core::cave::{CaveKind, CaveTier, Cavern, CavernShape, Character, Depths, ProvinceMix};
+use soulgen_core::cave::{
+    CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Character, Depths, ProvinceMix,
+};
 use soulgen_core::field::{ColumnSample, WorldModel};
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::wonder_grid::{Candidate, WonderGrid};
@@ -40,7 +43,7 @@ use soulgen_noise::hash::{self, mix64};
 
 use crate::cave_life::DressingOptions;
 use crate::fantasy::FantasyConfig;
-use crate::wonders::{KindOptions, TierOptions};
+use crate::wonders::{KindOptions, Siting, TierOptions, Wonder};
 use provinces::{CLIMATE, Provinces, pick};
 use underground::Underground;
 
@@ -78,6 +81,10 @@ const SPOT: u64 = 0x5907;
 const LAYER: u64 = 0x1a7e;
 const DEPTH: u64 = 0xde97;
 const ANGLE: u64 = 0xa961;
+const ANCHOR: u64 = 0x7ee5;
+const SIZE: u64 = 0x512e;
+/// Root cathedrals kept.
+const ANCHORED_CACHE: usize = 64;
 
 /// A kind's options, off until its shape is built.
 const fn kind(min_size: i32, max_size: i32) -> KindOptions {
@@ -147,8 +154,9 @@ soulgen_config::options! {
             cluster: 0.15,
             cluster_reach_blocks: 250,
         };
-        /// Legendary caverns: the underground sea, the abyss, the crystal heart; about one per
-        /// 36 km².
+        /// Legendary caverns: the underground sea, the abyss, the hollow mountain, the crystal
+        /// heart and the frozen cathedral; about one per 36 km². The root cathedral lies under
+        /// the world trees instead.
         pub legendary: TierOptions = TierOptions {
             enabled: true,
             cell_blocks: 6144,
@@ -208,20 +216,23 @@ soulgen_config::options! {
         /// The underground sea (natural, legendary): a vast cavern with a lake; size: the
         /// width.
         pub underground_sea: KindOptions = kind(300, 600);
-        /// The abyss (natural, legendary): a shaft from a sinkhole down to a lava lake; size:
-        /// the width.
-        pub abyss: KindOptions = kind(40, 100);
-        /// The hollow mountain (natural, legendary): a mountain hollowed into one cathedral;
-        /// size: the width.
-        pub hollow_mountain: KindOptions = kind(120, 250);
-        /// The crystal heart (fantasy, legendary): a giant geode cavern; size: the width.
-        pub crystal_heart: KindOptions = kind(80, 120);
-        /// The root cathedral (fantasy, legendary): a lush cavern below the world tree; size:
-        /// the width.
-        pub root_cathedral: KindOptions = kind(60, 120);
-        /// The frozen cathedral (natural, legendary): an ice cavern under peaks or glaciers;
-        /// size: the width.
-        pub frozen_cathedral: KindOptions = kind(80, 160);
+        /// The abyss (natural, legendary): a ragged shaft from a sinkhole down to a lava lake
+        /// near the dimension's floor, a ledge spiralling down its walls, bridges across it and
+        /// side caves at every level; size: the width of the shaft.
+        pub abyss: KindOptions = built(40, 100, 1.5);
+        /// The hollow mountain (natural, legendary): a mountain hollowed into one cathedral with
+        /// windows in its flanks, terraces and a lake on its floor; size: the width.
+        pub hollow_mountain: KindOptions = built(120, 250, 2.0);
+        /// The crystal heart (fantasy, legendary): a giant geode cavern in shells of smooth
+        /// basalt, calcite and amethyst with giant crystals (no budding amethyst); size: the
+        /// width.
+        pub crystal_heart: KindOptions = built(80, 120, 1.5);
+        /// The root cathedral (fantasy, legendary): a lush cavern right under every world tree,
+        /// hung with its roots, cave vines with glow berries and azaleas; size: the width.
+        pub root_cathedral: KindOptions = built(60, 120, 1.0);
+        /// The frozen cathedral (natural, legendary): an ice cavern of ice columns, frozen falls
+        /// and a blue ice floor in frozen provinces; size: the width.
+        pub frozen_cathedral: KindOptions = built(80, 160, 1.5);
         /// Magma chambers (natural, highlight): closed halls deep in volcanic provinces, their
         /// floor one lava lake, now and then a lava fall from the ceiling; size: the width.
         pub magma_chambers: KindOptions = built(24, 70, 1.0);
@@ -347,6 +358,23 @@ pub struct CavePlan {
     depths: Depths,
     spawn_clearance: i32,
     structure_clearance: i32,
+    /// The caverns sited under surface wonders rather than in the grid's cells.
+    anchored: Option<Anchored>,
+}
+
+/// The root cathedrals under the world trees.
+#[derive(Debug)]
+struct Anchored {
+    /// Where the wonders stand.
+    siting: Arc<Siting>,
+    /// The wonder kind of the world tree.
+    tree: u16,
+    /// The root cathedral's index in [`CavePlan::members`].
+    member: usize,
+    /// How far a cathedral's shape reaches from its tree.
+    reach: i32,
+    /// The cathedral of each tree asked for lately, by its column.
+    cache: Cache<(i32, i32), Option<Sited>>,
 }
 
 impl CavePlan {
@@ -429,12 +457,31 @@ impl CavePlan {
             depths,
             spawn_clearance: config.spawn_clearance_blocks,
             structure_clearance: config.structure_clearance_blocks,
+            anchored: None,
         }
+    }
+
+    /// The plan with root cathedrals under the world trees of `siting`, if both are enabled.
+    #[must_use]
+    pub fn with_world_trees(mut self, siting: Arc<Siting>) -> Self {
+        let member = Self::kind_index("root_cathedral")
+            .and_then(|k| self.members.iter().position(|m| m.index == k));
+        if let (Some(member), Some(tree)) = (member, siting.enabled("world_tree")) {
+            let m = &self.members[member];
+            self.anchored = Some(Anchored {
+                siting,
+                tree,
+                member,
+                reach: m.kind.extent(m.sizes.1).0 + m.kind.reach(),
+                cache: Cache::new(ANCHORED_CACHE),
+            });
+        }
+        self
     }
 
     /// Whether any cavern can lie in this world.
     pub fn any(&self) -> bool {
-        !self.tiers.is_empty()
+        !self.tiers.is_empty() || self.anchored.is_some()
     }
 
     /// Whether caverns of the kind with index `kind` ([`Self::kind_index`]) can lie in this
@@ -526,6 +573,45 @@ impl CavePlan {
                 }
             }
         }
+        if let Some(a) = &self.anchored {
+            let r = a.reach;
+            let mut trees = Vec::new();
+            a.siting
+                .around(model, [x0 - r, z0 - r, x1 + r, z1 + r], &mut trees);
+            for w in trees.iter().filter(|w| w.kind == a.tree) {
+                let s = a
+                    .cache
+                    .get_or_compute((w.x, w.z), || self.anchor(model, a, w));
+                if let Some(s) = s.as_ref()
+                    && s.reaches(area)
+                {
+                    f(s);
+                }
+            }
+        }
+    }
+
+    /// The root cathedral under the world tree `w`, if it finds room there.
+    fn anchor(&self, model: &dyn WorldModel, a: &Anchored, w: &Wonder) -> Option<Sited> {
+        let member = &self.members[a.member];
+        let seed = mix64(w.seed ^ ANCHOR ^ u64::from(member.index));
+        let size = draw_size(member.sizes, hash::unit(mix64(seed ^ SIZE)));
+        let (radius, half_height) = member.kind.extent(size);
+        let cavern = Cavern {
+            kind: member.index,
+            tier: member.kind.tier(),
+            x: w.x,
+            y: self.depths.sea_level,
+            z: w.z,
+            size,
+            radius,
+            half_height,
+            angle: crate::to_f32(hash::unit(mix64(seed ^ ANGLE)) * std::f64::consts::TAU),
+            layer: CaveLayer::Upper,
+            character: self.province(model, w.x, w.z).dominant(),
+            seed,
+        };
+        self.place(model, member, cavern)
     }
 
     /// The caverns of cell `(cx, cz)` of `tier`.
@@ -667,13 +753,7 @@ impl CavePlan {
         (x, z): (i32, i32),
         character: Character,
     ) -> Option<Sited> {
-        let (low, high) = member.sizes;
-        let span = f64::from(high - low);
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a share of a size range in i32"
-        )]
-        let size = low + ((span + 1.0) * c.size).floor().min(span) as i32;
+        let size = draw_size(member.sizes, c.size);
         let (radius, half_height) = member.kind.extent(size);
         let seed = mix64(c.seed ^ u64::from(member.index));
         let layers = member.kind.layers();
@@ -703,6 +783,12 @@ impl CavePlan {
             character,
             seed,
         };
+        self.place(model, member, cavern)
+    }
+
+    /// `cavern` with the shape of `member`, if it finds room there and keeps clear of the
+    /// underground structures.
+    fn place(&self, model: &dyn WorldModel, member: &Member, cavern: Cavern) -> Option<Sited> {
         let shape = member.kind.build(&cavern, model)?;
         let mut boxes = Vec::new();
         shape.boxes(&mut boxes);
@@ -751,6 +837,17 @@ impl Caves {
     pub fn spawn(&self, x: i32, z: i32) -> bool {
         self.plan.spawn(&*self.model, x, z)
     }
+}
+
+/// A size in `sizes` (inclusive) at the share `share` (`0..1`) of their range.
+fn draw_size((low, high): (i32, i32), share: f64) -> i32 {
+    let span = f64::from(high - low);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a share of a size range in i32"
+    )]
+    let off = ((span + 1.0) * share).floor().min(span) as i32;
+    low + off
 }
 
 /// `v` moved by `by` blocks (at most a cell).

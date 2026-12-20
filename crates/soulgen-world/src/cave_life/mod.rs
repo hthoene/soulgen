@@ -82,6 +82,7 @@ pub(crate) fn build(
     let kinds = [
         CavePlan::kind_index("mushroom_caverns"),
         CavePlan::kind_index("dripstone_cathedrals"),
+        CavePlan::kind_index("root_cathedral").filter(|&k| plan.has_kind(k)),
     ];
     if plan.any() {
         hooks.push(life(
@@ -105,7 +106,7 @@ fn life(
     caverns: Arc<dyn Caverns>,
     model: Arc<dyn WorldModel>,
     resolver: &dyn Resolver,
-    (kinds, gardens): ([Option<u16>; 2], bool),
+    (kinds, gardens): ([Option<u16>; 3], bool),
 ) -> soulgen_core::Result<Box<dyn Hook>> {
     let life = caverns::Life::new(caverns, model.clone(), resolver, kinds, gardens)?;
     let mut spots = crate::flora::blocks::kinds(resolver)?;

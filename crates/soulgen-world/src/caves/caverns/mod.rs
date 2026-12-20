@@ -9,6 +9,7 @@
 //! its cells of 4 × 8 × 4 blocks, so nothing here is thinner than about 8 blocks vertically or
 //! 4 across. Outlines are warped by noise and lobes, never round, straight or evenly spaced.
 
+mod abyss;
 mod build;
 mod chasm;
 mod funnel;
@@ -21,7 +22,8 @@ mod shaft;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use build::{Great, Site, build, build_hall};
+pub(crate) use abyss::Abyss;
+pub(crate) use build::{Great, HallSpec, Site, build, build_abyss, build_hall, build_spec};
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;
@@ -88,6 +90,8 @@ pub(crate) enum Part {
     Funnel(Funnel),
     /// Stacked karst galleries.
     Galleries(Galleries),
+    /// The abyss's shaft.
+    Abyss(Abyss),
 }
 
 impl Part {
@@ -100,6 +104,7 @@ impl Part {
             Self::Passage(p) => p.bounds(),
             Self::Funnel(p) => p.bounds(),
             Self::Galleries(p) => p.bounds(),
+            Self::Abyss(p) => p.bounds(),
         }
     }
 
@@ -112,6 +117,7 @@ impl Part {
             Self::Passage(p) => p.depth(pos),
             Self::Funnel(p) => p.depth(pos),
             Self::Galleries(p) => p.depth(pos),
+            Self::Abyss(p) => p.depth(pos),
         }
     }
 
@@ -122,6 +128,7 @@ impl Part {
             Self::Hall(p) => p.kept(pos),
             Self::Chasm(p) => p.kept(pos),
             Self::Shaft(p) => p.kept(pos),
+            Self::Abyss(p) => p.kept(pos),
             _ => ROCK,
         }
     }

@@ -168,7 +168,12 @@ pub(crate) fn create_density(
             (sampler, a.min(b), a.max(b), columns)
         }
     };
-    let density = Density::new(function, min, max);
+    let mut density = Density::new(function, min, max);
+    if let Source::Role { role, .. } = input.source
+        && role.wraps()
+    {
+        density = density.wrapping();
+    }
     Ok(if columns { density.columns() } else { density })
 }
 
@@ -248,11 +253,20 @@ impl ChunkGenerator for SoulGenGenerator {
         }
     }
 
+    /// The dimension's inputs, but a wrapped role only where the pipeline has it: elsewhere
+    /// the host keeps its function untouched (and at no cost).
     fn densities(&self) -> Vec<(String, String)> {
         let dimension = self.world.dimension;
+        let pipeline = &self.world.pipeline;
         dimension
             .inputs
             .iter()
+            .filter(|input| match input.source {
+                Source::Role { role, .. } if role.wraps() => {
+                    pipeline.densities().iter().any(|d| d.role() == role)
+                }
+                _ => true,
+            })
             .map(|input| {
                 (
                     input.target.to_owned(),

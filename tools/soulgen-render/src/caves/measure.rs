@@ -1,0 +1,534 @@
+//! The measurements of section 1 of `docs/design/caves.md` on a loaded grid: cave space by
+//! depth, openness, connected systems, room cores, water and lava bodies, vertical runs and
+//! drops, 128-block tiles and ores exposed to cave air.
+
+use std::collections::BTreeMap;
+
+use rustc_hash::FxHashSet;
+
+use super::grid::{
+    AIR, CLASS, Grid, LAVA, MARK_A, MARK_B, OPEN, OPEN_SHIFT, SKY, SOLID, Tally, WATER, cube_key,
+};
+use super::walk::{Feature, Tier};
+
+/// Openness classes by the shortest open run through a block along X, Y and Z.
+pub(crate) const OPENNESS: [&str; 5] = ["noodle", "tunnel", "wide", "room", "hall"];
+/// The openness class (1-based) from which air belongs to a room core.
+const ROOM: u8 = 4;
+/// Depth bands below ground, in blocks.
+pub(crate) const DEPTHS: [(usize, usize); 8] = [
+    (0, 8),
+    (8, 16),
+    (16, 32),
+    (32, 64),
+    (64, 96),
+    (96, 128),
+    (128, 192),
+    (192, usize::MAX),
+];
+/// Edge of the tiles the regional spread is measured in.
+pub(crate) const TILE: usize = 128;
+/// The fall beside a floor that counts as an unprotected drop.
+pub(crate) const DROP: usize = 20;
+
+/// A connected body of cells.
+#[derive(Debug, Clone)]
+pub(crate) struct Body {
+    pub(crate) size: u64,
+    /// Lowest and highest block y.
+    pub(crate) y: (i32, i32),
+    /// Footprint in blocks along X and Z.
+    pub(crate) footprint: (usize, usize),
+    /// A block of it.
+    pub(crate) at: [i32; 3],
+}
+
+/// Everything measured on one grid.
+#[derive(Debug, Default)]
+pub(crate) struct Census {
+    pub(crate) underground: u64,
+    pub(crate) air: u64,
+    pub(crate) water: u64,
+    pub(crate) lava: u64,
+    /// Per depth band: underground blocks, cave air.
+    pub(crate) depth: Vec<(u64, u64)>,
+    /// Per 16-block layer from the bottom: block y, underground blocks, air, water, lava.
+    pub(crate) layers: Vec<(i32, u64, u64, u64, u64)>,
+    /// Cave air per openness class.
+    pub(crate) open: [u64; 5],
+    /// Vertical open runs of 20+ and 40+ blocks, the longest.
+    pub(crate) runs: (u64, u64, usize),
+    /// Floor blocks beside a fall of `DROP`+ blocks onto rock.
+    pub(crate) drops: u64,
+    /// Systems of 6-connected cave air: size, open to the surface; largest first.
+    pub(crate) systems: Vec<(u64, bool)>,
+    /// Room cores (air of openness room or hall), largest first.
+    pub(crate) rooms: Vec<Body>,
+    pub(crate) waters: Vec<Body>,
+    pub(crate) lavas: Vec<Body>,
+    /// Per 128-block tile with underground: cave air and room air share, in percent.
+    pub(crate) tiles: Vec<(f64, f64)>,
+    /// Ore blocks touching cave air, by ore (deepslate variants merged).
+    pub(crate) exposed: BTreeMap<String, u64>,
+    /// What the walk census and the route search look for.
+    pub(crate) features: Vec<Feature>,
+}
+
+fn open_cell(c: u8) -> bool {
+    c & SKY == 0 && c & CLASS != SOLID
+}
+
+fn class_of(run: usize) -> u8 {
+    match run {
+        0..=2 => 1,
+        3..=5 => 2,
+        6..=11 => 3,
+        12..=19 => 4,
+        _ => 5,
+    }
+}
+
+/// Lowers the openness of the cells of a run to the class of its length.
+fn mark_run(cells: &mut [u8], run: impl Iterator<Item = usize>, len: usize) {
+    let k = class_of(len) << OPEN_SHIFT;
+    for i in run {
+        let c = &mut cells[i];
+        let have = *c & OPEN;
+        if have == 0 || have > k {
+            *c = (*c & !OPEN) | k;
+        }
+    }
+}
+
+/// Open runs along a line of cells `start, start + step, ...` (`count` cells): calls
+/// `found(first, len)` for each.
+fn runs(
+    cells: &[u8],
+    start: usize,
+    step: usize,
+    count: usize,
+    mut found: impl FnMut(usize, usize),
+) {
+    let mut n = 0;
+    while n < count {
+        if !open_cell(cells[start + n * step]) {
+            n += 1;
+            continue;
+        }
+        let first = n;
+        while n < count && open_cell(cells[start + n * step]) {
+            n += 1;
+        }
+        found(first, n - first);
+    }
+}
+
+/// Sets the openness of every open cell and returns the vertical runs `(x, z, first layer,
+/// len)` of 20+ blocks.
+pub(crate) fn openness(g: &mut Grid, threads: usize) -> Vec<(usize, usize, usize, usize)> {
+    let (w, d, h) = (g.w, g.d, g.h);
+    let layer = w * d;
+    let per = h.div_ceil(threads.max(1));
+    std::thread::scope(|scope| {
+        for part in g.cells.chunks_mut(layer * per) {
+            scope.spawn(move || {
+                for slab in part.chunks_mut(layer) {
+                    for z in 0..d {
+                        let mut found = Vec::new();
+                        runs(slab, z * w, 1, w, |f, n| found.push((f, n)));
+                        for (f, n) in found {
+                            mark_run(slab, (f..f + n).map(|x| z * w + x), n);
+                        }
+                    }
+                    for x in 0..w {
+                        let mut found = Vec::new();
+                        runs(slab, x, w, d, |f, n| found.push((f, n)));
+                        for (f, n) in found {
+                            mark_run(slab, (f..f + n).map(|z| z * w + x), n);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let mut tall = Vec::new();
+    for z in 0..d {
+        for x in 0..w {
+            let start = z * w + x;
+            let mut found = Vec::new();
+            runs(&g.cells, start, layer, h, |f, n| found.push((f, n)));
+            for (f, n) in found {
+                mark_run(&mut g.cells, (f..f + n).map(|y| start + y * layer), n);
+                if n >= DROP {
+                    tall.push((x, z, f, n));
+                }
+            }
+        }
+    }
+    tall
+}
+
+/// Flood fills from `start` over cells passing `take`, marking them with `mark`; calls
+/// `visit(cell)` for each and `touch(neighbour byte)` for every neighbour looked at.
+#[expect(clippy::too_many_arguments, reason = "the fill and its two callbacks")]
+fn fill(
+    g: &mut Grid,
+    start: usize,
+    mark: u8,
+    take: impl Fn(u8) -> bool,
+    stack: &mut Vec<u32>,
+    mut visit: impl FnMut(usize),
+    mut touch: impl FnMut(u8),
+) {
+    let (w, d, h) = (g.w, g.d, g.h);
+    let layer = w * d;
+    g.cells[start] |= mark;
+    stack.clear();
+    stack.push(u32::try_from(start).unwrap_or(0));
+    while let Some(i) = stack.pop() {
+        let i = i as usize;
+        visit(i);
+        let (x, y, z) = (i % w, i / layer, (i / w) % d);
+        let near = [
+            (x > 0).then(|| i - 1),
+            (x + 1 < w).then(|| i + 1),
+            (z > 0).then(|| i - w),
+            (z + 1 < d).then(|| i + w),
+            (y > 0).then(|| i - layer),
+            (y + 1 < h).then(|| i + layer),
+        ];
+        for n in near.into_iter().flatten() {
+            let c = g.cells[n];
+            touch(c);
+            if c & mark == 0 && take(c) {
+                g.cells[n] |= mark;
+                stack.push(u32::try_from(n).unwrap_or(0));
+            }
+        }
+    }
+}
+
+/// The shape of a body being filled.
+struct Shape {
+    size: u64,
+    lo: [usize; 3],
+    hi: [usize; 3],
+    at: usize,
+    cubes: FxHashSet<u32>,
+}
+
+impl Shape {
+    fn new(at: usize) -> Self {
+        Self {
+            size: 0,
+            lo: [usize::MAX; 3],
+            hi: [0; 3],
+            at,
+            cubes: FxHashSet::default(),
+        }
+    }
+
+    fn add(&mut self, g: &Grid, i: usize) {
+        let (x, y, z) = g.xyz(i);
+        self.size += 1;
+        for (k, v) in [x, y, z].into_iter().enumerate() {
+            self.lo[k] = self.lo[k].min(v);
+            self.hi[k] = self.hi[k].max(v);
+        }
+        self.cubes.insert(cube_key(g, x, y, z));
+    }
+
+    fn body(&self, g: &Grid) -> Body {
+        let ymin = g.ymin;
+        Body {
+            size: self.size,
+            y: (
+                ymin + super::grid::to_i32(self.lo[1]),
+                ymin + super::grid::to_i32(self.hi[1]),
+            ),
+            footprint: (self.hi[0] + 1 - self.lo[0], self.hi[2] + 1 - self.lo[2]),
+            at: g.block(self.at),
+        }
+    }
+
+    fn feature(&self, g: &Grid, tier: Tier, kind: &'static str) -> Feature {
+        let mut cubes: Vec<u32> = self.cubes.iter().copied().collect();
+        cubes.sort_unstable();
+        Feature {
+            tier,
+            kind,
+            size: self.size,
+            at: g.block(self.at),
+            cubes,
+        }
+    }
+}
+
+/// Measures everything of section 1 on `g`; sets and clears the fill marks.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass of fills, body kind by body kind"
+)]
+pub(crate) fn census(g: &mut Grid, tally: &Tally, threads: usize) -> Census {
+    let tall = openness(g, threads);
+    let mut c = Census {
+        depth: vec![(0, 0); DEPTHS.len()],
+        ..Census::default()
+    };
+    volumes(g, &mut c);
+    c.runs = (
+        tall.len() as u64,
+        tall.iter().filter(|t| t.3 >= 40).count() as u64,
+        tall.iter().map(|t| t.3).max().unwrap_or(0),
+    );
+    c.drops = (0..g.cells.len())
+        .filter(|&i| fall_beside(g, i) >= DROP)
+        .count() as u64;
+    let mut stack = Vec::new();
+    for start in 0..g.cells.len() {
+        let cell = g.cells[start];
+        if cell & (MARK_A | SKY | CLASS) == AIR {
+            let (mut size, mut open) = (0, false);
+            let take = |c: u8| c & (SKY | CLASS) == AIR;
+            fill(
+                g,
+                start,
+                MARK_A,
+                take,
+                &mut stack,
+                |_| size += 1,
+                |n| {
+                    open |= n & SKY != 0;
+                },
+            );
+            c.systems.push((size, open));
+        }
+        if cell & (MARK_B | SKY | CLASS) == AIR && (cell & OPEN) >> OPEN_SHIFT >= ROOM {
+            let mut shape = Shape::new(start);
+            let take = |c: u8| c & (SKY | CLASS) == AIR && (c & OPEN) >> OPEN_SHIFT >= ROOM;
+            let mut visited = Vec::new();
+            fill(
+                g,
+                start,
+                MARK_B,
+                take,
+                &mut stack,
+                |i| visited.push(i),
+                |_| {},
+            );
+            for i in visited {
+                shape.add(g, i);
+            }
+            c.rooms.push(shape.body(g));
+        }
+        for (class, list) in [(WATER, &mut c.waters), (LAVA, &mut c.lavas)] {
+            if cell & (MARK_A | SKY | CLASS) != class {
+                continue;
+            }
+            let mut visited = Vec::new();
+            let take = |c: u8| c & (SKY | CLASS) == class;
+            fill(
+                g,
+                start,
+                MARK_A,
+                take,
+                &mut stack,
+                |i| visited.push(i),
+                |_| {},
+            );
+            let mut shape = Shape::new(start);
+            let layer = g.w * g.d;
+            // The open surface by the openness of the air above: any, 6+ wide, room-sized.
+            let mut surface = [0u64; 3];
+            for i in visited {
+                shape.add(g, i);
+                if i + layer < g.cells.len() && g.under(i + layer, AIR) {
+                    let above = (g.cells[i + layer] & OPEN) >> OPEN_SHIFT;
+                    surface[0] += 1;
+                    surface[1] += u64::from(above >= 3);
+                    surface[2] += u64::from(above >= ROOM);
+                }
+            }
+            let water = class == WATER;
+            let tier = match (water, surface[0], surface[1], surface[2]) {
+                (true, _, _, 10_000..) => Some((Tier::Legendary, "underground sea")),
+                (true, _, _, 400..) => Some((Tier::Highlight, "underground lake")),
+                (false, _, _, 400..) => Some((Tier::Highlight, "lava lake")),
+                (true, _, 64.., _) => Some((Tier::Notable, "pool")),
+                (false, _, 64.., _) => Some((Tier::Notable, "lava pond")),
+                (true, 4.., _, _) => Some((Tier::Small, "puddle")),
+                (false, 4.., _, _) => Some((Tier::Small, "lava pool")),
+                _ => None,
+            };
+            if let Some((tier, kind)) = tier {
+                c.features.push(shape.feature(g, tier, kind));
+            }
+            list.push(shape.body(g));
+        }
+    }
+    for cell in &mut g.cells {
+        *cell &= !MARK_B;
+    }
+    halls(g, &mut stack, &mut c.features);
+    for cell in &mut g.cells {
+        *cell &= !(MARK_A | MARK_B);
+    }
+    c.systems.sort_unstable_by_key(|s| std::cmp::Reverse(s.0));
+    for list in [&mut c.rooms, &mut c.waters, &mut c.lavas] {
+        list.sort_unstable_by_key(|b| std::cmp::Reverse(b.size));
+    }
+    exposure(g, tally, &mut c);
+    c.features.extend(super::walk::shafts(g, &tall));
+    c.features.extend(super::walk::dressing(g, tally));
+    c
+}
+
+/// Great halls and vast caverns: cores of hall air (20+ blocks open along X, Y and Z), as wide
+/// and high as the plan's great halls (60+ across both ways, 25+ high) or vast caverns.
+fn halls(g: &mut Grid, stack: &mut Vec<u32>, features: &mut Vec<Feature>) {
+    let hall = |c: u8| c & (SKY | CLASS) == AIR && (c & OPEN) >> OPEN_SHIFT >= 5;
+    for start in 0..g.cells.len() {
+        let cell = g.cells[start];
+        if cell & MARK_B != 0 || !hall(cell) {
+            continue;
+        }
+        let mut visited = Vec::new();
+        fill(g, start, MARK_B, hall, stack, |i| visited.push(i), |_| {});
+        if visited.len() < 20_000 {
+            continue;
+        }
+        let mut shape = Shape::new(start);
+        for i in visited {
+            shape.add(g, i);
+        }
+        let across = (shape.hi[0] + 1 - shape.lo[0]).min(shape.hi[2] + 1 - shape.lo[2]);
+        let high = shape.hi[1] + 1 - shape.lo[1];
+        let kind = match (shape.size, across, high) {
+            (1_000_000.., 150.., 40..) => Some((Tier::Legendary, "vast cavern")),
+            (_, 60.., 25..) => Some((Tier::Highlight, "great hall")),
+            _ => None,
+        };
+        if let Some((tier, kind)) = kind {
+            features.push(shape.feature(g, tier, kind));
+        }
+    }
+}
+
+/// Totals by class, depth band, layer, openness and tile.
+fn volumes(g: &Grid, c: &mut Census) {
+    let (tw, td) = (g.w.div_ceil(TILE), g.d.div_ceil(TILE));
+    let mut tiles = vec![(0u64, 0u64, 0u64); tw * td];
+    for y in 0..g.h {
+        let mut layer = (0u64, 0u64, 0u64, 0u64);
+        for z in 0..g.d {
+            for x in 0..g.w {
+                let cell = g.cells[g.idx(x, y, z)];
+                if cell & SKY != 0 {
+                    continue;
+                }
+                let class = cell & CLASS;
+                let depth = usize::try_from(g.ground[z * g.w + x]).unwrap_or(0) - y;
+                let band = DEPTHS.iter().position(|b| depth < b.1).unwrap_or(0);
+                let tile = &mut tiles[(z / TILE) * tw + x / TILE];
+                layer.0 += 1;
+                c.depth[band].0 += 1;
+                tile.0 += 1;
+                match class {
+                    AIR => {
+                        layer.1 += 1;
+                        c.depth[band].1 += 1;
+                        tile.1 += 1;
+                        let k = (cell & OPEN) >> OPEN_SHIFT;
+                        if let Some(slot) = c.open.get_mut(usize::from(k.max(1) - 1)) {
+                            *slot += 1;
+                        }
+                        tile.2 += u64::from(k >= ROOM);
+                    }
+                    WATER => layer.2 += 1,
+                    LAVA => layer.3 += 1,
+                    _ => {}
+                }
+            }
+        }
+        c.underground += layer.0;
+        c.air += layer.1;
+        c.water += layer.2;
+        c.lava += layer.3;
+        let at = g.ymin + super::grid::to_i32(y / 16 * 16);
+        match c.layers.last_mut() {
+            Some(l) if l.0 == at => {
+                l.1 += layer.0;
+                l.2 += layer.1;
+                l.3 += layer.2;
+                l.4 += layer.3;
+            }
+            _ => c.layers.push((at, layer.0, layer.1, layer.2, layer.3)),
+        }
+    }
+    c.tiles = tiles
+        .into_iter()
+        .filter(|t| t.0 > 0)
+        .map(|t| (100.0 * ratio(t.1, t.0), 100.0 * ratio(t.2, t.0)))
+        .collect();
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "block counts stay far below 2^52"
+)]
+pub(crate) fn ratio(part: u64, total: u64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        part as f64 / total as f64
+    }
+}
+
+/// Ore blocks with a face to cave air.
+fn exposure(g: &Grid, tally: &Tally, c: &mut Census) {
+    for &(i, id) in &tally.ores {
+        let i = i as usize;
+        if !g.neighbours(i).any(|n| g.under(n, AIR)) {
+            continue;
+        }
+        let name = tally
+            .block_names
+            .get(usize::from(id))
+            .map_or("?", String::as_str);
+        let name = name.strip_prefix("minecraft:").unwrap_or(name);
+        let name = name.strip_prefix("deepslate_").unwrap_or(name);
+        *c.exposed.entry(name.to_owned()).or_default() += 1;
+    }
+}
+
+/// A floor of cave air (rock below, air above): the longest fall onto rock beside it (0 if
+/// none, or if it ends in water or leaves the grid).
+pub(crate) fn fall_beside(g: &Grid, i: usize) -> usize {
+    let layer = g.w * g.d;
+    if !g.under(i, AIR) || i < layer || g.class(i - layer) != SOLID {
+        return 0;
+    }
+    let (x, y, z) = g.xyz(i);
+    let near = [
+        (x > 0).then(|| i - 1),
+        (x + 1 < g.w).then(|| i + 1),
+        (z > 0).then(|| i - g.w),
+        (z + 1 < g.d).then(|| i + g.w),
+    ];
+    let mut longest = 0;
+    for n in near.into_iter().flatten() {
+        if g.class(n) != AIR || g.class(n - layer) != AIR {
+            continue;
+        }
+        let mut fall = 0;
+        let mut at = n - layer;
+        while g.class(at) == AIR && at >= layer && fall <= y {
+            fall += 1;
+            at -= layer;
+        }
+        if g.class(at) == SOLID && g.cells[at] & SKY == 0 {
+            longest = longest.max(fall);
+        }
+    }
+    longest
+}

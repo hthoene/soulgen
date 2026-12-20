@@ -12,12 +12,17 @@ finish line; RSS is sampled every 0.25 s meanwhile.
   pregen.py --server <soulshale binary> --plugin <soulgen plugin folder> --work <dir>
             [--generators vanilla,soulgen] [--dimension D] [--runs N] [--radius R] [--warm-up W]
             [--center C] [--areas N | --squares=X,Z;...] [--seed S] [--profile P] [--cpu N]
-            [--memory MiB]
+            [--memory MiB] [--cave-square X,Z | --cave-square none] [--cave-radius R]
 
 With --areas N the measured squares are N, evenly on the circle around 0, 0 through C, C (the
 first at C, C): SoulGen's biomes are far larger than Vanilla's, so one square holds only a few
 of them, and its chunk rate is that of those biomes, not the world's. --squares measures the
 squares around the given block positions instead (e.g. only land).
+
+After them each run measures one cave-heavy square on its own (--cave-square, default the
+SoulGen inland area of docs/design/caves.md section 1 at seed `soulgen`: mountains with twice
+Vanilla's cave air; --cave-radius, default 512): its chunk rate and CPU time per chunk show what
+caves cost. It is not part of the RSS plateau nor of the main chunk rate.
 """
 
 import argparse
@@ -189,6 +194,17 @@ def measure(args, name, generator, plugin, run):
         load = os.getloadavg()[0]
         sampler.stopped.set()
         sampler.join()
+        cave = {}
+        if args.cave_square:
+            cpu1 = cpu_seconds(pid)
+            cave_seconds, cave_chunks = pregen(control, args.dimension, args.cave_square,
+                                               args.cave_radius)
+            cave = {
+                "cave_chunks": cave_chunks,
+                "cave_chunks_per_s": round(cave_chunks / cave_seconds, 1),
+                "cave_cpu_ms_per_chunk": round((cpu_seconds(pid) - cpu1) * 1000 / cave_chunks,
+                                               2),
+            }
         control.request("save")
         time.sleep(5)
         rss_after = status_kib(pid, "VmRSS")
@@ -220,7 +236,9 @@ def measure(args, name, generator, plugin, run):
         "rss_after_mib": mib(rss_after),
         # Other load on the machine makes the run slower; see the report.
         "load_1m": round(load, 1),
-        "disk_mib_per_1000_chunks": round(disk / 1048576 / (warm_up + chunks) * 1000, 2),
+        "disk_mib_per_1000_chunks": round(
+            disk / 1048576 / (warm_up + chunks + cave.get("cave_chunks", 0)) * 1000, 2),
+        **cave,
     }
 
 
@@ -240,6 +258,10 @@ def main():
     parser.add_argument("--squares", default=None, metavar="X,Z;...",
                         type=lambda squares: [tuple(int(v) for v in xz.split(","))
                                               for xz in squares.split(";")])
+    parser.add_argument("--cave-square", default=(2400, -4200), metavar="X,Z|none",
+                        type=lambda xz: None if xz == "none"
+                        else tuple(int(v) for v in xz.split(",")))
+    parser.add_argument("--cave-radius", type=int, default=512)
     parser.add_argument("--seed", default="soulgen")
     parser.add_argument("--profile", default="balanced")
     parser.add_argument("--cpu", type=int, default=6)
@@ -258,6 +280,7 @@ def main():
             result.update(dimension=args.dimension, profile=args.profile, center=args.center,
                           areas=args.areas, cpu=args.cpu,
                           squares=[list(xz) for xz in args.squares or []],
+                          cave_square=list(args.cave_square or []),
                           memory_budget_mib=args.memory)
             print(json.dumps(result), flush=True)
 

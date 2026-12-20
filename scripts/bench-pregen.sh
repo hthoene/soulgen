@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The end-to-end benchmark (docs/ROADMAP.md T2): pregen chunk rate, CPU time per chunk and RSS
 # of Soulshale with SoulGen against Soulshale's Vanilla generator, same seed and area, fresh
-# worlds (scripts/bench/pregen.py). Writes target/bench/<time>-<where>.{jsonl,md} and prints
-# the report.
+# worlds (scripts/bench/pregen.py), plus the chunk rate of one cave-heavy square on its own
+# (pregen.py --cave-square). Writes target/bench/<time>-<where>.{jsonl,md} and prints the report.
 #
 # Locally it builds the pinned Soulshale and the plugin (scripts/build-soulshale.sh) and limits
 # the server to the test server's budget (6 cores, 3072 MiB). On the test server it measures the

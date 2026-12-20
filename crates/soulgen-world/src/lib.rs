@@ -2,7 +2,7 @@
 //!
 //! Each module owns one concern and is configured by its own section of the configuration
 //! (`docs/ARCHITECTURE.md`, "Modules and extension"). Modules build on each other only in this order:
-//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] →
+//! [`continents`] → [`climate`] → [`hydrology`] → [`landforms`] → [`sites`] → [`wonders`] → [`caves`] →
 //! [`terrain`] → [`surface`] → [`nature`] → [`flora`] → `crystals` → `geothermal`; [`tuning`]
 //! adjusts the built-in features, [`spawn`] picks where a new world's spawn search starts, [`fantasy`] is the dial
 //! of every fantasy element. [`model`] composes the
@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod caves;
 pub mod climate;
 pub mod config;
 pub mod continents;
@@ -146,7 +147,10 @@ pub fn build(
         pipeline.add_hook(hook);
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
-    pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(model, spawn, wonders)));
+    let caves = caves(config, seed, &model)?;
+    pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(
+        model, spawn, wonders, caves,
+    )));
     Ok(pipeline)
 }
 
@@ -169,6 +173,30 @@ pub fn world_model(
     let model = Arc::new(model.with_sculpts(wonders::sculpts(&siting, &options, seed)));
     let wonders = wonders::Wonders::on(siting, model.clone());
     Ok((model, wonders))
+}
+
+/// The cave plan of `config` and `seed` in the Overworld.
+pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves::CavePlan> {
+    let options = config
+        .section::<caves::CavesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let fantasy = config
+        .section::<fantasy::FantasyConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let depths = options.depths(model::MIN_Y, model::SEA_LEVEL);
+    Ok(caves::CavePlan::new(&options, &fantasy, seed, depths))
+}
+
+/// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world.
+fn caves(
+    config: &Config,
+    seed: WorldSeed,
+    model: &Arc<model::Model>,
+) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
+    let plan = cave_plan(config, seed)?;
+    Ok(plan
+        .any()
+        .then(|| Arc::new(caves::Caves::on(Arc::new(plan), model.clone()))))
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

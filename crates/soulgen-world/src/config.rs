@@ -6,6 +6,7 @@
 
 use soulgen_config::{DEFAULT_PRESET, Schema};
 
+use crate::caves::CavesConfig;
 use crate::climate::ClimateConfig;
 use crate::continents::ContinentsConfig;
 use crate::fantasy::FantasyConfig;
@@ -31,6 +32,7 @@ pub fn schema() -> Schema {
         .section::<SitesConfig>()
         .section::<FantasyConfig>()
         .section::<WondersConfig>()
+        .section::<CavesConfig>()
         .section::<SurfaceConfig>()
         .section::<SpawnConfig>()
         .section::<NatureConfig>()
@@ -40,10 +42,17 @@ pub fn schema() -> Schema {
         .section::<FeaturesConfig>()
         .preset(DEFAULT_PRESET, "")
         .preset(CALM_PRESET, include_str!("presets/calm.toml"))
+        .preset(
+            VANILLA_CAVES_PRESET,
+            include_str!("presets/vanilla_caves.toml"),
+        )
 }
 
 /// The preset of the realistic look (`plugin:soulgen:calm`).
 pub const CALM_PRESET: &str = "calm";
+
+/// The preset of Vanilla's underground (`plugin:soulgen:vanilla_caves`): no cave plan.
+pub const VANILLA_CAVES_PRESET: &str = "vanilla_caves";
 
 #[cfg(test)]
 mod tests {
@@ -83,5 +92,15 @@ mod tests {
         let wonders = calm.section::<WondersConfig>().unwrap();
         assert!(wonders.enabled);
         assert!(wonders.highlight.fill < WondersConfig::default().highlight.fill);
+        let caves = calm.section::<CavesConfig>().unwrap();
+        assert!(caves.enabled);
+        assert!(caves.highlight.fill < CavesConfig::default().highlight.fill);
+        assert!(caves.provinces.strength < 1.0);
+    }
+
+    #[test]
+    fn vanilla_caves_plans_no_caves() {
+        let vanilla = schema().resolve(VANILLA_CAVES_PRESET, None).unwrap();
+        assert!(!vanilla.section::<CavesConfig>().unwrap().enabled);
     }
 }

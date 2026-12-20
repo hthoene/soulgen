@@ -453,21 +453,13 @@ impl Sites {
     /// The candidate chunk of `kind` in region (`rx`, `rz`) if its frequency keeps it
     /// (`RandomSpreadStructurePlacement`).
     fn candidate(&self, kind: &Kind, rx: i32, rz: i32) -> Option<(i32, i32)> {
-        let mut random = JavaRandom::large_feature(self.seed, rx, rz, kind.salt);
-        let mut spread = || {
-            if kind.triangular {
-                i32::midpoint(
-                    random.next_bounded(kind.limit),
-                    random.next_bounded(kind.limit),
-                )
-            } else {
-                random.next_bounded(kind.limit)
-            }
+        let spread = Spread {
+            spacing: kind.spacing,
+            limit: kind.limit,
+            salt: kind.salt,
+            triangular: kind.triangular,
         };
-        let offset_x = spread();
-        let offset_z = spread();
-        let cx = rx.wrapping_mul(kind.spacing).wrapping_add(offset_x);
-        let cz = rz.wrapping_mul(kind.spacing).wrapping_add(offset_z);
+        let (cx, cz) = spread.candidate(self.seed, rx, rz);
         (kind.frequency >= 1.0 || self.kept(kind, cx, cz)).then_some((cx, cz))
     }
 
@@ -493,6 +485,43 @@ impl Sites {
     }
 }
 
+/// A structure set's `random_spread` placement, without its frequency.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Spread {
+    /// `spacing`, in chunks.
+    pub(crate) spacing: i32,
+    /// `spacing - separation`, at least 1.
+    pub(crate) limit: i32,
+    /// `salt`.
+    pub(crate) salt: i32,
+    /// Whether `spread_type` is `triangular`.
+    pub(crate) triangular: bool,
+}
+
+impl Spread {
+    /// The candidate chunk of region (`rx`, `rz`) in the world with Minecraft's `seed`
+    /// (`RandomSpreadStructurePlacement.getPotentialStructureChunk`).
+    pub(crate) fn candidate(&self, seed: i64, rx: i32, rz: i32) -> (i32, i32) {
+        let mut random = JavaRandom::large_feature(seed, rx, rz, self.salt);
+        let mut spread = || {
+            if self.triangular {
+                i32::midpoint(
+                    random.next_bounded(self.limit),
+                    random.next_bounded(self.limit),
+                )
+            } else {
+                random.next_bounded(self.limit)
+            }
+        };
+        let offset_x = spread();
+        let offset_z = spread();
+        (
+            rx.wrapping_mul(self.spacing).wrapping_add(offset_x),
+            rz.wrapping_mul(self.spacing).wrapping_add(offset_z),
+        )
+    }
+}
+
 /// Chunks that `blocks` reach, rounded up.
 #[expect(
     clippy::cast_possible_truncation,
@@ -504,7 +533,7 @@ fn blocks_to_chunks(blocks: f32) -> i32 {
 
 /// Java's `java.util.Random`, as Vanilla's structure placement draws from it.
 #[derive(Debug, Clone, Copy)]
-struct JavaRandom {
+pub(crate) struct JavaRandom {
     seed: i64,
 }
 
@@ -512,7 +541,7 @@ impl JavaRandom {
     const MULTIPLIER: i64 = 0x5_DEEC_E66D;
     const MASK: i64 = (1 << 48) - 1;
 
-    fn new(seed: i64) -> Self {
+    pub(crate) fn new(seed: i64) -> Self {
         Self {
             seed: (seed ^ Self::MULTIPLIER) & Self::MASK,
         }
@@ -551,6 +580,22 @@ impl JavaRandom {
                 return value;
             }
         }
+    }
+
+    /// `nextLong()`.
+    pub(crate) fn next_long(&mut self) -> i64 {
+        let high = i64::from(self.next(32));
+        let low = i64::from(self.next(32));
+        (high << 32).wrapping_add(low)
+    }
+
+    /// `nextDouble()`.
+    pub(crate) fn next_double(&mut self) -> f64 {
+        let high = i64::from(self.next(26));
+        let low = i64::from(self.next(27));
+        #[expect(clippy::cast_precision_loss, reason = "53 bits are exact in f64")]
+        let bits = ((high << 27) + low) as f64;
+        bits * f64::from(2.0_f32).powi(-53)
     }
 
     fn next_float(&mut self) -> f32 {

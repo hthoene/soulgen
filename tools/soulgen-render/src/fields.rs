@@ -1,11 +1,14 @@
-//! Field maps: pictures of SoulGen's world model (height, water, climate, landforms, wonders)
+//! Field maps: pictures of SoulGen's world model (height, water, climate, landforms, wonders,
+//! caves)
 //! straight from the generator, without a server or a world folder: previews of terrain before
 //! any chunk is generated.
 
 use std::path::Path;
 
+use soulgen_core::cave::{CaveTier, Character};
 use soulgen_core::field::{ColumnSample, Field, FieldMaps, FieldSet, Grid, WorldModel};
 use soulgen_core::role::{Bounds, WaterBodies, WonderTier};
+use soulgen_world::caves::{CavePlan, Caves};
 use soulgen_world::wonders::Wonders;
 
 use crate::biome;
@@ -49,6 +52,9 @@ pub(crate) enum Map {
     Rivers,
     /// The wonders over the height: footprints by kind, the wonder grid's candidates.
     Wonders,
+    /// The cave plan over the land: provinces by character, caverns by kind, the cave grid's
+    /// candidates.
+    Caves,
     /// One field on a colour scale.
     Scalar(Field),
 }
@@ -62,6 +68,7 @@ impl Map {
             Self::Biomes => "biomes",
             Self::Rivers => "rivers",
             Self::Wonders => "wonders",
+            Self::Caves => "caves",
             Self::Scalar(field) => field.name(),
         }
     }
@@ -74,7 +81,7 @@ impl Map {
             Self::Water => base.with(Field::WaterLevel).with(Field::River),
             Self::Landform => base.with(Field::Landform),
             Self::Biomes => base.union(FieldSet::of(&BIOME_INPUTS)),
-            Self::Rivers | Self::Wonders => base.with(Field::WaterLevel),
+            Self::Rivers | Self::Wonders | Self::Caves => base.with(Field::WaterLevel),
             Self::Scalar(field) => base.with(field),
         }
     }
@@ -90,7 +97,7 @@ pub(crate) const BIOME_INPUTS: [Field; 5] = [
 ];
 
 /// The maps named in `only` (comma-separated: `height`, `water`, `landform`, `biomes`,
-/// `rivers`, `wonders`, `climate` or any field name), the default set if `None`.
+/// `rivers`, `wonders`, `caves`, `climate` or any field name), the default set if `None`.
 pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
     let mut maps = Vec::new();
     for name in only.unwrap_or(DEFAULT_MAPS).split(',').map(str::trim) {
@@ -101,6 +108,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
             "biomes" => vec![Map::Biomes],
             "rivers" => vec![Map::Rivers],
             "wonders" => vec![Map::Wonders],
+            "caves" => vec![Map::Caves],
             "climate" => vec![
                 Map::Scalar(Field::Temperature),
                 Map::Scalar(Field::Humidity),
@@ -112,7 +120,7 @@ pub(crate) fn parse_maps(only: Option<&str>) -> Result<Vec<Map>, String> {
                 let field = Field::from_name(other).ok_or_else(|| {
                     let fields: Vec<&str> = Field::ALL.iter().map(|f| f.name()).collect();
                     format!(
-                        "unknown field map {other} (height, water, landform, biomes, rivers, wonders, climate, {})",
+                        "unknown field map {other} (height, water, landform, biomes, rivers, wonders, caves, climate, {})",
                         fields.join(", ")
                     )
                 })?;
@@ -141,6 +149,8 @@ pub(crate) struct Request<'a> {
     pub(crate) table: Option<&'a BiomeTable>,
     /// The world's wonders, for the wonder map.
     pub(crate) wonders: Option<&'a Wonders>,
+    /// The world's cave plan, for the cave map.
+    pub(crate) caves: Option<&'a Caves>,
 }
 
 /// Samples the fields of `request` from `model` and writes one PNG per map into `out_dir`.
@@ -180,6 +190,13 @@ pub(crate) fn render(
                 request
                     .wonders
                     .ok_or("the wonder map needs the world's wonders")?,
+            ),
+            Map::Caves => caves(
+                &fields,
+                request,
+                request
+                    .caves
+                    .ok_or("the cave map needs the world's cave plan")?,
             ),
             Map::Scalar(field) => scalar(&fields, *field),
         };
@@ -553,6 +570,108 @@ fn wonders(fields: &FieldMaps, request: &Request<'_>, wonders: &Wonders) -> Canv
             (color(kind), format!("{name} {n}"))
         })
         .collect();
+    rows.push((CANDIDATE, format!("grid candidates {}", candidates.len())));
+    with_legend(&map, &rows)
+}
+
+/// Colours of the province characters, by [`Character::ALL`].
+const CHARACTER_COLORS: [Rgb; 8] = [
+    [120, 178, 86],
+    [196, 104, 92],
+    [96, 186, 168],
+    [80, 120, 210],
+    [230, 120, 40],
+    [200, 230, 250],
+    [226, 200, 120],
+    [150, 150, 150],
+];
+
+/// The cave plan over the land: each column in the colour of its provinces' blended
+/// characters, sea darker; each cavern's box tinted in its kind's colour with a dot at its
+/// centre (legendary caverns larger), and every candidate of the cave grid as a small grey dot.
+fn caves(fields: &FieldMaps, request: &Request<'_>, caves: &Caves) -> Canvas {
+    let area = request.area;
+    let grid = fields.grid();
+    let mixes: Vec<_> = (0..grid.depth)
+        .flat_map(|j| (0..grid.width).map(move |i| (i, j)))
+        .map(|(i, j)| caves.province(grid.x(i), grid.z(j)))
+        .collect();
+    let mut shares = [0.0_f64; 8];
+    for mix in &mixes {
+        shares[mix.dominant() as usize] += 1.0;
+    }
+    let mut map = draw(fields, 0.4, |i, j| {
+        let mut color = [0.0_f32; 3];
+        for (k, w) in mixes[j * grid.width + i].weights.iter().enumerate() {
+            for (c, v) in color.iter_mut().zip(CHARACTER_COLORS[k]) {
+                *c += w * as_f32(i32::from(v));
+            }
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a colour channel"
+        )]
+        let color = color.map(|c| c.round().clamp(0.0, 255.0) as u8);
+        let sea = fields.get(Field::WaterLevel, i, j) > fields.get(Field::Height, i, j);
+        if sea { scale(color, 0.55) } else { color }
+    });
+    let blocks = [area.x0, area.z0, area.x1(), area.z1()];
+    let s = f64::from(request.blocks_per_pixel.max(1));
+    let pixel = |x: i32, z: i32| {
+        (
+            (f64::from(x) - f64::from(area.x0)) / s,
+            (f64::from(z) - f64::from(area.z0)) / s,
+        )
+    };
+    let mut candidates = Vec::new();
+    caves.plan().candidates(blocks, &mut candidates);
+    for (_, c) in &candidates {
+        let p = pixel(c.x, c.z);
+        stroke(&mut map, p, p, 1.5, CANDIDATE);
+    }
+    let mut found = Vec::new();
+    caves.caves_in(blocks, &mut found);
+    let color = |kind: u16| KIND_COLORS[usize::from(kind) % KIND_COLORS.len()];
+    let mut counts: Vec<(u16, usize)> = Vec::new();
+    for c in found.iter().map(|s| &s.cavern) {
+        tint(
+            &mut map,
+            pixel(c.x, c.z),
+            f64::from(c.radius) / s,
+            color(c.kind),
+        );
+    }
+    for c in found.iter().map(|s| &s.cavern) {
+        let p = pixel(c.x, c.z);
+        let r = if c.tier == CaveTier::Legendary {
+            6.0
+        } else {
+            3.0
+        };
+        stroke(&mut map, p, p, r + 1.2, OUTLINE);
+        stroke(&mut map, p, p, r, color(c.kind));
+        match counts.iter_mut().find(|(k, _)| *k == c.kind) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((c.kind, 1)),
+        }
+    }
+    counts.sort_unstable();
+    let total = shares.iter().sum::<f64>().max(1.0);
+    let mut rows: Vec<(Rgb, String)> = Character::ALL
+        .iter()
+        .zip(shares)
+        .map(|(c, n)| {
+            (
+                CHARACTER_COLORS[*c as usize],
+                format!("{} {:.0}%", c.name(), 100.0 * n / total),
+            )
+        })
+        .collect();
+    rows.extend(counts.iter().map(|&(kind, n)| {
+        let name = CavePlan::kind(kind).map_or("?", |k| k.name());
+        (color(kind), format!("{name} {n}"))
+    }));
     rows.push((CANDIDATE, format!("grid candidates {}", candidates.len())));
     with_legend(&map, &rows)
 }

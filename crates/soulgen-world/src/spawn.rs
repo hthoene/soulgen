@@ -13,6 +13,7 @@ use soulgen_config::{Problems, Section};
 use soulgen_core::field::{ColumnSample, FieldSet, WorldModel};
 use soulgen_core::pipeline::SpawnFinder;
 
+use crate::caves::Caves;
 use crate::model::Model;
 use crate::wonders::Wonders;
 
@@ -76,6 +77,7 @@ pub(crate) struct ModelSpawn {
     model: Arc<Model>,
     config: SpawnConfig,
     wonders: Option<Arc<Wonders>>,
+    caves: Option<Arc<Caves>>,
 }
 
 impl ModelSpawn {
@@ -83,28 +85,37 @@ impl ModelSpawn {
         model: Arc<Model>,
         config: SpawnConfig,
         wonders: Option<Arc<Wonders>>,
+        caves: Option<Arc<Caves>>,
     ) -> Self {
         Self {
             model,
             config,
             wonders,
+            caves,
         }
     }
 }
 
 impl SpawnFinder for ModelSpawn {
     fn find(&self) -> Option<[i32; 3]> {
-        find(&*self.model, &self.config, self.wonders.as_deref())
+        find(
+            &*self.model,
+            &self.config,
+            self.wonders.as_deref(),
+            self.caves.as_deref(),
+        )
     }
 }
 
 /// The block on the ground where the spawn search of `model` starts, `None` when no fitting
 /// land lies within [`SpawnConfig::max_distance_blocks`]. With `wonders`, the spawn keeps their
-/// spawn clearance and prefers a place with one in view.
+/// spawn clearance and prefers a place with one in view; with `caves`, it keeps their spawn
+/// clearance.
 pub fn find(
     model: &dyn WorldModel,
     config: &SpawnConfig,
     wonders: Option<&Wonders>,
+    caves: Option<&Caves>,
 ) -> Option<[i32; 3]> {
     let rings = i32::try_from(config.max_distance_blocks).unwrap_or(i32::MAX) / STEP;
     let max_distance = f64::from(config.max_distance_blocks);
@@ -126,6 +137,9 @@ pub fn find(
             let Some(view) = wonders.map_or(Some(0.0), |w| w.spawn(x, z)) else {
                 continue;
             };
+            if caves.is_some_and(|c| !c.spawn(x, z)) {
+                continue;
+            }
             let penalty = penalty + view;
             let score = penalty + distance / BLOCKS_PER_PENALTY;
             if best.is_none_or(|(b, _)| score < b) {
@@ -219,8 +233,8 @@ mod tests {
         let config = SpawnConfig::default();
         for seed in [0, 1, 42, -7_331, 1_234_567_890_123] {
             let model = Model::new(&Config::default(), WorldSeed::new(seed)).unwrap();
-            let [x, y, z] =
-                find(&model, &config, None).unwrap_or_else(|| panic!("seed {seed}: no spawn"));
+            let [x, y, z] = find(&model, &config, None, None)
+                .unwrap_or_else(|| panic!("seed {seed}: no spawn"));
             let c = model.column(x, z);
             assert!(dry(&c), "seed {seed}: {x} {y} {z} is wet");
             assert!(

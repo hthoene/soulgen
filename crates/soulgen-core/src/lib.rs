@@ -26,6 +26,7 @@
 
 pub mod block;
 pub mod cache;
+pub mod cave;
 pub mod chunk;
 pub mod course;
 pub mod density;

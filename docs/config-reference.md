@@ -3301,6 +3301,28 @@ narrower beaches, and none where they would be thinner than 3 blocks.
 
 Type `u32`, default `3`, range `1..=8`.
 
+### `surface.dune_blocks`
+
+Height of the tallest dunes behind the strand of sandy beaches, blocks; they vary
+along the coast. 0 leaves beaches flat.
+
+Type `u32`, default `4`, range `0..=8`.
+
+### `surface.tide_pools`
+
+About the share of the strand right at the sea's level that holds shallow tide
+pools with ragged rims.
+
+Type `f64`, default `0.15`, range `0.0..=0.6`.
+
+### `surface.backshore`
+
+Whether the beach biome's ground behind the beach frays from sand into grass and
+coarse dirt, as the land takes over, instead of staying sand up to the neighbouring
+biome's edge; hot dry coasts keep their sand.
+
+Type `bool`, default `true`.
+
 ### `surface.rock_slope`
 
 The slope from which the ground shows bare rock instead of soil, in blocks of rise
@@ -3642,7 +3664,7 @@ Type `bool`, default `true`.
 ## `[nature]`
 
 Nature: boulders, erratics, tors, spires, arches, scree, termite mounds, the forest
-floor, rock gardens and dressed cliffs.
+floor, beach life, rock gardens and dressed cliffs.
 
 ### `nature.enabled`
 
@@ -3891,6 +3913,37 @@ Mossy patches per chunk in old and wet forests (old growth taiga, dark forest,
 jungle, pale garden).
 
 Type `f64`, default `0.6`, range `0.0..=4.0`.
+
+### `nature.beaches`
+
+Beach life: driftwood, small rocks and tufts of plants.
+
+Table (`BeachOptions`).
+
+### `nature.beaches.enabled`
+
+Whether beaches get driftwood, rocks and tufts.
+
+Type `bool`, default `true`.
+
+### `nature.beaches.driftwood`
+
+Driftwood logs per chunk of beach or stony shore.
+
+Type `f64`, default `0.2`, range `0.0..=4.0`.
+
+### `nature.beaches.rocks`
+
+Small rocks per chunk of beach or stony shore.
+
+Type `f64`, default `0.3`, range `0.0..=4.0`.
+
+### `nature.beaches.tufts`
+
+Tufts of dry grass and dead bushes on the dunes, of short grass and ferns on the
+back shore, per chunk of beach.
+
+Type `f64`, default `3.0`, range `0.0..=4.0`.
 
 ### `nature.gardens`
 

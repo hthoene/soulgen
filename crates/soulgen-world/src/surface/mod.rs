@@ -12,6 +12,7 @@
 //! and stone the built-in rules laid at the surface, so every biome keeps its own blocks
 //! (mycelium, mud, terracotta, snow, ...) and every block it had.
 
+mod beach;
 mod materials;
 mod palette;
 mod patches;
@@ -39,7 +40,6 @@ use soulgen_noise::hash;
 use self::materials::{Near, Strata};
 use self::palette::{Blocks, Rock};
 use crate::climate::VALLEY;
-use crate::continents::coast_blocks;
 use crate::model::Model;
 use crate::terrain::{self, HEIGHT, LATTICE_SHIFT, RIVER, WATER_LEVEL};
 
@@ -56,6 +56,16 @@ soulgen_config::options! {
         /// How high above the sea beaches reach at most, in blocks: steeper coasts get
         /// narrower beaches, and none where they would be thinner than 3 blocks.
         pub beach_height_blocks: u32 = 3, 1..=8;
+        /// Height of the tallest dunes behind the strand of sandy beaches, blocks; they vary
+        /// along the coast. 0 leaves beaches flat.
+        pub dune_blocks: u32 = 4, 0..=8;
+        /// About the share of the strand right at the sea's level that holds shallow tide
+        /// pools with ragged rims.
+        pub tide_pools: f64 = 0.15, 0.0..=0.6;
+        /// Whether the beach biome's ground behind the beach frays from sand into grass and
+        /// coarse dirt, as the land takes over, instead of staying sand up to the neighbouring
+        /// biome's edge; hot dry coasts keep their sand.
+        pub backshore: bool = true;
         /// The slope from which the ground shows bare rock instead of soil, in blocks of rise
         /// per block (1 is 45°, 1.7 is 60°); it varies a little, so rock fades in patches.
         pub rock_slope: f64 = 1.2, 0.5..=4.0;
@@ -225,6 +235,10 @@ pub(crate) struct SurfaceHook {
     rim_biomes: [u32; 2],
     /// The wash noise's threshold for [`SurfaceConfig::badlands_sand`].
     wash_threshold: f64,
+    /// The ids of the beach and the snowy beach, whose built-in sand the back shore frays.
+    beach_biomes: [u32; 2],
+    /// The tide pool noise's threshold for [`SurfaceConfig::tide_pools`]; 1 without pools.
+    tide_threshold: f64,
 }
 
 /// The seeds of the hook's noises.
@@ -233,7 +247,8 @@ struct Seeds {
     rock: [u64; 2],
     layers: u64,
     tilt: [u64; 2],
-    beach: [u64; 2],
+    beach: [u64; 4],
+    dunes: [u64; 2],
     patches: u64,
     bank: [u64; 2],
     rim: [u64; 2],
@@ -282,8 +297,19 @@ impl SurfaceHook {
             resolver.biome("minecraft:river")?.0,
             resolver.biome("minecraft:desert")?.0,
         ];
+        let beach_biomes = [
+            resolver.biome("minecraft:beach")?.0,
+            resolver.biome("minecraft:snowy_beach")?.0,
+        ];
+        let tide_threshold = if config.tide_pools > 0.0 {
+            patches::threshold(config.tide_pools)
+        } else {
+            1.0
+        };
         Ok(Self {
             rim_biomes,
+            beach_biomes,
+            tide_threshold,
             wash_threshold: patches::threshold(config.badlands_sand),
             model: Arc::clone(model),
             owner,
@@ -294,7 +320,13 @@ impl SurfaceHook {
                 rock: [part("rock"), part("rock.detail")],
                 layers: part("layers"),
                 tilt: [part("tilt"), part("tilt.detail")],
-                beach: [part("beach"), part("beach.fray")],
+                beach: [
+                    part("beach"),
+                    part("beach.fray"),
+                    part("beach.pools"),
+                    part("beach.backshore"),
+                ],
+                dunes: [part("dunes"), part("dunes.region")],
                 patches: part("patches"),
                 bank: [part("bank"), part("bank.detail")],
                 rim: [part("rim"), part("rim.detail")],
@@ -454,62 +486,6 @@ impl SurfaceHook {
         } else {
             Rock::Temperate
         }
-    }
-
-    /// A beach on a column near the coast, low above the sea and gentle, away from rivers (their
-    /// mouths get banks); whether it is one.
-    fn beach(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
-        if !self.config.beaches || c.fields[RIVER] >= RIVER_MIN {
-            return false;
-        }
-        let (x, z) = (f64::from(c.x), f64::from(c.z));
-        let along = 0.5
-            + 0.5
-                * gradient2(
-                    self.seeds.beach[0],
-                    x / BEACH_SCALE_BLOCKS,
-                    z / BEACH_SCALE_BLOCKS,
-                );
-        if along < SOIL_COAST {
-            return false;
-        }
-        let height = crate::to_f32(f64::from(self.config.beach_height_blocks) * (0.5 + along));
-        let above = crate::as_f32(c.top + 1 - self.sea_level);
-        if !(-1.0..=height).contains(&above) || c.slope * MIN_BEACH_BLOCKS > height {
-            return false;
-        }
-        let reach = f64::from(self.config.beach_width_blocks) * (0.35 + 0.9 * along)
-            + BEACH_FRAY_BLOCKS * gradient2(self.seeds.beach[1], x / 8.0, z / 8.0);
-        if coast_blocks(f64::from(c.fields[CONTINENTALNESS])) > reach {
-            return false;
-        }
-        let patch = self.patch(c);
-        let t = c.fields[TEMPERATURE];
-        let top = if t < COLD {
-            if patch > 0.35 {
-                self.blocks.sand
-            } else {
-                self.blocks.gravel
-            }
-        } else if t <= HOT && patch > 0.55 {
-            self.blocks.gravel
-        } else {
-            self.blocks.sand
-        };
-        self.cover(
-            chunk,
-            c,
-            BEACH_DEPTH + 1,
-            |depth| {
-                if depth >= BEACH_DEPTH && top == self.blocks.sand {
-                    self.blocks.sandstone
-                } else {
-                    top
-                }
-            },
-            |b| self.blocks.beach_covers(b),
-        );
-        true
     }
 
     /// The bed of a river or lake under a column with water above (the sea's floor stays).
@@ -838,6 +814,7 @@ impl Hook for SurfaceHook {
             if water != NONE {
                 if !materials.is_some_and(|m| m.under_water(chunk, &c, water, &near)) {
                     self.bed(chunk, &c);
+                    self.puddle(chunk, &c, water);
                 }
                 continue;
             }

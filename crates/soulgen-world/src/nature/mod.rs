@@ -10,6 +10,7 @@
 //! - **Scree**: fans of gravel and broken rock below cliffs.
 //! - **Mounds**: termite mounds of coarse dirt and terracotta in savannas.
 //! - **Forest floor**: stumps of the forest's own wood and mossy patches in forests.
+//! - **Beach life** ([`beach`]): driftwood, small rocks and tufts of dry grass on beaches.
 //! - **Rock gardens** ([`gardens`]): rare hoodoo valleys, stone forests, arch and tor groups and
 //!   graveyards of bleached dead trees, crowded with members on a denser grid.
 //! - **Dressed cliffs** ([`cliffs`]): hanging gardens of vines, moss, azaleas and glow berries on
@@ -27,6 +28,7 @@
 //!
 //! Fallen trees are the tree species' own ([`crate::flora`], `fallen` of each species).
 
+mod beach;
 mod cliffs;
 mod floor;
 mod gardens;
@@ -77,6 +79,21 @@ soulgen_config::options! {
     }
 }
 
+soulgen_config::options! {
+    /// Beach life: driftwood, small rocks and tufts of plants on beaches and stony shores.
+    pub struct BeachOptions {
+        /// Whether beaches get driftwood, rocks and tufts.
+        pub enabled: bool = true;
+        /// Driftwood logs per chunk of beach or stony shore.
+        pub driftwood: f64 = 0.2, 0.0..=4.0;
+        /// Small rocks per chunk of beach or stony shore.
+        pub rocks: f64 = 0.3, 0.0..=4.0;
+        /// Tufts of dry grass and dead bushes on the dunes, of short grass and ferns on the
+        /// back shore, per chunk of beach.
+        pub tufts: f64 = 3.0, 0.0..=4.0;
+    }
+}
+
 const fn feature(frequency: f64, min_size: i32, max_size: i32) -> FeatureOptions {
     FeatureOptions {
         enabled: true,
@@ -88,7 +105,7 @@ const fn feature(frequency: f64, min_size: i32, max_size: i32) -> FeatureOptions
 
 soulgen_config::options! {
     /// Nature: boulders, erratics, tors, spires, arches, scree, termite mounds, the forest
-    /// floor, rock gardens and dressed cliffs.
+    /// floor, beach life, rock gardens and dressed cliffs.
     pub struct NatureConfig {
         /// Whether SoulGen places natural features at all.
         pub enabled: bool = true;
@@ -108,6 +125,8 @@ soulgen_config::options! {
         pub mounds: FeatureOptions = feature(0.8, 3, 7);
         /// The forest floor: stumps and mossy patches.
         pub forest_floor: ForestFloorOptions = ForestFloorOptions::default();
+        /// Beach life: driftwood, small rocks and tufts of plants.
+        pub beaches: BeachOptions = BeachOptions::default();
         /// Rock gardens: hoodoo valleys, stone forests, arch and tor groups, tree graveyards.
         pub gardens: GardensOptions = GardensOptions::default();
         /// Hanging gardens and lush cave mouths on cliffs.
@@ -129,8 +148,8 @@ impl NatureConfig {
         ]
     }
 
-    /// Switches every rock feature off but `kind`, and the forest floor, gardens and cliffs
-    /// too.
+    /// Switches every rock feature off but `kind`, and the forest floor, beach life, gardens
+    /// and cliffs too.
     pub fn only(&mut self, kind: Kind) {
         for (k, options) in [
             (Kind::Boulders, &mut self.boulders),
@@ -144,6 +163,7 @@ impl NatureConfig {
             options.enabled &= k == kind;
         }
         self.forest_floor.enabled = false;
+        self.beaches.enabled = false;
         self.gardens.enabled = false;
         self.cliffs.enabled = false;
     }
@@ -196,6 +216,7 @@ pub fn build(
     if !config.enabled {
         return Ok((None, None));
     }
+    let sea_level = model.sea_level();
     let mut sites = Sites::new(config, seed.derive("nature"), model);
     if let Some(keep_off) = &keep_off {
         sites = sites.keeping_off(keep_off.clone());
@@ -206,8 +227,16 @@ pub fn build(
         .enabled
         .then(|| floor::Floor::new(&config.forest_floor, resolver, seed.derive("forest_floor")))
         .transpose()?;
+    let beach = config
+        .beaches
+        .enabled
+        .then(|| {
+            let seed = seed.derive("beaches");
+            beach::Beach::new(&config.beaches, resolver, seed, sea_level)
+        })
+        .transpose()?;
     let cliffs = cliffs::Cliffs::new(&config.cliffs, resolver, seed.derive("cliffs"))?;
-    if sites.is_none() && floor.is_none() && cliffs.is_none() {
+    if sites.is_none() && floor.is_none() && beach.is_none() && cliffs.is_none() {
         return Ok((None, None));
     }
     let nature = Nature {
@@ -215,6 +244,7 @@ pub fn build(
         palettes: palette::Palettes::new(resolver)?,
         sites: sites.clone(),
         floor,
+        beach,
         keep_off,
         cliffs,
     };
@@ -225,8 +255,13 @@ pub fn build(
 /// The most clearings around one chunk: the 48-block cells and the chunks of gardens reaching
 /// near it and the wonders' footprints.
 const MAX_DISCS: usize = 47;
-/// How far the forest floor of a chunk reaches beyond it, with its distance to clearings.
-const FLOOR_REACH: i32 = floor::REACH + 2;
+/// How far the forest floor and the beach life of a chunk reach beyond it, with their distance
+/// to clearings.
+const FLOOR_REACH: i32 = if floor::REACH > beach::REACH {
+    floor::REACH
+} else {
+    beach::REACH
+} + 2;
 
 /// The populate hook of the natural features.
 #[derive(Debug)]
@@ -235,6 +270,7 @@ struct Nature {
     palettes: palette::Palettes,
     sites: Option<Arc<Sites>>,
     floor: Option<floor::Floor>,
+    beach: Option<beach::Beach>,
     /// Ground the forest floor keeps off besides the rocks: the wonders' footprints.
     keep_off: Option<Arc<dyn Clearings>>,
     cliffs: Option<cliffs::Cliffs>,
@@ -268,6 +304,9 @@ impl Hook for Nature {
         }
         if let Some(floor) = &self.floor {
             floor.grow(&mut canvas, cx, cz);
+        }
+        if let Some(beach) = &self.beach {
+            beach.grow(&mut canvas, cx, cz);
         }
     }
 }

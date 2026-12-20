@@ -21,6 +21,9 @@
 //! built-in terrain and need no site). The drainage routes rivers around sites through
 //! [`Sites::weight`].
 
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use soulgen_config::{Options, Problems, Section};
 use soulgen_core::cache::Cache;
 use soulgen_core::role::WaterSample;
@@ -29,9 +32,11 @@ use soulgen_noise::gradient2;
 use soulgen_noise::hash::{at2, derive};
 use soulgen_noise::outline::Lobes;
 
-/// Site values cached: a few generation fronts' or a continent's drainage plan's worth of
-/// sites. Each entry holds one `Option<Pad>` (about 32 bytes) besides the cache's own 64.
-const CACHE_CAPACITY: usize = 2048;
+/// Site values cached: a few generation fronts' or the rows a continent's drainage plan
+/// sweeps at a time (its nodes visit the sites row by row, about a thousand regions apart
+/// from each other on a large continent; fewer made it compute each site three times). Each
+/// entry holds one `Option<Pad>` (about 32 bytes) besides the cache's own 100: about 1 MiB.
+const CACHE_CAPACITY: usize = 8192;
 
 /// The most sites that reach one chunk (several per kind where regions meet).
 const MAX_NEAR: usize = 32;
@@ -280,6 +285,20 @@ pub struct Sites {
     sea_level: f32,
     /// Site of (kind, region x, region z), `None` where none is shaped.
     cache: Cache<(usize, i32, i32), Option<Pad>>,
+    /// Tells this world's sites from another's in the thread's last chunk ([`LAST`]).
+    id: u64,
+}
+
+/// Ids of the worlds' sites.
+static IDS: AtomicU64 = AtomicU64::new(0);
+
+/// The sites near one chunk of one world's sites: their id, the chunk, the sites.
+type Last = Option<(u64, (i32, i32), Near)>;
+
+thread_local! {
+    /// The sites near the chunk asked for last on this thread: the model asks once per
+    /// column, mostly for the same chunk in a row.
+    static LAST: Cell<Last> = const { Cell::new(None) };
 }
 
 impl Sites {
@@ -310,12 +329,19 @@ impl Sites {
             max_relief: crate::to_f32(config.max_relief_blocks),
             sea_level: crate::as_f32(sea_level),
             cache: Cache::new(CACHE_CAPACITY),
+            id: IDS.fetch_add(1, Ordering::Relaxed),
         }
     }
 
     /// The sites that reach chunk (`cx`, `cz`); `ground` gives the land's height before sites
     /// and the climate's continentalness.
     pub fn near(&self, cx: i32, cz: i32, ground: &impl Fn(f64, f64) -> (f32, f32)) -> Near {
+        if let Some((id, at, near)) = LAST.get()
+            && id == self.id
+            && at == (cx, cz)
+        {
+            return near;
+        }
         let mut near = Near::default();
         for (index, kind) in self.kinds.iter().enumerate() {
             let reach = blocks_to_chunks(kind.radius * (1.0 + PAD_LOBES) + kind.blend);
@@ -333,6 +359,7 @@ impl Sites {
                 }
             }
         }
+        LAST.set(Some((self.id, (cx, cz), near)));
         near
     }
 

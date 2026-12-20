@@ -27,6 +27,7 @@ mod density;
 mod highlights;
 mod kinds;
 mod legendary;
+mod legendary_sites;
 mod life;
 mod materials;
 mod provinces;
@@ -678,7 +679,10 @@ impl CavePlan {
             let Some(slot) = out.get_mut(usize::from(c.member)) else {
                 continue;
             };
-            *slot = self.site(model, tier, c, &own, &mut neighbours);
+            *slot = match tier.tier {
+                CaveTier::Highlight => self.site(model, tier, c, &own, &mut neighbours),
+                CaveTier::Legendary => self.site_legendary(model, tier, c, &own),
+            };
             if let Some(s) = slot {
                 own.push(s.cavern.kind);
             }
@@ -691,22 +695,49 @@ impl CavePlan {
         &self,
         model: &dyn WorldModel,
         tier: &TierSet,
-        (cx, cz): (i32, i32),
+        cell: (i32, i32),
     ) -> Vec<u16> {
+        self.neighbour_sites(model, tier, cell)
+            .into_iter()
+            .map(|(kind, _, _)| kind)
+            .collect()
+    }
+
+    /// The kinds and columns of the caverns of the neighbours of cell `(cx, cz)` of a lower
+    /// parity class.
+    fn neighbour_sites(
+        &self,
+        model: &dyn WorldModel,
+        tier: &TierSet,
+        (cx, cz): (i32, i32),
+    ) -> Vec<(u16, i32, i32)> {
         let class = parity(cx, cz);
-        let mut kinds = Vec::new();
+        let mut sites = Vec::new();
         for (dx, dz) in NEIGHBOURS {
             let (nx, nz) = (cx + dx, cz + dz);
             if parity(nx, nz) < class {
-                kinds.extend(
+                sites.extend(
                     self.cell(model, tier, nx, nz)
                         .iter()
                         .flatten()
-                        .map(|s| s.cavern.kind),
+                        .map(|s| (s.cavern.kind, s.cavern.x, s.cavern.z)),
                 );
             }
         }
-        kinds
+        sites
+    }
+
+    /// Spot `spot` of candidate `c`: its own column first, then others within half a cell.
+    fn spot(tier: &TierSet, c: &Candidate, spot: u64) -> (i32, i32) {
+        if spot == 0 {
+            return (c.x, c.z);
+        }
+        let draw = |salt: u64| 2.0 * hash::unit(mix64(c.seed ^ SPOT ^ salt)) - 1.0;
+        let shift = f64::from(tier.shift);
+        (
+            offset(c.x, draw(spot) * shift),
+            offset(c.z, draw(spot << 8) * shift),
+        )
     }
 
     /// The cavern at candidate `c`, if one fits: a kind drawn by how well each fits, none of
@@ -721,16 +752,7 @@ impl CavePlan {
         neighbours: &mut Option<Vec<u16>>,
     ) -> Option<Sited> {
         for spot in 0..tier.spots {
-            let (x, z) = if spot == 0 {
-                (c.x, c.z)
-            } else {
-                let draw = |salt: u64| 2.0 * hash::unit(mix64(c.seed ^ SPOT ^ salt)) - 1.0;
-                let shift = f64::from(tier.shift);
-                (
-                    offset(c.x, draw(spot) * shift),
-                    offset(c.z, draw(spot << 8) * shift),
-                )
-            };
+            let (x, z) = Self::spot(tier, c, spot);
             let mut sample = [ColumnSample::default()];
             model.sample(&[[x, z]], CLIMATE, &mut sample);
             let [column] = sample;

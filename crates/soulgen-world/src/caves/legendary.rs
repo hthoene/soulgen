@@ -41,9 +41,16 @@ const HEIGHT: FieldSet = FieldSet::of(&[Field::Height]);
 const MOUNTAIN_SCALES: [f64; 4] = [1.0, 0.8, 0.65, 0.5];
 /// The shares of its drawn size an underground sea tries, largest first (never below the
 /// kind's smallest size).
-const SEA_SCALES: [f64; 3] = [1.0, 0.8, 0.65];
-/// The share of an underground sea's hall across that its lake takes.
-const SEA_LAKE: (f64, f64) = (0.7, 0.82);
+const SEA_SCALES: [f64; 4] = [1.0, 0.8, 0.65, 0.5];
+/// The share of an underground sea's hall across that its lake takes: its rim stays on the
+/// hall's floor.
+const SEA_LAKE: (f64, f64) = (0.55, 0.7);
+/// The deepest an underground sea's floor lies below the sea level: deeper, its lake would
+/// reach the trial chambers' depth.
+const SEA_FLOOR: f64 = 14.0;
+/// The least height of the ground above the sea level over an underground sea's middle: lower
+/// ground cannot hold its dome above the trial chambers.
+const SEA_GROUND: f64 = 65.0;
 /// The falls from an underground sea's roof: at least, and at most more.
 const SEA_FALLS: (usize, f64) = (2, 4.0);
 /// The share of a hollow mountain's hall across that its lake takes.
@@ -135,10 +142,8 @@ impl CaveKind for LegendaryKind {
         match self.body {
             Body::Abyss => ABYSS_REACH,
             Body::HollowMountain => WINDOW_REACH,
-            Body::UndergroundSea
-            | Body::CrystalHeart
-            | Body::RootCathedral
-            | Body::FrozenCathedral => APPROACH_REACH,
+            Body::UndergroundSea => APPROACH_REACH + CLIMB,
+            Body::CrystalHeart | Body::RootCathedral | Body::FrozenCathedral => APPROACH_REACH,
         }
     }
 
@@ -229,6 +234,12 @@ impl CaveKind for LegendaryKind {
 /// not fit, smaller ones try.
 fn sea(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
     let seed = site.seed;
+    // Under the high ground nearby: only there its dome stays above the trial chambers.
+    let [x, z] = peak(model, [site.x, site.z]);
+    if height(model, [x, z]) < f64::from(model.sea_level()) + SEA_GROUND {
+        return None;
+    }
+    let site = &Site { x, z, ..*site };
     let smallest = f64::from(kinds::UNDERGROUND_SEA.sizes().0);
     let mut tried = f64::NAN;
     SEA_SCALES.iter().find_map(|&scale| {
@@ -249,7 +260,12 @@ fn sea(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
             ..HallSpec::great(Some(HallVariant::Columns))
         };
         let shape = build_spec(&site, model, spec)?;
-        let basin = Basin::new(main_hall(&shape)?, SEA_LAKE.0, SEA_LAKE.1, sub(seed, 0x5e1))?
+        let hall = main_hall(&shape)?;
+        // Deeper, it would meet the trial chambers: a smaller one may lie higher.
+        if hall.floor() < f64::from(model.sea_level()) - SEA_FLOOR {
+            return None;
+        }
+        let basin = Basin::new(hall, SEA_LAKE.0, SEA_LAKE.1, sub(seed, 0x5e1))?
             .deeper()
             .with_island();
         let want = SEA_FALLS.0 + whole(between(seed, 0x5e2, 0.0, SEA_FALLS.1 + 0.99));
@@ -261,11 +277,7 @@ fn sea(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
 
 /// The highest ground within [`CLIMB`] blocks of `from`, found by climbing the slope.
 fn peak(model: &dyn WorldModel, from: [f64; 2]) -> [f64; 2] {
-    let height = |[x, z]: [f64; 2]| {
-        let mut out = [ColumnSample::default()];
-        model.sample(&[[block(x), block(z)]], HEIGHT, &mut out);
-        out[0].height
-    };
+    let height = |p: [f64; 2]| height(model, p);
     let (mut at, mut top) = (from, height(from));
     for step in CLIMB_STEPS {
         loop {
@@ -284,6 +296,13 @@ fn peak(model: &dyn WorldModel, from: [f64; 2]) -> [f64; 2] {
         }
     }
     at
+}
+
+/// The ground's height at `(x, z)`.
+fn height(model: &dyn WorldModel, [x, z]: [f64; 2]) -> f64 {
+    let mut out = [ColumnSample::default()];
+    model.sample(&[[block(x), block(z)]], HEIGHT, &mut out);
+    f64::from(out[0].height)
 }
 
 /// The block holding coordinate `v`.

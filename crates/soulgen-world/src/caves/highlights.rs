@@ -150,7 +150,7 @@ impl CaveKind for HighlightKind {
                     return None;
                 }
                 let basin = Basin::new(hall, 0.3, 0.55, sub(cavern.seed, 0x1a5a))?;
-                Some(Arc::new(Lake { shape, basin }))
+                Some(Arc::new(Lake::lava(shape, basin)))
             }
             Body::Magma => magma_chamber(&site, model).map(|l| Arc::new(l) as Arc<dyn CavernShape>),
         }
@@ -158,7 +158,7 @@ impl CaveKind for HighlightKind {
 }
 
 /// The hall of a shape built as a great hall.
-pub(super) fn main_hall(shape: &Shape) -> Option<&Hall> {
+fn main_hall(shape: &Shape) -> Option<&Hall> {
     shape.parts().find_map(|p| match p {
         Part::Hall(h) => Some(h),
         _ => None,
@@ -190,15 +190,15 @@ fn magma_chamber(site: &Site, model: &dyn WorldModel) -> Option<Lake> {
         return None;
     }
     let basin = Basin::new(&hall, 0.55, 0.8, sub(seed, 4))?;
-    Some(Lake {
-        shape: Shape::new(vec![Part::Hall(hall)], Vec::new()),
+    Some(Lake::lava(
+        Shape::new(vec![Part::Hall(hall)], Vec::new()),
         basin,
-    })
+    ))
 }
 
 /// A ragged basin sunk into a hall's floor, holding a lake up to `level`.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Basin {
+pub(in crate::caves) struct Basin {
     centre: [f64; 2],
     /// Half its length and width.
     radii: [f64; 2],
@@ -215,7 +215,7 @@ pub(crate) struct Basin {
 impl Basin {
     /// A basin in `hall` between `low` and `high` of its width across, drawn from `seed`;
     /// `None` if the hall's floor does not close around it.
-    pub(super) fn new(hall: &Hall, low: f64, high: f64, seed: u64) -> Option<Self> {
+    pub(in crate::caves) fn new(hall: &Hall, low: f64, high: f64, seed: u64) -> Option<Self> {
         let [a, b] = hall.radii();
         let share = between(seed, 1, low, high);
         let radii = [a * share, b * share * between(seed, 2, 0.75, 1.0)];
@@ -309,7 +309,7 @@ impl Basin {
     }
 
     /// The lowest liquid block and the surface at `(x, z)`, inside its outline.
-    pub(super) fn pool(&self, x: f64, z: f64) -> Option<(f64, f64)> {
+    pub(in crate::caves) fn pool(&self, x: f64, z: f64) -> Option<(f64, f64)> {
         let rho = self.rho(x, z);
         (rho < 1.0).then(|| (self.bed(x, z, rho).ceil().min(self.level), self.level))
     }
@@ -323,8 +323,8 @@ pub(crate) struct Lake {
 }
 
 impl Lake {
-    /// The hall `shape` with the lake in `basin`.
-    pub(super) fn new(shape: Shape, basin: Basin) -> Self {
+    /// A lake of lava in `shape`'s `basin`.
+    pub(in crate::caves) fn lava(shape: Shape, basin: Basin) -> Self {
         Self { shape, basin }
     }
 }

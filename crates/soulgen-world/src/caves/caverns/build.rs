@@ -72,7 +72,8 @@ pub(crate) struct HallSpec {
     /// through an approach.
     pub(crate) mountain: bool,
     /// Whether its roof follows the ground over it ring by ring (a dome fitted under a
-    /// mountain's slopes) rather than the lowest ground around it.
+    /// mountain's slopes) rather than the lowest ground around it; a fitted mountain hall
+    /// without windows climbs out through an approach.
     pub(crate) fitted: bool,
     /// Whether it may get a light shaft.
     pub(crate) light: bool,
@@ -301,7 +302,17 @@ fn hall(site: &Site, probe: &Probe<'_>, spec: HallSpec) -> Option<Vec<Part>> {
     if mountain {
         let windows = windows(&hall, probe, seed);
         if windows.is_empty() {
-            return None;
+            // A hall fitted under a peak lies too high for windows: it climbs out instead.
+            if !spec.fitted {
+                return None;
+            }
+            parts.push(Part::Passage(approach(
+                [site.x, site.z],
+                hall.radii()[1] * 0.7,
+                hall.floor() + 2.0,
+                probe,
+                seed,
+            )?));
         }
         parts.extend(windows.into_iter().map(Part::Passage));
     } else {

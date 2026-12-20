@@ -6,7 +6,7 @@
 //!   dimension's floor, a ledge spiralling down its walls at a walkable grade, natural bridges
 //!   across it and side caves at every level (`caverns::build_abyss`).
 //! - **The hollow mountain** (L3): a mountain hollowed into one cathedral, its dome fitted under
-//!   the peak, windows in its flanks, terraces stepping down to a lake on its floor.
+//!   the peak, windows in its flanks, its floor stepping down in terraces.
 //! - **The crystal heart** (L4): a tall, irregular geode hall, reached by its approach.
 //! - **The root cathedral** (L5): a lush hall right under the world tree, its ceiling close
 //!   under the roots; sited by the plan where a world tree stands, never by the grid.
@@ -16,18 +16,25 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, ProvinceMix};
-use soulgen_core::field::{ColumnSample, WorldModel};
+use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 
 use super::caverns::{HallSpec, HallVariant, Site, between, build_abyss, build_spec, sub};
-use super::highlights::{Basin, Lake, main_hall};
+use super::highlights::{Basin, Lake};
 use super::kinds::{self, Profile};
 
 /// How far an approach reaches beyond a hall's radius (as for the great halls).
 const APPROACH_REACH: i32 = 400;
 /// How far a hollow mountain's windows reach beyond its radius.
-const WINDOW_REACH: i32 = 180;
+const WINDOW_REACH: i32 = 180 + CLIMB;
 /// How far the abyss's sinkhole, lake hall and side caves reach beyond its radius.
 const ABYSS_REACH: i32 = 90;
+/// How far a hollow mountain climbs from its site to the peak, and its steps, coarse first.
+const CLIMB: i32 = 400;
+const CLIMB_STEPS: [f64; 3] = [64.0, 24.0, 8.0];
+/// The field the climb reads.
+const HEIGHT: FieldSet = FieldSet::of(&[Field::Height]);
+/// The shares of its drawn size a hollow mountain tries, largest first.
+const MOUNTAIN_SCALES: [f64; 4] = [1.0, 0.8, 0.65, 0.5];
 /// Basins tried for the abyss's lava lake, so its ledge lands on dry floor.
 const BASIN_TRIES: u64 = 6;
 /// Blocks of dry floor kept around the foot of the abyss's ledge.
@@ -150,30 +157,74 @@ impl CaveKind for LegendaryKind {
                     ..site
                 };
                 let spec = HallSpec {
-                    height: tall(0.4, 0.5, (28.0, 55.0)),
+                    height: tall(0.35, 0.5, (22.0, 55.0)),
                     light: false,
                     ..HallSpec::great(Some(HallVariant::Plain))
                 };
                 Some(Arc::new(build_spec(&site, model, spec)?))
             }
             Body::HollowMountain => {
-                let spec = HallSpec {
-                    height: tall(0.4, 0.5, (50.0, 100.0)),
-                    mountain: true,
-                    fitted: true,
-                    light: false,
-                    ..HallSpec::great(Some(HallVariant::Terraced))
-                };
-                let shape = build_spec(&site, model, spec)?;
-                // A lake on the floor, where the terraces step down to it.
-                let basin = Basin::new(main_hall(&shape)?, 0.18, 0.32, sub(seed, 0x1a7e));
-                Some(match basin {
-                    Some(basin) => Arc::new(Lake::new(shape, basin)),
-                    None => Arc::new(shape),
+                // Under the peak nearby, as big as the mountain holds: where the drawn size does
+                // not fit under it, smaller ones try.
+                let [x, z] = peak(model, [site.x, site.z]);
+                MOUNTAIN_SCALES.iter().find_map(|&scale| {
+                    let site = Site {
+                        x,
+                        z,
+                        size: size * scale,
+                        ..site
+                    };
+                    let spec = HallSpec {
+                        height: Some(
+                            (size * scale * between(seed, 0x1e9, 0.3, 0.42)).clamp(40.0, 90.0),
+                        ),
+                        mountain: true,
+                        fitted: true,
+                        light: false,
+                        ..HallSpec::great(Some(HallVariant::Terraced))
+                    };
+                    let shape: Arc<dyn CavernShape> = Arc::new(build_spec(&site, model, spec)?);
+                    Some(shape)
                 })
             }
         }
     }
+}
+
+/// The highest ground within [`CLIMB`] blocks of `from`, found by climbing the slope.
+fn peak(model: &dyn WorldModel, from: [f64; 2]) -> [f64; 2] {
+    let height = |[x, z]: [f64; 2]| {
+        let mut out = [ColumnSample::default()];
+        model.sample(&[[block(x), block(z)]], HEIGHT, &mut out);
+        out[0].height
+    };
+    let (mut at, mut top) = (from, height(from));
+    for step in CLIMB_STEPS {
+        loop {
+            let best = (0..8)
+                .map(|k| {
+                    let a = TAU * f64::from(k) / 8.0;
+                    [at[0] + step * a.cos(), at[1] + step * a.sin()]
+                })
+                .filter(|p| (p[0] - from[0]).hypot(p[1] - from[1]) <= f64::from(CLIMB))
+                .map(|p| (p, height(p)))
+                .max_by(|a, b| a.1.total_cmp(&b.1));
+            match best {
+                Some((p, h)) if h > top => (at, top) = (p, h),
+                _ => break,
+            }
+        }
+    }
+    at
+}
+
+/// The block holding coordinate `v`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "coordinates of the climb lie far inside i32"
+)]
+fn block(v: f64) -> i32 {
+    v.floor() as i32
 }
 
 /// The abyss at `site`, its lake hall's floor at the site's Y (the plan sites it in the
@@ -192,7 +243,7 @@ fn abyss(site: &Site, model: &dyn WorldModel) -> Option<Arc<dyn CavernShape>> {
                     .is_some()
             });
         if !wet {
-            return Some(Arc::new(Lake::new(shape, basin)));
+            return Some(Arc::new(Lake::lava(shape, basin)));
         }
     }
     None

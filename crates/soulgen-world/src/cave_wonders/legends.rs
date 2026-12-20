@@ -5,7 +5,7 @@ use soulgen_core::tree::Layer;
 use soulgen_noise::{gradient2, gradient3};
 
 use super::blocks::FACES;
-use super::dress::{columns, inside, spires};
+use super::dress::{columns, inside, spires, whole};
 use super::{Paint, chance};
 use crate::caves::Sited;
 
@@ -20,15 +20,49 @@ const FALLS: f64 = 0.62;
 /// The most blocks between a frozen fall's floor and ceiling: they hang near the walls.
 const FALL_ROOM: i32 = 22;
 
+/// Calls `f` with every block of the chunk's columns of `sited` that may lie within `reach`
+/// blocks behind its air: under and over its span where it has one, the whole height of its box
+/// in the columns of its walls.
+fn walls(
+    p: &mut Paint<'_, '_>,
+    sited: &Sited,
+    reach: i32,
+    mut f: impl FnMut(&mut Paint<'_, '_>, i32, i32, i32),
+) {
+    let [x0, z0, x1, z1] = p.own;
+    let [bx0, by0, bz0, bx1, by1, bz1] = sited.shape.bounds();
+    let step = ((by1 - by0) / 8).max(1);
+    for z in z0.max(bz0)..=z1.min(bz1) {
+        for x in x0.max(bx0)..=x1.min(bx1) {
+            let (fx, fz) = (f64::from(x), f64::from(z));
+            let ranges = if let Some((floor, ceiling)) = sited.shape.span(fx, fz) {
+                let (floor, ceiling) = (whole(f64::from(floor)), whole(f64::from(ceiling)));
+                [(floor - reach - 2, floor + 2), (ceiling - 2, ceiling + reach + 2)]
+            } else {
+                // A wall column: only where its air comes near.
+                let near = (by0..=by1).step_by(usize::try_from(step).unwrap_or(1)).any(|y| {
+                    sited.shape.carve(fx, f64::from(y), fz) < crate::as_f32(2 * reach + 4)
+                });
+                if !near {
+                    continue;
+                }
+                [(by0 - reach, by1 + reach), (1, 0)]
+            };
+            for (lo, hi) in ranges {
+                for y in lo..=hi {
+                    f(p, x, y, z);
+                }
+            }
+        }
+    }
+}
+
 /// The crystal heart: its rock in shells by depth behind its air, buds and clusters on every
 /// face of its amethyst, giant spires. Never budding amethyst; never ores (they are not rock).
 pub(super) fn heart(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let b = p.blocks;
-    columns(p, sited, |p, x, z, (lo, hi)| {
-        for y in lo - SHELL_BLOCKS..=hi + SHELL_BLOCKS {
-            if !p.rock(x, y, z) {
-                continue;
-            }
+    walls(p, sited, SHELL_BLOCKS, |p, x, y, z| {
+        if p.rock(x, y, z) {
             let (fx, fy, fz) = (f64::from(x), f64::from(y), f64::from(z));
             let d = f64::from(sited.shape.carve(fx, fy, fz));
             // Its shells swell and thin, never an even band.
@@ -40,23 +74,24 @@ pub(super) fn heart(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
             } else if d < SHELLS[2] + n {
                 b.smooth_basalt
             } else {
-                continue;
+                return;
             };
             p.put(x, y, z, shell, Layer::Rock);
         }
-        for y in lo..=hi {
-            if !p.open(x, y, z) || chance(seed ^ 0x11, x, y, z) >= BUDS {
-                continue;
-            }
-            // Pointing away from the amethyst it grows on.
-            let Some(face) = FACES.iter().position(|d| {
-                p.canvas.get(x - d[0], y - d[1], z - d[2]) == Some(b.amethyst)
-            }) else {
-                continue;
-            };
-            if let Some(bud) = b.crystal(chance(seed ^ 0x12, x, y, z), face) {
-                p.put(x, y, z, bud, Layer::Decor);
-            }
+    });
+    walls(p, sited, 1, |p, x, y, z| {
+        if !p.open(x, y, z) || chance(seed ^ 0x11, x, y, z) >= BUDS {
+            return;
+        }
+        // Pointing away from the amethyst it grows on.
+        let Some(face) = FACES
+            .iter()
+            .position(|d| p.canvas.get(x - d[0], y - d[1], z - d[2]) == Some(b.amethyst))
+        else {
+            return;
+        };
+        if let Some(bud) = b.crystal(chance(seed ^ 0x12, x, y, z), face) {
+            p.put(x, y, z, bud, Layer::Decor);
         }
     });
     spires(p, sited, seed);
@@ -66,35 +101,31 @@ pub(super) fn heart(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
 /// (its columns too), a floor of blue ice, frozen falls hanging down its walls.
 pub(super) fn frozen(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let b = p.blocks;
-    columns(p, sited, |p, x, z, (lo, hi)| {
-        let (fx, fz) = (f64::from(x), f64::from(z));
-        let fall = gradient2(seed ^ 0x21, fx / 5.0, fz / 5.0) > FALLS;
-        for y in lo..=hi {
-            if !p.rock(x, y, z)
-                || !FACES.iter().any(|d| p.open(x + d[0], y + d[1], z + d[2]))
-                || !inside(sited, x, y, z)
-            {
-                continue;
-            }
-            let n = gradient3(
-                seed,
-                fx / 11.0,
-                f64::from(y) / 7.0,
-                fz / 11.0,
-            ) + 0.3 * (chance(seed ^ 0x22, x, y, z) - 0.5);
-            let floor = p.open(x, y + 1, z);
-            let lining = match (floor, n) {
-                (true, n) if n < -0.5 => b.snow,
-                (true, n) if n < -0.15 => b.packed_ice,
-                (true, _) => b.blue_ice,
-                (false, n) if n > 0.35 => b.blue_ice,
-                (false, n) if n < -0.55 => b.snow,
-                (false, _) => b.packed_ice,
-            };
-            p.put(x, y, z, lining, Layer::Rock);
+    walls(p, sited, 1, |p, x, y, z| {
+        if !p.rock(x, y, z)
+            || !FACES.iter().any(|d| p.open(x + d[0], y + d[1], z + d[2]))
+            || !inside(sited, x, y, z)
+        {
+            return;
         }
+        let (fx, fz) = (f64::from(x), f64::from(z));
+        let n = gradient3(seed, fx / 11.0, f64::from(y) / 7.0, fz / 11.0)
+            + 0.3 * (chance(seed ^ 0x22, x, y, z) - 0.5);
+        let floor = p.open(x, y + 1, z);
+        let lining = match (floor, n) {
+            (true, n) if n < -0.5 => b.snow,
+            (true, n) if n < -0.15 => b.packed_ice,
+            (true, _) => b.blue_ice,
+            (false, n) if n > 0.35 => b.blue_ice,
+            (false, n) if n < -0.55 => b.snow,
+            (false, _) => b.packed_ice,
+        };
+        p.put(x, y, z, lining, Layer::Rock);
+    });
+    columns(p, sited, |p, x, z, span| {
+        let fall = gradient2(seed ^ 0x21, f64::from(x) / 5.0, f64::from(z) / 5.0) > FALLS;
         if fall {
-            frozen_fall(p, x, z, (lo, hi), seed);
+            frozen_fall(p, x, z, span, seed);
         }
     });
 }

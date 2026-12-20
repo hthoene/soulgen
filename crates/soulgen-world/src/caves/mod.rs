@@ -85,6 +85,8 @@ const ANCHOR: u64 = 0x7ee5;
 const SIZE: u64 = 0x512e;
 /// Root cathedrals kept.
 const ANCHORED_CACHE: usize = 64;
+/// Draws a root cathedral tries under its tree, each smaller than the last.
+const ANCHOR_TRIES: u32 = 4;
 
 /// A kind's options, off until its shape is built.
 const fn kind(min_size: i32, max_size: i32) -> KindOptions {
@@ -221,7 +223,7 @@ soulgen_config::options! {
         /// side caves at every level; size: the width of the shaft.
         pub abyss: KindOptions = built(40, 100, 1.5);
         /// The hollow mountain (natural, legendary): a mountain hollowed into one cathedral with
-        /// windows in its flanks, terraces and a lake on its floor; size: the width.
+        /// windows in its flanks and terraces down its floor; size: the width.
         pub hollow_mountain: KindOptions = built(120, 250, 2.0);
         /// The crystal heart (fantasy, legendary): a giant geode cavern in shells of smooth
         /// basalt, calcite and amethyst with giant crystals (no budding amethyst); size: the
@@ -591,27 +593,33 @@ impl CavePlan {
         }
     }
 
-    /// The root cathedral under the world tree `w`, if it finds room there.
+    /// The root cathedral under the world tree `w`, if it finds room there: where its first
+    /// draw meets an underground structure, smaller and lower ones nearer the roots try again.
     fn anchor(&self, model: &dyn WorldModel, a: &Anchored, w: &Wonder) -> Option<Sited> {
         let member = &self.members[a.member];
-        let seed = mix64(w.seed ^ ANCHOR ^ u64::from(member.index));
-        let size = draw_size(member.sizes, hash::unit(mix64(seed ^ SIZE)));
-        let (radius, half_height) = member.kind.extent(size);
-        let cavern = Cavern {
-            kind: member.index,
-            tier: member.kind.tier(),
-            x: w.x,
-            y: self.depths.sea_level,
-            z: w.z,
-            size,
-            radius,
-            half_height,
-            angle: crate::to_f32(hash::unit(mix64(seed ^ ANGLE)) * std::f64::consts::TAU),
-            layer: CaveLayer::Upper,
-            character: self.province(model, w.x, w.z).dominant(),
-            seed,
-        };
-        self.place(model, member, cavern)
+        let first = mix64(w.seed ^ ANCHOR ^ u64::from(member.index));
+        let character = self.province(model, w.x, w.z).dominant();
+        (0..ANCHOR_TRIES).find_map(|k| {
+            let seed = if k == 0 { first } else { mix64(first ^ u64::from(k)) };
+            let shrink = 1.0 - 0.3 * f64::from(k);
+            let size = draw_size(member.sizes, hash::unit(mix64(seed ^ SIZE)) * shrink);
+            let (radius, half_height) = member.kind.extent(size);
+            let cavern = Cavern {
+                kind: member.index,
+                tier: member.kind.tier(),
+                x: w.x,
+                y: self.depths.sea_level,
+                z: w.z,
+                size,
+                radius,
+                half_height,
+                angle: crate::to_f32(hash::unit(mix64(seed ^ ANGLE)) * std::f64::consts::TAU),
+                layer: CaveLayer::Upper,
+                character,
+                seed,
+            };
+            self.place(model, member, cavern)
+        })
     }
 
     /// The caverns of cell `(cx, cz)` of `tier`.

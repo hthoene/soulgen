@@ -29,6 +29,8 @@ pub(crate) const MARK_B: u8 = 0x80;
 const MISSING: u8 = SKY | SOLID;
 /// The bit of a worker's block id that marks a waterlogged state.
 const WATERLOGGED: u16 = 0x8000;
+/// The bit of a worker's block id that marks flowing or falling water (not a source).
+const FLOWING: u16 = 0x4000;
 
 /// Edge of the cubes cave dressing is counted in.
 pub(crate) const CUBE: usize = 8;
@@ -250,6 +252,8 @@ pub(crate) struct Tally {
     pub(crate) ores: Vec<(u32, u16)>,
     /// Burning blocks below ground: cell and what burns.
     pub(crate) burning: Vec<(u32, Burns)>,
+    /// Cells of flowing or falling water (falls), anywhere.
+    pub(crate) flowing: Vec<u32>,
     /// Structure pieces whose start lies in the area: structure, lowest and highest block.
     pub(crate) pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing blocks at least 8 below ground per cube (key `cube_key`) and group.
@@ -280,6 +284,7 @@ struct Part {
     biomes: FxHashMap<u16, (u32, u32)>,
     ores: Vec<(u32, u16)>,
     burning: Vec<(u32, Burns)>,
+    flowing: Vec<u32>,
     pieces: Vec<(String, [i32; 3], [i32; 3])>,
     /// Dressing: column of the cube's corner, its lowest layer, count, group.
     dressing: Vec<(usize, usize, usize, u8)>,
@@ -394,6 +399,12 @@ fn merge(grid: &mut Grid, tally: &mut Tally, part: &Part) {
         let i = grid.idx(x, local >> 8, z);
         tally.burning.push((u32::try_from(i).unwrap_or(0), burns));
     }
+    for &local in &part.flowing {
+        let local = local as usize;
+        let (x, z) = column(local & 255);
+        let i = grid.idx(x, local >> 8, z);
+        tally.flowing.push(u32::try_from(i).unwrap_or(0));
+    }
     tally.pieces.extend(part.pieces.iter().cloned());
     for &(c, y, n, group) in &part.dressing {
         let (x, z) = column(c);
@@ -441,7 +452,11 @@ impl Ctx<'_> {
                 .iter()
                 .map(|b| {
                     let wet = b.property("waterlogged") == Some("true");
-                    self.block(worker, b.name) | if wet { WATERLOGGED } else { 0 }
+                    let flowing = b.name == "minecraft:water"
+                        && b.property("level").is_some_and(|l| l != "0");
+                    self.block(worker, b.name)
+                        | if wet { WATERLOGGED } else { 0 }
+                        | if flowing { FLOWING } else { 0 }
                 })
                 .collect();
             if s.blocks.is_uniform() {
@@ -522,6 +537,7 @@ impl Ctx<'_> {
             biomes: FxHashMap::default(),
             ores: Vec::new(),
             burning: Vec::new(),
+            flowing: Vec::new(),
             pieces,
             dressing: Vec::new(),
             starts,
@@ -531,7 +547,7 @@ impl Ctx<'_> {
         let ids = &worker.ids;
         let info = |id: u16| {
             let f = infos
-                .get(usize::from(id & !WATERLOGGED))
+                .get(usize::from(id & !(WATERLOGGED | FLOWING)))
                 .copied()
                 .unwrap_or(AIR_INFO);
             if id & WATERLOGGED == 0 || f.class == SOLID && f.terrain {
@@ -551,7 +567,10 @@ impl Ctx<'_> {
             part.ground[c] = ground.map_or(-1, |g| i16::try_from(g).unwrap_or(i16::MAX));
             for y in 0..h {
                 let wet_id = ids[y * 256 + c];
-                let (id, f) = (wet_id & !WATERLOGGED, info(wet_id));
+                let (id, f) = (wet_id & !(WATERLOGGED | FLOWING), info(wet_id));
+                if wet_id & FLOWING != 0 {
+                    part.flowing.push(u32::try_from(y * 256 + c).unwrap_or(0));
+                }
                 let Some(depth) = ground.and_then(|g| g.checked_sub(y)) else {
                     part.cells[y * 256 + c] = f.class | SKY;
                     continue;
@@ -580,7 +599,7 @@ impl Ctx<'_> {
                 }
             }
             for (slice, &layer) in part.slices.iter_mut().zip(&self.keep) {
-                slice[c] = ids[layer * 256 + c] & !WATERLOGGED;
+                slice[c] = ids[layer * 256 + c] & !(WATERLOGGED | FLOWING);
             }
         }
         part.dressing = dressing

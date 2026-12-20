@@ -112,7 +112,7 @@ fn census(
     let seed = args.seed.map_or(1, i64::cast_unsigned);
     let walks = walk::walk(&g, &census.features, args.walks.unwrap_or(400), seed);
     let routes = walk::routes(&mut g, &census.features);
-    let spills = spill::scan(&g);
+    let spills = spill::scan(&g, &tally.flowing);
     let kept = slices
         .iter()
         .filter(|&&y| y >= g.ymin && y < g.ymin + grid::to_i32(g.h));

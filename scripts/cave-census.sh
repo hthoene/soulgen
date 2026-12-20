@@ -5,14 +5,16 @@
 # then runs `soulgen-render caves --set representative` on both. Writes
 # target/caves/<time>/caves-set.md and prints it.
 #
-# Usage: scripts/cave-census.sh [--server <soulshale binary>] [soulgen-render options, e.g.
-#        --preset calm (the plugin then needs the same preset; default: its defaults)]
+# Usage: scripts/cave-census.sh [--server <soulshale binary>] [--preset NAME (the SoulGen world's
+#        built-in preset, also measured with; default: its defaults)] [soulgen-render options]
 # Without --server it builds the pinned Soulshale (scripts/build-soulshale.sh).
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 root=$(cd "$(dirname "$0")/.." && pwd)
 server=
+preset=
 if [[ ${1:-} == --server ]]; then server=$(realpath "$2"); shift 2; fi
+if [[ ${1:-} == --preset ]]; then preset=$2; shift 2; fi
 if [[ -z $server ]]; then
     "$root/scripts/build-soulshale.sh"
     server=${SOULSHALE_SRC:-$root/target/soulshale-src}/target/release-fast/soulshale
@@ -31,9 +33,10 @@ if [[ ! -f $vanilla/done ]]; then
         --areas "$areas" --generator vanilla
     touch "$vanilla/done"
 fi
-python3 "$root/scripts/caves/pregen.py" --server "$server" --folder "$out/worlds/soulgen" \
-    --areas "$areas" --generator soulgen --plugin "$plugin"
+world=$out/worlds/soulgen${preset:+-$preset}
+python3 "$root/scripts/caves/pregen.py" --server "$server" --folder "$world" \
+    --areas "$areas" --generator soulgen ${preset:+--preset "$preset"} --plugin "$plugin"
 
 report=$out/$(date +%Y%m%d-%H%M%S)
-"$root/target/release/soulgen-render" caves "soulgen=$out/worlds/soulgen/world" \
-    "vanilla=$vanilla/world" --set representative --out "$report" "$@"
+"$root/target/release/soulgen-render" caves "soulgen=$world/world" \
+    "vanilla=$vanilla/world" --set representative --out "$report" ${preset:+--preset "$preset"} "$@"

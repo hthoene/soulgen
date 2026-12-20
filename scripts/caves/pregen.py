@@ -4,8 +4,8 @@ folder, every area as a square of the set's edge (plus one chunk around it, so t
 only full chunks), saved and stopped.
 
   pregen.py --server <soulshale binary> --folder <server folder> --areas <set file>
-            [--plugin <soulgen plugin folder>] [--generator soulgen|vanilla] [--seed S]
-            [--edge 512]
+            [--plugin <soulgen plugin folder>] [--generator soulgen|vanilla] [--preset NAME]
+            [--seed S] [--edge 512]
 """
 
 import argparse
@@ -52,6 +52,7 @@ def main():
     parser.add_argument("--areas", type=Path, required=True)
     parser.add_argument("--plugin", type=Path)
     parser.add_argument("--generator", default="soulgen", choices=["soulgen", "vanilla"])
+    parser.add_argument("--preset", help="SoulGen's built-in preset (default: its defaults)")
     parser.add_argument("--seed", default="soulgen")
     parser.add_argument("--edge", type=int, default=512)
     args = parser.parse_args()
@@ -64,7 +65,10 @@ def main():
             centres.append((int(x), int(z)))
     shutil.rmtree(args.folder, ignore_errors=True)
     plugin = args.plugin.resolve() if args.plugin else None
-    bench.prepare(args.folder, args, bench.GENERATORS[args.generator], plugin)
+    generator = bench.GENERATORS[args.generator]
+    if args.preset and generator:
+        generator += f":{args.preset}"
+    bench.prepare(args.folder, args, generator, plugin)
     with open(args.folder / "server.log", "w") as log:
         server = bench.subprocess.Popen([str(args.server.resolve())], cwd=args.folder,
                                         stdin=bench.subprocess.DEVNULL, stdout=log,

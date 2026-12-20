@@ -22,6 +22,8 @@ use super::provinces::pick;
 /// The depth input from which a province's cave biome takes over: just above the band where
 /// the table chooses cave biomes (from 0.2), so the band is the province's alone.
 const TOP: f32 = 0.08;
+/// The depth input where the table chooses cave biomes.
+const CAVES: f32 = 0.2;
 /// The depth input where the table's cave biomes end.
 const BOTTOM: f32 = 0.9;
 /// Where the surface biomes' depth (1.0) takes over from the cave biomes' again.
@@ -30,7 +32,9 @@ const SURFACE_AGAIN: f32 = 0.95;
 /// (0) than any cave biome (0.2 and more), so the surface biome continues down.
 const SKIPPED: f32 = 0.05;
 /// Blocks below the ground the underground climate keeps off: the ground and what lies on it
-/// keep their biome even where the cave level lies close below it.
+/// keep their biome even where the cave level lies close below it. Only where the table puts
+/// a cave biome on the ground anyway (the rare spots where the cave level lies above it) is it
+/// the province's, so its grass, sand and clay lie in it as in Vanilla.
 pub(crate) const GROUND_BLOCKS: f32 = 8.0;
 /// Salt of a province's cave biome draw.
 const DRAW: u64 = 0xcb10;
@@ -142,7 +146,10 @@ impl CaveBiomesOptions {
 /// province with cave biome `biome`, `below` blocks under the ground.
 #[inline]
 pub fn input(role: Role, value: f32, depth: f32, below: f32, biome: CaveBiome) -> f32 {
-    if below < GROUND_BLOCKS || !(TOP..SURFACE_AGAIN).contains(&depth) {
+    if !(TOP..SURFACE_AGAIN).contains(&depth)
+        || (below < GROUND_BLOCKS
+            && (biome == CaveBiome::Surface || !(CAVES..BOTTOM).contains(&depth)))
+    {
         return value;
     }
     if biome == CaveBiome::Surface {
@@ -181,7 +188,17 @@ mod tests {
     fn only_the_band_changes() {
         let lush = |role, value, depth, below| input(role, value, depth, below, CaveBiome::Lush);
         assert_eq!(lush(Role::Humidity, 0.1, 0.5, 60.0), 0.75);
-        assert_eq!(lush(Role::Humidity, 0.1, 0.5, 4.0), 0.1);
+        assert_eq!(
+            lush(Role::Humidity, 0.1, 0.5, 4.0),
+            0.75,
+            "a cave biome on the ground"
+        );
+        assert_eq!(lush(Role::Humidity, 0.1, 0.15, 4.0), 0.1);
+        assert_eq!(
+            input(Role::Depth, 0.5, 0.5, 4.0, CaveBiome::Surface),
+            0.5,
+            "the table's own cave biome on the ground"
+        );
         assert_eq!(lush(Role::Humidity, 0.1, 0.02, 60.0), 0.1);
         assert_eq!(lush(Role::Humidity, 0.1, 1.2, 60.0), 0.1);
         assert_eq!(lush(Role::Depth, 0.5, 0.5, 60.0), 0.5);

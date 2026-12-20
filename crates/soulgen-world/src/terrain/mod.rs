@@ -372,6 +372,12 @@ fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
         let (modulation, biome) =
             character.at(model, at[0] << LATTICE_SHIFT, at[1] << LATTICE_SHIFT);
         values[CAVE_BIOME] = if character.has_biomes() {
+            values[CAVE_LEVEL] = character.level(
+                biome,
+                at.map(|c| c << LATTICE_SHIFT),
+                values[HEIGHT],
+                values[CAVE_LEVEL],
+            );
             biome.index()
         } else {
             -1.0

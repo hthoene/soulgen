@@ -419,15 +419,14 @@ pub(super) const HOLLOW_MOUNTAIN: Profile = Profile {
     height: 0.6,
     radius: 0.5,
 };
-/// L4: a giant geode cavern 80–120 across; only below cavern countries and volcanic land, so
-/// it does not fill the cells where no other legendary fits.
+/// L4: a giant geode cavern 80–120 across; volcanic or mountain.
 pub(super) const CRYSTAL_HEART: Profile = Profile {
     name: "crystal_heart",
     tier: CaveTier::Legendary,
     fantasy: true,
     sizes: (80, 120),
     layers: &[CaveLayer::Deep],
-    provinces: [0.0, 0.8, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+    provinces: [0.3, 0.8, 0.2, 0.1, 1.0, 0.2, 0.3, 0.1],
     landforms: &[],
     height: 0.8,
     radius: 0.5,

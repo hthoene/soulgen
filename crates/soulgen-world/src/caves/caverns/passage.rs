@@ -30,6 +30,7 @@ impl Passage {
     }
 
     /// The steepest grade of its floor between two points.
+    #[cfg(test)]
     pub(crate) fn steepest(&self) -> f64 {
         self.points
             .windows(2)

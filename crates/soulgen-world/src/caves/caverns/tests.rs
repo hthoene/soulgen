@@ -306,6 +306,10 @@ impl soulgen_core::field::WorldModel for Hills {
     }
 }
 
+fn small(v: u64) -> f64 {
+    f64::from(u32::try_from(v).unwrap())
+}
+
 fn site(x: f64, z: f64, y: f64, size: f64, seed: u64) -> Site {
     Site { x, z, y, size, seed }
 }
@@ -323,7 +327,7 @@ fn walkable(shape: &Shape) {
 fn halls_get_an_approach_to_dry_land() {
     let mut built = 0;
     for seed in 0..24 {
-        let s = site(300.0 + 37.0 * f64::from(seed as u8), 0.0, -20.0, 110.0, seed);
+        let s = site(300.0 + 37.0 * small(seed), 0.0, -20.0, 110.0, seed);
         let Some(shape) = build(Great::Hall, &s, &Hills) else {
             continue;
         };
@@ -338,7 +342,7 @@ fn halls_get_an_approach_to_dry_land() {
             .collect();
         assert_eq!(passages.len(), 1);
         let mouth = passages[0].points().last().copied().unwrap();
-        let ground = Hills.column(mouth[0] as i32, mouth[2] as i32);
+        let ground = Hills.column(build::block(mouth[0]), build::block(mouth[2]));
         assert!(f64::from(ground.height) <= mouth[1] + mouth[4], "{seed}");
         assert!(ground.river <= 0.0 && ground.site <= 0.0, "{seed}");
         // Rock stays above the hall.
@@ -348,7 +352,7 @@ fn halls_get_an_approach_to_dry_land() {
         });
         let hall = hall.unwrap();
         let [cx, cz] = hall.centre();
-        let above = f64::from(Hills.column(cx as i32, cz as i32).height);
+        let above = f64::from(Hills.column(build::block(cx), build::block(cz)).height);
         let (_, ceiling) = hall.span(cx, cz).unwrap();
         assert!(above - ceiling >= 10.0, "{seed}: {above} {ceiling}");
     }
@@ -371,13 +375,13 @@ fn every_kind_builds_somewhere() {
         let mut built = 0;
         for seed in 0..40_u64 {
             let x = if kind == Great::SeaCave {
-                20.0 + 3.0 * (seed % 10) as f64
+                20.0 + 3.0 * small(seed % 10)
             } else if kind == Great::MountainHall {
-                1440.0 + 3.0 * seed as f64
+                1440.0 + 3.0 * small(seed)
             } else {
-                150.0 + 41.0 * seed as f64
+                150.0 + 41.0 * small(seed)
             };
-            let s = site(x, 3.0 * seed as f64 - 60.0, y, size, seed);
+            let s = site(x, 3.0 * small(seed) - 60.0, y, size, seed);
             if let Some(shape) = build(kind, &s, &Hills) {
                 walkable(&shape);
                 built += 1;

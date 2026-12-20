@@ -92,22 +92,8 @@ impl Chasm {
         chasm
     }
 
-    /// Its length.
-    pub(crate) fn length(&self) -> f64 {
-        self.length
-    }
-
-    /// Its depth below the rim in the middle.
-    pub(crate) fn depth_below_rim(&self) -> f64 {
-        self.depth
-    }
-
-    /// Y of its rim.
-    pub(crate) fn top(&self) -> f64 {
-        self.top
-    }
-
     /// The number of its bridges.
+    #[cfg(test)]
     pub(crate) fn bridge_count(&self) -> usize {
         self.bridges.len()
     }
@@ -130,20 +116,20 @@ impl Chasm {
     }
 
     /// How far `s` lies from the nearer end.
-    fn from_end(&self, s: f64) -> f64 {
+    fn to_end(&self, s: f64) -> f64 {
         s.min(self.length - s)
     }
 
     /// Y of the floor at `s`: down at a walkable grade from both ends to its depth.
     fn floor_at(&self, s: f64) -> f64 {
         let deep = self.top - self.depth;
-        let climb = self.top - GRADE * self.from_end(s);
+        let climb = self.top - GRADE * self.to_end(s);
         deep.max(climb) + 3.0 * noise1(sub(self.seed, 5), s, 19.0)
     }
 
     /// Half the width at `s` and `y`, before the ledges.
     fn half_width_at(&self, s: f64, y: f64, floor: f64) -> f64 {
-        let taper = smoothstep(-6.0, 0.15 * self.length, self.from_end(s));
+        let taper = smoothstep(-6.0, 0.15 * self.length, self.to_end(s));
         let hw = self.half_width
             * (0.8 + 0.3 * noise1(sub(self.seed, 6), s, 60.0))
             * (0.45 + 0.55 * taper);
@@ -203,7 +189,7 @@ impl Chasm {
     /// The depth at `pos`.
     pub(crate) fn depth(&self, pos: [f64; 3]) -> f64 {
         let (s, lateral) = self.local(pos);
-        if self.from_end(s) < -8.0 {
+        if self.to_end(s) < -8.0 {
             return -8.0;
         }
         let y = pos[1];
@@ -245,7 +231,7 @@ impl Chasm {
     pub(crate) fn span(&self, x: f64, z: f64) -> Option<(f64, f64)> {
         let (s, lateral) = self.local([x, self.top, z]);
         let floor = self.floor_at(s);
-        (self.from_end(s) > 0.0 && lateral.abs() < self.half_width_at(s, self.top, floor))
+        (self.to_end(s) > 0.0 && lateral.abs() < self.half_width_at(s, self.top, floor))
             .then_some((floor, self.top))
     }
 }

@@ -95,15 +95,20 @@ fn caves_in(plan: &CavePlan, area: [i32; 4]) -> Vec<Cavern> {
 }
 
 #[test]
-fn defaults_are_valid_and_plan_provinces_without_caverns() {
+fn defaults_are_valid_and_plan_provinces_and_the_built_caverns() {
     let config = CavesConfig::default();
     let mut problems = Problems::default();
     config.rules(&mut problems);
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(config.kinds().count(), kinds::REGISTRY.len());
     let plan = plan(&config);
-    assert!(!plan.any());
-    assert_eq!(caves_in(&plan, [-5000, -5000, 5000, 5000]).len(), 0);
+    // The kinds whose shapes are built are on, and only they lie anywhere.
+    assert!(plan.any());
+    let on = |name: &str| config.kinds().any(|(k, o)| k.name() == name && o.enabled);
+    assert!(on("great_halls") && on("sea_caves") && !on("underground_lakes"));
+    for c in caves_in(&plan, [-5000, -5000, 5000, 5000]) {
+        assert!(CavePlan::kind(c.kind).is_some_and(|k| on(k.name())), "{c:?}");
+    }
     let mix = plan.province(&Stub, 100, 200);
     assert!((mix.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4);
     assert!((mix.strength - 1.0).abs() < f32::EPSILON);
@@ -165,7 +170,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0x2be2_9114_e6e7_9397);
+    assert_golden("caverns", hash, 0xb958_ded3_469f_913e);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))

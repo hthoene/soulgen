@@ -21,6 +21,7 @@
 //! costs a few cache lookups. Nothing here carves: the shapes come with each kind's package.
 
 mod caverns;
+mod density;
 mod kinds;
 mod provinces;
 mod underground;
@@ -40,6 +41,7 @@ use crate::wonders::{KindOptions, TierOptions};
 use provinces::{CLIMATE, Provinces, pick};
 use underground::Underground;
 
+pub(crate) use density::densities;
 pub use provinces::ProvincesOptions;
 
 /// Kinds a candidate tries per spot.
@@ -78,6 +80,16 @@ const fn kind(min_size: i32, max_size: i32) -> KindOptions {
     KindOptions {
         enabled: false,
         frequency: 1.0,
+        min_size,
+        max_size,
+    }
+}
+
+/// A kind's options whose shape is built: on, `frequency` as tuned.
+const fn built(min_size: i32, max_size: i32, frequency: f64) -> KindOptions {
+    KindOptions {
+        enabled: true,
+        frequency,
         min_size,
         max_size,
     }
@@ -140,16 +152,13 @@ soulgen_config::options! {
         };
         /// Great halls (natural, highlight): ragged halls with columns, bridges and terraces;
         /// size: the width.
-        pub great_halls: KindOptions = KindOptions {
-            frequency: 3.0,
-            ..kind(60, 160)
-        };
+        pub great_halls: KindOptions = built(60, 160, 3.0);
         /// Chasms (natural, highlight): ragged rifts crossed by natural bridges; size: the
         /// length.
-        pub chasms: KindOptions = kind(150, 500);
+        pub chasms: KindOptions = built(150, 500, 1.0);
         /// Mountain halls (natural, highlight): halls inside high mountains with windows to
         /// the outside; size: the width.
-        pub mountain_halls: KindOptions = kind(50, 120);
+        pub mountain_halls: KindOptions = built(50, 120, 1.5);
         /// Underground lakes (natural, highlight): still lakes on cavern floors; size: the
         /// width.
         pub underground_lakes: KindOptions = KindOptions {
@@ -172,19 +181,19 @@ soulgen_config::options! {
         pub dripstone_cathedrals: KindOptions = kind(40, 100);
         /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
         /// surface; size: the depth.
-        pub shafts: KindOptions = kind(20, 60);
+        pub shafts: KindOptions = built(20, 60, 1.0);
         /// Karst galleries (natural, highlight): stacked levels of galleries in karst; size:
         /// the width.
-        pub karst_galleries: KindOptions = kind(200, 440);
+        pub karst_galleries: KindOptions = built(200, 440, 1.0);
         /// Walk-in cave mouths (natural, highlight): big entrances in hillsides and cliffs;
         /// size: the width of the mouth.
-        pub walk_in_mouths: KindOptions = kind(8, 30);
+        pub walk_in_mouths: KindOptions = built(8, 30, 1.5);
         /// Sinkholes (natural, highlight): collapsed funnels into an upper cave; size: the
         /// width.
-        pub sinkholes: KindOptions = kind(30, 70);
+        pub sinkholes: KindOptions = built(30, 70, 1.0);
         /// Sea caves (natural, highlight): caves in coastal cliffs at sea level; size: the
         /// length.
-        pub sea_caves: KindOptions = kind(30, 80);
+        pub sea_caves: KindOptions = built(30, 80, 1.0);
         /// The underground sea (natural, legendary): a vast cavern with a lake; size: the
         /// width.
         pub underground_sea: KindOptions = kind(300, 600);
@@ -443,6 +452,16 @@ impl CavePlan {
         self.each(model, area, |s| out.push(s.clone()));
     }
 
+    /// Adds the shapes of the caverns reaching into `area` to `out` ([`Self::caves_in`]).
+    pub fn shapes_in(
+        &self,
+        model: &dyn WorldModel,
+        area: [i32; 4],
+        out: &mut Vec<Arc<dyn CavernShape>>,
+    ) {
+        self.each(model, area, |s| out.push(Arc::clone(&s.shape)));
+    }
+
     /// The grid candidates of every tier within the columns `x0..=x1` by `z0..=z1`, whether a
     /// cavern lies there or not: for maps.
     pub fn candidates(&self, area: [i32; 4], out: &mut Vec<(CaveTier, Candidate)>) {
@@ -688,6 +707,11 @@ impl Caves {
     /// The caverns reaching into the columns `area` ([`CavePlan::caves_in`]).
     pub fn caves_in(&self, area: [i32; 4], out: &mut Vec<Sited>) {
         self.plan.caves_in(&*self.model, area, out);
+    }
+
+    /// The shapes of the caverns reaching into the columns `area` ([`CavePlan::shapes_in`]).
+    pub fn shapes_in(&self, area: [i32; 4], out: &mut Vec<Arc<dyn CavernShape>>) {
+        self.plan.shapes_in(&*self.model, area, out);
     }
 
     /// The provinces at `(x, z)` ([`CavePlan::province`]).

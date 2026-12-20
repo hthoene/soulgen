@@ -163,16 +163,19 @@ impl Hall {
     }
 
     /// The variant it was built as.
+    #[cfg(test)]
     pub(crate) fn variant(&self) -> HallVariant {
         self.variant
     }
 
     /// The number of its columns.
+    #[cfg(test)]
     pub(crate) fn column_count(&self) -> usize {
         self.columns.len()
     }
 
     /// Whether a bridge crosses it.
+    #[cfg(test)]
     pub(crate) fn has_bridge(&self) -> bool {
         self.bridge.is_some()
     }
@@ -190,11 +193,6 @@ impl Hall {
     /// Half its length and width.
     pub(crate) fn radii(&self) -> [f64; 2] {
         self.radii
-    }
-
-    /// Its height above the floor's middle.
-    pub(crate) fn height(&self) -> f64 {
-        self.height
     }
 
     /// The point of the column `(x, z)` in the hall's own frame, warped: `(u, v)` along its

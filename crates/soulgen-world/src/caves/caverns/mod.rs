@@ -72,10 +72,6 @@ impl Box3 {
         }
     }
 
-    /// Whether the columns of the two boxes overlap.
-    pub(crate) fn overlaps_columns(&self, x0: f64, z0: f64, x1: f64, z1: f64) -> bool {
-        self.min[0] <= x1 && x0 <= self.max[0] && self.min[2] <= z1 && z0 <= self.max[2]
-    }
 }
 
 /// One part of a cavern.
@@ -179,6 +175,7 @@ impl Shape {
     }
 
     /// Its parts.
+    #[cfg(test)]
     pub(crate) fn parts(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().map(|(_, p)| p)
     }

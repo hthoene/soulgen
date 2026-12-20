@@ -57,6 +57,7 @@ impl Galleries {
     }
 
     /// The number of its levels.
+    #[cfg(test)]
     pub(crate) fn levels(&self) -> usize {
         self.levels
     }

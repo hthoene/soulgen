@@ -147,7 +147,7 @@ pub fn build(
         pipeline.add_hook(hook);
     }
     tuning::add_feature_rules(config, seed, &model, &mut pipeline)?;
-    let caves = caves(config, seed, &model)?;
+    let caves = caves(config, seed, &model, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(
         model, spawn, wonders, caves,
     )));
@@ -187,16 +187,22 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
     Ok(caves::CavePlan::new(&options, &fantasy, seed, depths))
 }
 
-/// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world.
+/// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
+/// caverns carved through `pipeline`'s densities.
 fn caves(
     config: &Config,
     seed: WorldSeed,
     model: &Arc<model::Model>,
+    pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
     let plan = cave_plan(config, seed)?;
-    Ok(plan
+    let caves = plan
         .any()
-        .then(|| Arc::new(caves::Caves::on(Arc::new(plan), model.clone()))))
+        .then(|| Arc::new(caves::Caves::on(Arc::new(plan), model.clone())));
+    for density in caves.iter().flat_map(caves::densities) {
+        pipeline.add_density(density);
+    }
+    Ok(caves)
 }
 
 /// The clearings of two sources: the wonders' footprints first, then the rock features.

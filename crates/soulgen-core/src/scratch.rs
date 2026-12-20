@@ -5,11 +5,16 @@
 //! Memory per generation thread: the column cache holds at most [`COLUMN_SLOTS`] chunks of
 //! [`MAX_FIELDS`] `f32` fields (64 KiB), the lattice cache [`LATTICE_SLOTS`] points of
 //! [`LATTICE_FIELDS`] fields (64 KiB), the value buffer as many `f64` as the largest batch asked
-//! for, the sculpture buffer as many sculptures as the most one batch reached. All grow on first use and are kept for the life of the thread.
+//! for, the sculpture buffer as many sculptures as the most one batch reached, the cavern
+//! buffer as many caverns as reached one chunk. All grow on first use and are kept for the life
+//! of the thread.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use std::sync::Arc;
+
+use crate::cave::CavernShape;
 use crate::pos::ChunkPos;
 use crate::sculpt::Placed;
 
@@ -53,6 +58,17 @@ pub struct Scratch {
     lattice: LatticeCache,
     values: Vec<f64>,
     placed: Vec<Placed>,
+    caverns: Caverns,
+}
+
+/// The caverns reaching an area, kept for the next query of the same area.
+#[derive(Debug, Default)]
+pub struct Caverns {
+    /// Who asked and for which area: the owner's [`ColumnOwner::id`] and the columns
+    /// `[x0, z0, x1, z1]`.
+    pub key: Option<(u64, [i32; 4])>,
+    /// Their shapes.
+    pub shapes: Vec<Arc<dyn CavernShape>>,
 }
 
 impl Scratch {
@@ -62,6 +78,10 @@ impl Scratch {
             lattice: LatticeCache::new(),
             values: Vec::new(),
             placed: Vec::new(),
+            caverns: Caverns {
+                key: None,
+                shapes: Vec::new(),
+            },
         }
     }
 
@@ -79,6 +99,11 @@ impl Scratch {
     /// are left over from earlier use.
     pub fn lattice_and_sculptures(&mut self) -> (&mut LatticeCache, &mut Vec<Placed>) {
         (&mut self.lattice, &mut self.placed)
+    }
+
+    /// The caverns last looked up on this thread.
+    pub fn caverns(&mut self) -> &mut Caverns {
+        &mut self.caverns
     }
 
     /// A buffer of `len` values; its contents are left over from earlier use.
@@ -106,6 +131,11 @@ impl ColumnOwner {
     pub fn unique() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Its number, unique in this process.
+    pub fn id(self) -> u64 {
+        self.0
     }
 }
 

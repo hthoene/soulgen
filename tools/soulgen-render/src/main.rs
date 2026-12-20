@@ -3,6 +3,7 @@
 //! ```text
 //! soulgen-render maps    <world> [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only surface,biomes,height] [--out DIR]
 //! soulgen-render section <world> --from X,Z --to X,Z [--ymin Y] [--ymax Y] [--zoom N] [--out FILE]
+//! soulgen-render caves   <world>... [--area X0,Z0,X1,Z1 | --center X,Z | --size W[,D]] [--slice Y,...] [--walks N] [--seed N] [--out DIR]
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
 //! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
 //! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
@@ -15,6 +16,7 @@
 mod args;
 mod biome;
 mod canvas;
+mod caves;
 mod census;
 mod column;
 mod fields;
@@ -49,6 +51,18 @@ USAGE:
                                  [--ymin Y] [--ymax Y] [--out FILE]
       Isometric 3D view (default centre 0,0, size 256, 4 pixels per block edge, seen from
       the south-east; --rotate turns the view by quarter turns; FILE iso.png).
+  soulgen-render caves   <world>... [--area X0,Z0,X1,Z1 | --center X,Z | --size W[,D]]
+                         [--slice Y,...] [--walks N] [--seed N] [--out DIR]
+      Cave census (docs/design/caves.md, section 1) of one or more worlds side by side, as
+      Markdown in DIR/caves.md (default DIR: .; the summary is printed): cave air by depth and
+      height, openness, systems, room cores, water and lava bodies, drops, 128-block tiles,
+      dressing, ores exposed to cave air, cave biomes, structure starts; a caver's walk census
+      (--walks N random walks, default 400, --seed for their starts) per tier of sight;
+      walkable routes from the surface to every sight and the nearest entrance from land; the
+      spill scan (water next to air beside or below it). --slice Y,... draws plan views
+      DIR/caves-<label>-y<Y>.png. Each world is [LABEL=]PATH[@X,Z]: @X,Z centres an area of
+      --size (default 1024) there; a world labelled vanilla is the base of the ratios. About
+      0.4 GB of memory per km² (one byte per block).
   soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
                          [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]]
                          [--vanilla DIR] [--out DIR]
@@ -111,6 +125,11 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     if args.command == "spawn" {
         return spawn(&args);
+    }
+    if args.command == "caves" {
+        let out = caves::run(&args, threads)?;
+        println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
+        return Ok(());
     }
     if matches!(
         args.command.as_str(),

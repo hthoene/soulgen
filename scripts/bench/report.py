@@ -16,6 +16,8 @@ COLUMNS = [
     ("rss_peak_mib", "RSS peak MiB"),
     ("rss_after_mib", "RSS after MiB"),
     ("disk_mib_per_1000_chunks", "disk MiB/1000 chunks"),
+    ("cave_chunks_per_s", "cave chunks/s"),
+    ("cave_cpu_ms_per_chunk", "cave CPU ms/chunk"),
 ]
 
 
@@ -25,6 +27,8 @@ def main():
     if not runs:
         sys.exit(f"no runs in {path}")
     first = runs[0]
+    # Older results have no cave square.
+    columns = [(k, name) for k, name in COLUMNS if all(k in r for r in runs)]
     print(f"# Pregen benchmark: {title}\n")
     where = (f"squares around {'; '.join(f'{x}, {z}' for x, z in first['squares'])}"
              if first.get("squares")
@@ -37,14 +41,17 @@ def main():
           f"{first['cpu']} cores, {first['memory_budget_mib']} MiB; median of "
           f"{max(r['run'] for r in runs)} run(s); load average up to "
           f"{max(r.get('load_1m', 0) for r in runs)} (the server adds about its cores; more: "
-          f"other work ran, the numbers are noisy).\n")
-    print("| generator | " + " | ".join(name for _, name in COLUMNS) + " |")
-    print("|---|" + "---:|" * len(COLUMNS))
+          f"other work ran, the numbers are noisy)."
+          + (f" Cave-heavy square around {first['cave_square'][0]}, {first['cave_square'][1]}: "
+             f"{first['cave_chunks']} chunks, measured on its own." if first.get("cave_square")
+             and "cave_chunks" in first else "") + "\n")
+    print("| generator | " + " | ".join(name for _, name in columns) + " |")
+    print("|---|" + "---:|" * len(columns))
     medians = {}
     for generator in dict.fromkeys(r["generator"] for r in runs):
         own = [r for r in runs if r["generator"] == generator]
-        medians[generator] = {k: statistics.median(r[k] for r in own) for k, _ in COLUMNS}
-        cells = " | ".join(f"{medians[generator][k]:g}" for k, _ in COLUMNS)
+        medians[generator] = {k: statistics.median(r[k] for r in own) for k, _ in columns}
+        cells = " | ".join(f"{medians[generator][k]:g}" for k, _ in columns)
         print(f"| {generator} | {cells} |")
     if {"vanilla", "soulgen"} <= medians.keys():
         v, s = medians["vanilla"], medians["soulgen"]
@@ -53,6 +60,11 @@ def main():
         print(f"\nSoulGen: {rate:.0f} % of Vanilla's chunk rate ({verdict} the budget of 90 %), "
               f"steady RSS {s['rss_steady_mib'] - v['rss_steady_mib']:+.0f} MiB, "
               f"peak RSS {s['rss_peak_mib'] - v['rss_peak_mib']:+.0f} MiB.")
+        if "cave_chunks_per_s" in s:
+            cave = s["cave_chunks_per_s"] / v["cave_chunks_per_s"] * 100
+            print(f"In the cave-heavy square: {cave:.0f} % of Vanilla's chunk rate, "
+                  f"{s['cave_cpu_ms_per_chunk'] - v['cave_cpu_ms_per_chunk']:+.2f} CPU ms per "
+                  f"chunk.")
 
 
 if __name__ == "__main__":

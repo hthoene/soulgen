@@ -37,6 +37,9 @@ const POS_X: u64 = 0x9a0c;
 const POS_Z: u64 = 0x9a0d;
 const PICK: u64 = 0x91c4;
 const RANDOM: u64 = 0x7a4d;
+const BANDED: u64 = 0xba4d;
+/// The share of sandstone provinces with banded terracotta walls.
+const BANDED_SHARE: f64 = 0.4;
 
 /// Erosion below which land is Vanilla's mountain zone.
 const MOUNTAIN_EROSION: f32 = -0.375;
@@ -95,6 +98,19 @@ impl ProvincesOptions {
     }
 }
 
+/// The provinces at a column ([`Provinces::locate`]).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Located {
+    /// The provinces, blended.
+    pub(super) mix: ProvinceMix,
+    /// The character of the province the column belongs to.
+    pub(super) character: Character,
+    /// A hash of its cell, from which it draws what else it holds (its cave biome).
+    pub(super) hash: u64,
+    /// The share of sandstone provinces whose walls are banded terracotta, as the badlands'.
+    pub(super) banded: f32,
+}
+
 /// The province map of a world.
 #[derive(Debug)]
 pub(super) struct Provinces {
@@ -130,6 +146,11 @@ impl Provinces {
 
     /// The provinces at `(x, z)`, blended.
     pub(super) fn mix(&self, model: &dyn WorldModel, x: i32, z: i32) -> ProvinceMix {
+        self.locate(model, x, z).mix
+    }
+
+    /// The provinces at `(x, z)`, blended, and the one it belongs to.
+    pub(super) fn locate(&self, model: &dyn WorldModel, x: i32, z: i32) -> Located {
         let (wx, wz) = self.warp.warp2(f64::from(x), f64::from(z));
         #[expect(
             clippy::cast_possible_truncation,
@@ -148,8 +169,13 @@ impl Provinces {
             let (px, pz) = self.centre(cell);
             near[i] = (cell, (px - wx).hypot(pz - wz));
         }
-        let nearest = near.iter().map(|n| n.1).fold(f64::INFINITY, f64::min);
+        let (own, nearest) =
+            near.iter().fold(
+                ((cx, cz), f64::INFINITY),
+                |a, n| if n.1 < a.1 { *n } else { a },
+            );
         let mut weights = [0.0_f32; 8];
+        let mut banded = 0.0;
         let mut total = 0.0;
         for (cell, d) in near {
             // Shares fall from the nearest centre's across the band where two are about as near.
@@ -158,16 +184,27 @@ impl Provinces {
                 continue;
             }
             let share = t * t * (3.0 - 2.0 * t);
-            weights[self.character(model, cell) as usize] += crate::to_f32(share);
+            let character = self.character(model, cell);
+            weights[character as usize] += crate::to_f32(share);
+            if character == Character::Sandstone
+                && hash::unit(mix64(at2(self.seed, cell.0, cell.1) ^ BANDED)) < BANDED_SHARE
+            {
+                banded += share;
+            }
             total += share;
         }
         let total = crate::to_f32(total);
         for w in &mut weights {
             *w /= total;
         }
-        ProvinceMix {
-            weights,
-            strength: self.strength,
+        Located {
+            mix: ProvinceMix {
+                weights,
+                strength: self.strength,
+            },
+            character: self.character(model, own),
+            hash: at2(self.seed, own.0, own.1),
+            banded: crate::to_f32(banded) / total,
         }
     }
 

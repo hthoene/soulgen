@@ -334,7 +334,8 @@ fn approach(from: [f64; 2], start: f64, y: f64, probe: &Probe<'_>, seed: u64) ->
         let angle = first + TAU * super::count(k) / super::count(DIRECTIONS);
         let (c, s) = (angle.cos(), angle.sin());
         let mut run = 0.0;
-        while run <= REACH {
+        // A direction reaching the surface no sooner than the best one cannot replace it.
+        while run <= REACH && best.is_none_or(|b| run < b.1) {
             let r = start + run;
             let g = probe.at(from[0] + r * c, from[1] + r * s);
             let floor = y + GRADE * run;

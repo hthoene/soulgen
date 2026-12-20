@@ -170,6 +170,10 @@ fn giants_meet_across_chunks_in_any_order() {
 fn floating_roots(plot: &Plot) -> usize {
     const CLEARANCE: usize = 3;
     let air = plot.names.block_id("minecraft:air").0;
+    let woody: Vec<bool> = (0..)
+        .map_while(|id| plot.names.block_name(id))
+        .map(|name| name.contains("_log") || name.contains("_wood"))
+        .collect();
     let mut floating = 0;
     for (pos, chunk) in &plot.chunks {
         let at = |x: i32, y: i32, z: i32| {
@@ -184,9 +188,11 @@ fn floating_roots(plot: &Plot) -> usize {
                     continue;
                 }
                 for y in 1..SURFACE + 2 {
-                    let name = plot.names.block_name(at(x, y, z)).unwrap_or_default();
-                    if !(name.contains("_log") || name.contains("_wood")) || at(x, y - 1, z) != air
-                    {
+                    let wood = usize::try_from(at(x, y, z))
+                        .ok()
+                        .and_then(|i| woody.get(i))
+                        .is_some_and(|&w| w);
+                    if !wood || at(x, y - 1, z) != air {
                         continue;
                     }
                     let gap = (1..=y).take_while(|d| at(x, y - d, z) == air).count();

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use soulgen_core::field::{ColumnSample, FieldSet};
 use soulgen_core::object::Extent;
@@ -119,7 +120,11 @@ fn name(plot: &Plot, [x, y, z]: [i32; 3]) -> String {
 }
 
 /// Every block of `plot` with its position.
-fn blocks(plot: &Plot) -> Vec<([i32; 3], String)> {
+fn blocks(plot: &Plot) -> Vec<([i32; 3], Rc<str>)> {
+    let table: Vec<Rc<str>> = (0..)
+        .map_while(|id| plot.names.block_name(id))
+        .map(Rc::from)
+        .collect();
     let mut out = Vec::new();
     for (pos, chunk) in &plot.chunks {
         for (i, &b) in chunk.blocks.iter().enumerate() {
@@ -129,7 +134,7 @@ fn blocks(plot: &Plot) -> Vec<([i32; 3], String)> {
                 i32::try_from(y).unwrap(),
                 pos.z * 16 + i32::try_from(z).unwrap(),
             ];
-            out.push((at, plot.names.block_name(b).unwrap()));
+            out.push((at, Rc::clone(&table[usize::try_from(b).unwrap()])));
         }
     }
     out
@@ -187,7 +192,7 @@ fn dressing_meets_across_chunks_in_any_order() {
 
 #[test]
 fn dressing_places_only_cave_blocks_and_nothing_floats_or_spills() {
-    let before: BTreeSet<String> = blocks(&plot()).into_iter().map(|(_, n)| n).collect();
+    let before: BTreeSet<Rc<str>> = blocks(&plot()).into_iter().map(|(_, n)| n).collect();
     let plot = dressed(false, Vec::new());
     let allowed = [
         "moss_block",
@@ -269,7 +274,7 @@ fn dressing_keeps_out_of_structures() {
         }
     }
     for (p, block) in blocks(&plot) {
-        if block != name(&bare, p) && p[0] < structure.min[0] - margin {
+        if *block != *name(&bare, p) && p[0] < structure.min[0] - margin {
             dressed_nearby += 1;
         }
     }
@@ -303,6 +308,7 @@ mod caverns {
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
     use soulgen_core::cave::{CaveLayer, CaveTier, Cavern, CavernShape, Character, Opening};
+    use soulgen_core::headless::OwnedChunk;
     use soulgen_core::object::Objects;
 
     use super::*;
@@ -394,8 +400,9 @@ mod caverns {
     }
 
     /// A plot of 9 × 9 chunks with a mushroom cavern, a dripstone cathedral and a root
-    /// cathedral carved into it, each with a lush garden under a light shaft, and their life drawn in its inner chunks in `order` (reversed if `reverse`).
-    fn drawn(reverse: bool, structures: Vec<Extent>) -> (Plot, BTreeMap<[i32; 3], String>) {
+    /// cathedral carved into it, each with a lush garden under a light shaft, and their life
+    /// drawn in its inner chunks in `order` (reversed if `reverse`); with the chunks as carved.
+    fn drawn(reverse: bool, structures: Vec<Extent>) -> (Plot, BTreeMap<ChunkPos, OwnedChunk>) {
         let caverns = vec![
             sited(MUSHROOMS, [42.0, 34.0, 42.0]),
             sited(CATHEDRAL, [95.0, 34.0, 95.0]),
@@ -418,7 +425,7 @@ mod caverns {
                 }
             }
         }
-        let bare: BTreeMap<[i32; 3], String> = blocks(&plot).into_iter().collect();
+        let bare = plot.chunks.clone();
         plot.structures = structures;
         let model: Arc<dyn WorldModel> = Arc::new(Wet);
         let life = Life::new(
@@ -467,8 +474,16 @@ mod caverns {
         );
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut placed = BTreeSet::new();
-        for (p, block) in &forwards {
-            if before.get(p) != Some(block) {
+        // The same names number the plot as carved and drawn: a block changed where its id did.
+        let ids = |chunks: &BTreeMap<ChunkPos, OwnedChunk>| {
+            chunks
+                .values()
+                .flat_map(|c| c.blocks.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let (was, now) = (ids(&before), ids(&plot.chunks));
+        for ((p, block), (a, b)) in forwards.iter().zip(was.into_iter().zip(now)) {
+            if a != b {
                 let base = block.split('[').next().unwrap().to_owned();
                 *counts.entry(base).or_default() += 1;
                 placed.insert(*p);
@@ -545,7 +560,14 @@ mod caverns {
         for x in structure.min[0] - m..=structure.max[0] + m {
             for z in structure.min[2] - m..=structure.max[2] + m {
                 for y in 0..100 {
-                    assert_eq!(Some(&name(&plot, [x, y, z])), bare.get(&[x, y, z]));
+                    let i = usize::try_from((y * 16 + z.rem_euclid(16)) * 16 + x.rem_euclid(16))
+                        .unwrap();
+                    let pos = ChunkPos {
+                        x: x.div_euclid(16),
+                        z: z.div_euclid(16),
+                    };
+                    let was = plot.names.block_name(bare[&pos].blocks[i]).unwrap();
+                    assert_eq!(name(&plot, [x, y, z]), was);
                 }
             }
         }

@@ -295,6 +295,8 @@ pub(super) struct Dressing {
     puddles: bool,
     roots: bool,
     kinds: Kinds,
+    /// Per block state id: its class ([`Dressing::class`]).
+    classes: Vec<Class>,
     /// Per biome id: its cave look ([`LUSH`], ...) and [`FOREST`].
     biomes: Vec<u8>,
     blocks: Blocks,
@@ -427,12 +429,16 @@ impl Dressing {
         for name in FORESTS {
             mark(name, FOREST)?;
         }
+        let classes = (0..u32::try_from(kinds.states()).unwrap_or(u32::MAX))
+            .map(|id| classify(&kinds, BlockId(id)))
+            .collect();
         Ok(Self {
             seed,
             density: options.density,
             puddles: options.puddles,
             roots: options.root_ceilings,
             kinds,
+            classes,
             biomes,
             blocks,
             model,
@@ -443,17 +449,10 @@ impl Dressing {
 
     #[inline(always)]
     fn class(&self, block: Option<BlockId>) -> Class {
-        let Some(block) = block else {
-            return Class::Other;
-        };
-        match self.kinds.spot(block) {
-            Spot::Air => Class::Air,
-            Spot::Rock if self.kinds.tag(block) == NATURAL_TAG => Class::Rock,
-            Spot::Rock | Spot::Soil | Spot::Mud | Spot::Sand => Class::Firm,
-            Spot::Plant | Spot::Log | Spot::Leaves | Spot::Decor => Class::Open,
-            Spot::Water => Class::Water,
-            Spot::Other => Class::Other,
-        }
+        block
+            .and_then(|b| self.classes.get(b.0 as usize))
+            .copied()
+            .unwrap_or(Class::Other)
     }
 
     #[inline(always)]
@@ -509,13 +508,14 @@ impl Dressing {
                 min_y: chunk.min_y,
                 max_y: chunk.min_y + i32::try_from(chunk.height).unwrap_or(0) - 1,
             };
+            let top = self.ground_top(&area, [x0, z0]);
             for dz in 0..16 {
                 for dx in 0..16 {
                     let i = usize::try_from(dz * 16 + dx).unwrap_or(0);
                     let [rich, wet, drip] =
                         [&b.rich, &b.wet, &b.drip].map(|v| v.get(i).copied().unwrap_or(0.0));
                     if rich > 0.0 {
-                        self.column(&area, [x0 + dx, z0 + dz], [rich, wet, drip], b);
+                        self.column(&area, [x0 + dx, z0 + dz], top, [rich, wet, drip], b);
                     }
                 }
             }
@@ -604,21 +604,29 @@ impl Dressing {
         ]
     }
 
-    /// Dresses every run of cave air in the column `(x, z)`.
+    /// Dresses every run of cave air in the column `(x, z)`, walking down from `top`
+    /// ([`Self::ground_top`]).
     fn column(
         &self,
         area: &Area<'_>,
         [x, z]: [i32; 2],
+        top: i32,
         [rich, wet, drip]: [f64; 3],
         b: &mut Buffers,
     ) {
-        let mut y = area.max_y;
-        while y > area.min_y
-            && matches!(
-                self.class_at(area, x, y, z),
-                Class::Air | Class::Open | Class::Water
-            )
-        {
+        // The column's own blocks, read straight down its stride.
+        let Some(base) = area.index(x, area.min_y, z) else {
+            return;
+        };
+        let stride = area.width * area.width;
+        let at = |y: i32| {
+            let block = usize::try_from(y - area.min_y)
+                .ok()
+                .and_then(|dy| area.blocks.get(base + dy * stride));
+            self.class(block.map(|&b| BlockId(b)))
+        };
+        let mut y = top;
+        while y > area.min_y && matches!(at(y), Class::Air | Class::Open | Class::Water) {
             y -= 1;
         }
         let forest = self.biome_bits(area.biome(x, y + 1, z)) & FOREST != 0;
@@ -637,7 +645,7 @@ impl Dressing {
         let on_edge = edge.iter().any(|&e| e);
         y -= 1;
         while y > area.min_y {
-            let class = self.class_at(area, x, y, z);
+            let class = at(y);
             if class != Class::Air {
                 if on_edge && class == Class::Rock && !kept_off(b, [x, y, z]) {
                     self.edge_wall(area, &column, y, edge, b);
@@ -646,7 +654,7 @@ impl Dressing {
                 continue;
             }
             let top = y;
-            while y - 1 > area.min_y && self.class_at(area, x, y - 1, z) == Class::Air {
+            while y - 1 > area.min_y && at(y - 1) == Class::Air {
                 y -= 1;
             }
             if !kept_off(b, [x, y, z]) && !kept_off(b, [x, top, z]) {
@@ -654,6 +662,33 @@ impl Dressing {
             }
             y -= 1;
         }
+    }
+
+    /// The highest layer of the chunk at `(x0, z0)` holding ground: above it every block is
+    /// air, water or open, so the columns' walk down to their ground starts there. Read layer
+    /// by layer, as the host's array runs.
+    fn ground_top(&self, area: &Area<'_>, [x0, z0]: [i32; 2]) -> i32 {
+        let mut y = area.max_y;
+        while y > area.min_y {
+            for z in z0..z0 + 16 {
+                let row = area
+                    .index(x0, y, z)
+                    .and_then(|i| area.blocks.get(i..i + 16));
+                let Some(row) = row else {
+                    return y;
+                };
+                if row.iter().any(|&b| {
+                    !matches!(
+                        self.class(Some(BlockId(b))),
+                        Class::Air | Class::Open | Class::Water
+                    )
+                }) {
+                    return y;
+                }
+            }
+            y -= 1;
+        }
+        y
     }
 
     /// Dresses one run of air `bottom..=top` in a column: its floor, ceiling and walls.
@@ -852,6 +887,18 @@ impl Hook for Dressing {
 
     fn run(&self, chunk: &mut ChunkData<'_>) {
         self.dress(chunk);
+    }
+}
+
+/// What `block` is to the dressing.
+fn classify(kinds: &Kinds, block: BlockId) -> Class {
+    match kinds.spot(block) {
+        Spot::Air => Class::Air,
+        Spot::Rock if kinds.tag(block) == NATURAL_TAG => Class::Rock,
+        Spot::Rock | Spot::Soil | Spot::Mud | Spot::Sand => Class::Firm,
+        Spot::Plant | Spot::Log | Spot::Leaves | Spot::Decor => Class::Open,
+        Spot::Water => Class::Water,
+        Spot::Other => Class::Other,
     }
 }
 

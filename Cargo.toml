@@ -90,10 +90,10 @@ debug = false
 [profile.dev.package.soulgen-noise]
 opt-level = 3
 
-# Generation tests dominate the check: at opt-level 1 they take half the CPU time, which outweighs
-# the slower rebuild on this shared, busy machine.
+# Generation tests dominate the check: at opt-level 2 they take a third less CPU time than at 1,
+# for a rebuild only a little slower; opt-level 3 runs them no faster and rebuilds slower.
 [profile.dev.package.soulgen-world]
-opt-level = 1
+opt-level = 2
 
 [profile.release]
 # One plugin library: whole-program optimisation pays off and costs one build.

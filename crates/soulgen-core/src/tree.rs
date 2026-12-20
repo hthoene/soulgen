@@ -148,6 +148,11 @@ impl Kinds {
         self.table[i] = spot as u8 | (tag.min(15) << 4);
     }
 
+    /// The number of block states recorded: every state from it on is [`Spot::Other`].
+    pub fn states(&self) -> usize {
+        self.table.len()
+    }
+
     /// The spot of `block`.
     #[inline(always)]
     pub fn spot(&self, block: BlockId) -> Spot {

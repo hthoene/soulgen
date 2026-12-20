@@ -120,13 +120,17 @@ fn pools_fill_fall_and_never_spill() {
         sited("underground_lakes", [CENTRE + 40, 0, CENTRE - 60], 40),
     ];
     let (names, chunks) = poured(&caverns);
+    let table: Vec<String> = (0..).map_while(|id| names.block_name(id)).collect();
     let name = |x: i32, y: i32, z: i32| {
         let pos = ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
         };
         let id = chunks[&pos].blocks[block_index(x.rem_euclid(16), y, z.rem_euclid(16))];
-        names.block_name(id).unwrap_or_default()
+        usize::try_from(id)
+            .ok()
+            .and_then(|i| table.get(i))
+            .map_or("", String::as_str)
     };
     let (mut still, mut flowing) = (0, 0);
     // One block in from the poured chunks: their edge borders unpoured ones.

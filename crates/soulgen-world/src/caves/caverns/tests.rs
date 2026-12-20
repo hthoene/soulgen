@@ -249,6 +249,9 @@ fn funnels_are_walkable_and_open_at_the_rim() {
     assert!(part.depth([0.0, 42.0, 0.0]) > 0.0);
     assert!(part.depth([0.0, 30.0, 0.0]) < 0.0);
     assert!(part.depth([80.0, 69.0, 0.0]) < 0.0);
+    // It cuts through ground standing well above its rim and keeps its air inside its box.
+    assert!(part.bounds().max[1] >= 70.0 + 0.7 * 37.5);
+    closed_in_box(&part);
 }
 
 #[test]

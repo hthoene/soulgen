@@ -8,6 +8,13 @@ use super::{Box3, noise3, sub};
 
 /// The narrowest throat a funnel keeps at its bottom, in blocks of radius.
 const THROAT: f64 = 4.5;
+/// How much higher than its rim the ground in a funnel's reach may stand, a share of its
+/// radius (the most its sites allow between their samples) plus blocks for what stands
+/// between them: the funnel cuts through all of it, so nothing of it is left floating.
+const ABOVE: (f64, f64) = (0.7, 16.0);
+/// How much wider than at its rim a funnel opens above it, a share of its radius: its air
+/// stays inside its box.
+const WIDEN: f64 = 0.25;
 
 /// A sinkhole's funnel.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,7 +63,7 @@ impl Funnel {
             self.centre,
             self.radius * 1.5 + 4.0,
             self.bottom - 2.0,
-            self.rim + 12.0,
+            self.rim + self.radius * ABOVE.0 + ABOVE.1,
         )
     }
 
@@ -65,11 +72,11 @@ impl Funnel {
         let (dx, dz) = (pos[0] - self.centre[0], pos[2] - self.centre[1]);
         let y = pos[1];
         let t = ((y - self.bottom) / (self.rim - self.bottom)).max(0.0);
-        // Widening above the rim, so it cuts cleanly through whatever stands there.
+        // Widening a little above the rim, so it cuts cleanly through whatever stands there.
         let shape = if t <= 1.0 {
             t.powf(0.8)
         } else {
-            1.0 + (t - 1.0) * 2.0
+            1.0 + WIDEN * (1.0 - (-(t - 1.0) * 2.0 / WIDEN).exp())
         };
         let r = (self.radius * shape).max(THROAT) * (1.0 + 0.2 * self.lobes.towards(dx, dz))
             + 2.0 * noise3(sub(self.seed, 2), pos, 11.0);

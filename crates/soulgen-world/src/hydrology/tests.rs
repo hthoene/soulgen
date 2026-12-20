@@ -160,3 +160,45 @@ fn columns_carve_channels_below_the_water() {
     }
     assert!(checked > 100, "{checked}");
 }
+
+/// Lakes at different levels near each other each keep their own water with dry land between:
+/// a higher lake never floods a lower one's basin, standing beside its water on a wall.
+#[test]
+fn lakes_near_each_other_keep_their_own_levels() {
+    let (model, cell) = continent();
+    let drainage = Drainage::new(&RiversConfig::default(), &LakesConfig::default(), SEED, 63);
+    let Some(plan) = &*drainage.plan(cell, &model) else {
+        panic!("no plan");
+    };
+    let (width, depth) = plan.size();
+    let lakes: Vec<_> = (0..width * depth)
+        .filter_map(|k| {
+            let node = plan.node_at(k)?;
+            (node.kind == Kind::Lake).then(|| (plan.position(k), node.level))
+        })
+        .collect();
+    let far = 2.0 * LAKE_KERNEL * plan.spacing;
+    let mut pairs = 0;
+    for (a, &([ax, az], low)) in lakes.iter().enumerate() {
+        for &([bx, bz], high) in &lakes[a + 1..] {
+            if low.to_bits() == high.to_bits() || (bx - ax).hypot(bz - az) > far {
+                continue;
+            }
+            // The water level along the line between the two nodes, at most 2 blocks apart.
+            let mut last: Option<f32> = None;
+            for s in 0..=128 {
+                let t = f64::from(s) / 128.0;
+                let (x, z) = (ax + (bx - ax) * t, az + (bz - az) * t);
+                let (at, ground) = model.column(x, z);
+                let water = drainage.sample(&at, ground, &model);
+                let lake = (water.river < 1.0 && water.level > 63.0).then_some(water.level);
+                if let (Some(was), Some(now)) = (last, lake) {
+                    assert_eq!(was, now, "lakes meet at {x} {z}");
+                }
+                last = lake;
+            }
+            pairs += 1;
+        }
+    }
+    assert!(pairs > 0, "no lakes near each other");
+}

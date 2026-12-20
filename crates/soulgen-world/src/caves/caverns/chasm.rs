@@ -146,7 +146,10 @@ impl Chasm {
     /// The axis coordinates of `pos`: along the chasm and across it from its axis.
     fn local(&self, pos: [f64; 3]) -> (f64, f64) {
         let (u, v) = turn(pos[0] - self.start[0], pos[2] - self.start[1], self.turn);
-        (u, v - self.curve(u) + 2.0 * noise3(sub(self.seed, 7), pos, 13.0))
+        (
+            u,
+            v - self.curve(u) + 2.0 * noise3(sub(self.seed, 7), pos, 13.0),
+        )
     }
 
     /// Whether a ledge stands at `s` and `y` on its side.

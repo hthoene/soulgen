@@ -7,9 +7,7 @@ use std::f64::consts::{PI, TAU};
 
 use soulgen_noise::Lobes;
 
-use super::{
-    Box3, between, count, noise1, noise2, noise3, smoothstep, sub, turn, unit, whole,
-};
+use super::{Box3, between, count, noise1, noise2, noise3, smoothstep, sub, turn, unit, whole};
 
 /// How far the outline swings in and out, a share of the radius.
 const OUTLINE: f64 = 0.18;
@@ -268,9 +266,7 @@ impl Hall {
         for c in &self.columns {
             let (dx, dz) = (pos[0] - c.x, pos[2] - c.z);
             let t = ((y - self.floor) / self.height).clamp(0.0, 1.0) * 2.0 - 1.0;
-            let radius = c.radius
-                * (0.72 + 0.55 * t * t)
-                * (1.0 + 0.22 * c.lobes.towards(dx, dz))
+            let radius = c.radius * (0.72 + 0.55 * t * t) * (1.0 + 0.22 * c.lobes.towards(dx, dz))
                 + 1.2 * noise3(c.seed, pos, 9.0);
             kept = kept.max(radius - dx.hypot(dz));
         }

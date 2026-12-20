@@ -2,12 +2,12 @@
 //! tools A and A'): one wrapped density per role for every kind of the plan.
 //!
 //! - **Entrances** (`min(input, carve)`): every cavern's air, at every depth, since both
-//!   branches of Vanilla's cave formula read the entrances. Carve values are blocks of depth,
-//!   far steeper than Vanilla's noise, so the aquifers' barriers never fill a hall with rock.
+//!   branches of Vanilla's cave formula read the entrances.
 //! - **Pillars** (`max(input, fill)`): the rock a cavern keeps standing in its air (columns,
 //!   bridges, ledges), so Vanilla's caves never cut it loose.
-//! - **Aquifer floodedness**: dry inside every cavern's box, so no perched pools or water walls
-//!   fill a designed cavern (its own water comes from its package); near the sea's surface
+//! - **Aquifer floodedness**: dry inside every cavern's box, so no perched pools, water walls or
+//!   barriers between fluid levels fill a designed cavern (its own water comes from its
+//!   package); near the sea's surface
 //!   Vanilla's aquifer keeps the sea's level by itself (sea caves).
 //!
 //! The caverns of a chunk are looked up once per thread and kept for the next batch of the
@@ -21,8 +21,12 @@ use soulgen_core::scratch::{ColumnOwner, with_scratch};
 
 use super::Caves;
 
-/// The deepest carve and fill, in blocks: well past anything Vanilla's cave noise reaches.
-const DEPTH: f32 = 32.0;
+/// Density per block of a cavern's carve and fill: the terrain's slope, so the host's
+/// interpolation between its cell corners puts a cavern's walls, floors and ceilings where its
+/// shape has them. Steeper values would snap them to the corners: flat ceilings and stairs.
+const SLOPE: f32 = 0.125;
+/// The deepest carve and fill, as density: 32 blocks into the air or rock.
+const DEPTH: f32 = 32.0 * SLOPE;
 /// Floodedness inside a cavern's box: below every threshold of Vanilla's aquifer, a dry cell.
 const DRY: f32 = -1.5;
 /// How far beyond a cavern's box its aquifer cells stay dry: about one aquifer cell.
@@ -79,8 +83,8 @@ fn apply(role: Wrapped, shapes: &[Arc<dyn CavernShape>], pos: [i32; 3], v: f32) 
                 }
             }
             _ if !((x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)) => {}
-            Wrapped::CavePillars => v = v.max(shape.fill(fx, fy, fz).min(DEPTH)),
-            _ => v = v.min(shape.carve(fx, fy, fz).max(-DEPTH)),
+            Wrapped::CavePillars => v = v.max((SLOPE * shape.fill(fx, fy, fz)).min(DEPTH)),
+            _ => v = v.min((SLOPE * shape.carve(fx, fy, fz)).max(-DEPTH)),
         }
     }
     v
@@ -174,13 +178,13 @@ mod tests {
         let entrances = |p: [i32; 3], v| apply(Wrapped::CaveEntrances, &shapes, p, v);
         let pillars = |p: [i32; 3], v| apply(Wrapped::CavePillars, &shapes, p, v);
         let flooded = |p: [i32; 3], v| apply(Wrapped::AquiferFloodedness, &shapes, p, v);
-        // Air inside the ball, the host's value outside its box.
-        assert!(entrances([6, 0, 0], 0.5) < -3.0);
+        // Air inside the ball (at the terrain's slope), the host's value outside its box.
+        assert!(entrances([6, 0, 0], 0.5) < -0.4);
         assert_eq!(entrances([0, 30, 0], 0.5), 0.5);
-        // Rock of the column wins over the host's caves, elsewhere the host's pillars stay.
-        assert!(pillars([0, 3, 0], -1.0) > 1.0);
-        assert!(entrances([0, 3, 0], 0.5) >= 0.5 - f32::EPSILON);
-        assert_eq!(pillars([6, 0, 0], -1.0), -1.0);
+        // Rock of the column wins over the host's caves; beside it no pillar of rock.
+        assert!(pillars([0, 3, 0], -1.0) > 0.1);
+        assert!(entrances([0, 3, 0], 0.5) > 0.0);
+        assert!(pillars([6, 0, 0], -1.0) < 0.0);
         // Dry in and around the box, the host's aquifer beyond.
         assert_eq!(flooded([20, 0, 0], 0.9), DRY);
         assert_eq!(flooded([40, 0, 0], 0.9), 0.9);

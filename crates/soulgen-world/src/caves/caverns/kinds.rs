@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
-use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Opening, ProvinceMix};
+use soulgen_core::cave::{
+    CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Opening, ProvinceMix,
+};
 use soulgen_core::field::{ColumnSample, WorldModel};
 
-use super::{Great, Shape, Site, build};
+use super::{Great, Shape, Site, build, build_hall};
 use crate::caves::kinds::{self, Profile};
 
 /// How far an approach reaches beyond a cavern's radius: its run, its start inside the cavern
@@ -120,7 +122,10 @@ impl CaveKind for GreatKind {
             size: f64::from(cavern.size),
             seed: cavern.seed,
         };
-        let shape = build(self.great, &site, model)?;
+        let shape = match self.great {
+            Great::Hall => build_hall(&site, model, None),
+            great => build(great, &site, model),
+        }?;
         Some(Arc::new(shape))
     }
 }

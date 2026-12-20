@@ -74,20 +74,42 @@ impl Shaft {
         )
     }
 
+    /// The open radius at `pos` before the ledge, and the offsets from the axis.
+    fn reach(&self, pos: [f64; 3]) -> (f64, f64, f64) {
+        let (wx, wz) = self.wander(pos[1]);
+        let (dx, dz) = (pos[0] - self.axis[0] - wx, pos[2] - self.axis[1] - wz);
+        let r = self.radius * (1.0 + 0.2 * self.lobes.towards(dx, dz))
+            + 1.2 * noise3(sub(self.seed, 4), pos, 8.0);
+        (r, dx, dz)
+    }
+
+    /// Whether the spiral ledge stands at `pos`, `(dx, dz)` off the axis.
+    fn on_ledge(&self, y: f64, dx: f64, dz: f64) -> bool {
+        if self.pitch <= 0.0 {
+            return false;
+        }
+        let turn = dz.atan2(dx) / TAU;
+        let s = (y - self.bottom) / self.pitch - turn;
+        s - s.floor() > 1.0 - LEDGE_THICK / self.pitch
+    }
+
     /// The depth at `pos`.
     pub(crate) fn depth(&self, pos: [f64; 3]) -> f64 {
         let y = pos[1];
-        let (wx, wz) = self.wander(y);
-        let (dx, dz) = (pos[0] - self.axis[0] - wx, pos[2] - self.axis[1] - wz);
-        let mut r = self.radius * (1.0 + 0.2 * self.lobes.towards(dx, dz))
-            + 1.2 * noise3(sub(self.seed, 4), pos, 8.0);
-        if self.pitch > 0.0 {
-            let turn = dz.atan2(dx) / TAU;
-            let s = (y - self.bottom) / self.pitch - turn;
-            if s - s.floor() > 1.0 - LEDGE_THICK / self.pitch {
-                r -= Self::ledge(r);
-            }
+        let (r, dx, dz) = self.reach(pos);
+        (r - dx.hypot(dz))
+            .min(y - self.bottom)
+            .min(self.top - y)
+            .min(-self.kept(pos))
+    }
+
+    /// How deep `pos` lies inside the spiral ledge: positive inside.
+    pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
+        let (r, dx, dz) = self.reach(pos);
+        if !self.on_ledge(pos[1], dx, dz) {
+            return super::ROCK;
         }
-        (r - dx.hypot(dz)).min(y - self.bottom).min(self.top - y)
+        let d = dx.hypot(dz);
+        (d - (r - Self::ledge(r))).min(r + 3.0 - d)
     }
 }

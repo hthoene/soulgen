@@ -208,20 +208,37 @@ impl Chasm {
         }
         let y = pos[1];
         let floor = self.floor_at(s);
-        let mut hw = self.half_width_at(s, y, floor);
+        let hw = self.half_width_at(s, y, floor);
+        (hw - lateral.abs())
+            .min(y - floor)
+            .min(-self.kept_at(s, lateral, y, hw))
+    }
+
+    /// How deep `pos` lies inside the rock the chasm keeps standing (its bridges, its ledges):
+    /// positive inside.
+    pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
+        let (s, lateral) = self.local(pos);
+        let floor = self.floor_at(s);
+        let hw = self.half_width_at(s, pos[1], floor);
+        self.kept_at(s, lateral, pos[1], hw)
+    }
+
+    /// [`Self::kept`] at `s` along the chasm, `lateral` across it, `y`, where it is `hw` wide.
+    fn kept_at(&self, s: f64, lateral: f64, y: f64, hw: f64) -> f64 {
+        let mut kept = super::ROCK;
         if lateral * self.ledges > 0.0 && self.ledge(s, y) {
-            hw -= LEDGE;
+            // From the ledge's edge into the wall a little way, where it holds on.
+            kept = (lateral.abs() - (hw - LEDGE)).min(hw + 3.0 - lateral.abs());
         }
-        let mut d = (hw - lateral.abs()).min(y - floor);
         for b in &self.bridges {
             let (l, v) = (
                 ((s - b.at) / b.half_len).abs(),
                 ((y - b.y) / b.half_thick).abs(),
             );
             let q = (l * l * l + v * v * v).cbrt();
-            d = d.min((q - 1.0) * b.half_len.min(b.half_thick));
+            kept = kept.max((1.0 - q) * b.half_len.min(b.half_thick));
         }
-        d
+        kept
     }
 
     /// The floor and the rim at column `(x, z)`, where the chasm is open there.

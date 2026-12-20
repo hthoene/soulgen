@@ -114,6 +114,17 @@ impl Part {
         }
     }
 
+    /// How deep `pos` lies inside rock the part keeps standing in its air (columns, bridges,
+    /// ledges): positive inside, negative elsewhere. Vanilla's caves must not cut it.
+    pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
+        match self {
+            Self::Hall(p) => p.kept(pos),
+            Self::Chasm(p) => p.kept(pos),
+            Self::Shaft(p) => p.kept(pos),
+            _ => ROCK,
+        }
+    }
+
     /// The floor and ceiling of the part's main space at column `(x, z)`, if it has one there.
     pub(crate) fn span(&self, x: f64, z: f64) -> Option<(f64, f64)> {
         match self {
@@ -124,8 +135,7 @@ impl Part {
     }
 }
 
-/// A cavern's shape: its parts, joined. Rock a part keeps (a column) stays rock even where
-/// another part's air reaches it only if that part keeps it too: parts are joined by their air.
+/// A cavern's shape: its parts, joined by their air.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Shape {
     parts: Vec<(Box3, Part)>,
@@ -161,14 +171,28 @@ impl Shape {
     }
 
     /// The depth at `pos`: the deepest of its parts' (positive in air), [`ROCK`] outside all.
+    /// Rock a part keeps standing stays rock where another part's air reaches it.
     pub(crate) fn depth(&self, pos: [f64; 3]) -> f64 {
+        if !self.bounds.contains(pos) {
+            return ROCK;
+        }
+        let (mut air, mut kept) = (ROCK, ROCK);
+        for (_, p) in self.parts.iter().filter(|(b, _)| b.contains(pos)) {
+            air = air.max(p.depth(pos));
+            kept = kept.max(p.kept(pos));
+        }
+        air.min(-kept)
+    }
+
+    /// How deep `pos` lies inside rock a part keeps standing: the deepest, [`ROCK`] outside all.
+    pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
         if !self.bounds.contains(pos) {
             return ROCK;
         }
         self.parts
             .iter()
             .filter(|(b, _)| b.contains(pos))
-            .fold(ROCK, |d, (_, p)| d.max(p.depth(pos)))
+            .fold(ROCK, |d, (_, p)| d.max(p.kept(pos)))
     }
 
     /// The floor and ceiling of its main space at column `(x, z)`: the highest-reaching part's.

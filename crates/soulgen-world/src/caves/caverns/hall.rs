@@ -256,9 +256,17 @@ impl Hall {
         let floor = self.floor_at(pos[0], pos[2], u, rho);
         let ceiling = self.ceiling_at(pos, rho);
         let y = pos[1];
-        let mut d = (y - floor)
+        (y - floor)
             .min(ceiling - y)
-            .min((1.0 - rho) * self.radii[1] + 6.0);
+            .min((1.0 - rho) * self.radii[1] + 6.0)
+            .min(-self.kept(pos))
+    }
+
+    /// How deep `pos` lies inside the rock the hall keeps standing in its air (columns, the
+    /// bridge): positive inside.
+    pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
+        let y = pos[1];
+        let mut kept = super::ROCK;
         for c in &self.columns {
             let (dx, dz) = (pos[0] - c.x, pos[2] - c.z);
             let t = ((y - self.floor) / self.height).clamp(0.0, 1.0) * 2.0 - 1.0;
@@ -266,12 +274,12 @@ impl Hall {
                 * (0.72 + 0.55 * t * t)
                 * (1.0 + 0.22 * c.lobes.towards(dx, dz))
                 + 1.2 * noise3(c.seed, pos, 9.0);
-            d = d.min(dx.hypot(dz) - radius);
+            kept = kept.max(radius - dx.hypot(dz));
         }
         if let Some(bridge) = &self.bridge {
-            d = d.min(bridge.depth(pos));
+            kept = kept.max(-bridge.depth(pos));
         }
-        d
+        kept
     }
 
     /// The floor and ceiling at column `(x, z)`, where the hall is open there.

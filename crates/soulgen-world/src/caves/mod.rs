@@ -20,6 +20,7 @@
 //! Steps ask [`CavePlan::caves_in`] for the caverns reaching their area; an area without any
 //! costs a few cache lookups. Nothing here carves: the shapes come with each kind's package.
 
+mod caverns;
 mod kinds;
 mod provinces;
 mod underground;

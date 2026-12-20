@@ -70,7 +70,7 @@ vivid_strata = 0.15
 glaciers = 0.35
 
 # A natural, regional underground: fantasy caverns are off with [fantasy], natural highlights
-# at about half frequency, provinces at half strength.
+# at about half frequency, provinces at 0.35 strength (each within 0.4-2x Vanilla's cave air).
 [caves.highlight]
 fill = 0.4
 
@@ -78,4 +78,4 @@ fill = 0.4
 fill = 0.45
 
 [caves.provinces]
-strength = 0.5
+strength = 0.35

@@ -108,7 +108,9 @@ Further targets, measured with the cave census (T-C1):
   share of rooms and halls (today p10–p90 0.15–4.3 %): quiet rock below 0.1 %, cavern
   country above 15 %.
 - **Volume:** cave air in the world mean 0.9–1.2× Vanilla (ore exposure follows it); a
-  province between 0.4× and 2×.
+  province between about 0.3× (quiet rock) and 3× (cavern country) in `default`, between
+  0.4× and 2× in `calm`, so `calm` stays clearly calmer (decision 761 on #106). The ore rules
+  hold world-wide in both; cavern country may expose more ore locally.
 - **Discoverable:** almost everywhere on land a cave entrance (walk-in mouth, sinkhole,
   chasm, cenote) lies within 150–300 blocks; every highlight cavern has a walkable route to
   the surface within about 200 blocks.
@@ -492,7 +494,9 @@ structures, ores, features, **K** core, **T** tools.
 
 **C22 Volcanic and sulfur caves** — should · natural · W2, W4
 - Basalt columns, smooth basalt and tuff walls, magma floors in places, the sulfur caves'
-  spikes and pools more often near volcanoes.
+  spikes and pools more often near volcanoes. Sulfur caves lie in ragged patches over about
+  20–30 % of a volcanic province's underground, between its basalt, tuff and magma
+  (decision 762 on #106).
 - How: E (sulfur caves), B, D.
 - Cost: ○.
 
@@ -528,8 +532,8 @@ never two of a kind side by side.
 - **L3 The hollow mountain**: a mountain hollowed into one cathedral, windows to the sky in
   its flanks, a lake on the floor, terraces up the walls. Mountains.
 - **L4 The crystal heart**: a giant, irregular geode cavern 80–120 blocks across, shells of
-  smooth basalt and calcite, amethyst walls and crystals, no budding amethyst. Volcanic or
-  mountain.
+  smooth basalt and calcite, amethyst walls and crystals, no budding amethyst. Only below
+  cavern countries and volcanic land (decision 760 on #106).
 - **L5 The root cathedral**: below the world tree (the surface legendary) a lush cavern hung
   with roots, azaleas and glow berries. Only where the world tree stands.
 - **L6 The frozen cathedral**: an ice cavern under peaks or glaciers with ice columns, frozen

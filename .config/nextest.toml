@@ -1,0 +1,4 @@
+# The few long tests start first so they don't finish alone at the end of the run.
+[[profile.default.overrides]]
+filter = 'binary(model) | test(/^(flora|nature|spawn|climate|hydrology)::/) | test(objects_meet_without_seams_in_any_chunk_order)'
+priority = 10

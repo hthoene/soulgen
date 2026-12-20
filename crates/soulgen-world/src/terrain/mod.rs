@@ -97,7 +97,8 @@ impl ModelDensity {
     /// The index of the column field it reads in [`FIELDS`].
     fn field(&self) -> usize {
         match self.role {
-            Role::Surface | Role::Terrain => 0,
+            // A model density never wraps.
+            Role::Surface | Role::Terrain | Role::Wrap(_) => 0,
             Role::Temperature => 1,
             Role::Humidity => 2,
             Role::Continentalness => 3,
@@ -169,6 +170,7 @@ impl Density for ModelDensity {
             Role::Continentalness => (-1.2, 1.0),
             Role::Temperature | Role::Humidity | Role::Erosion | Role::Ridges => (-1.0, 1.0),
             Role::Depth => (-span / DEPTH_BLOCKS, span / DEPTH_BLOCKS),
+            Role::Wrap(_) => (0.0, 0.0),
         }
     }
 

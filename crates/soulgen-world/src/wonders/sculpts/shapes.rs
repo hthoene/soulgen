@@ -8,8 +8,10 @@
 use soulgen_core::sculpt::{Aabb, Blend, SCULPTURE_PARAMS, Sculpture};
 use soulgen_noise::Lobes;
 
-/// A floating island: a domed top over a jagged cone below, with a wall of rock at its rim
-/// thick enough for the host's interpolation.
+use super::between;
+
+/// A floating island: a domed top over a jagged body of rock below, with a wall of rock at its
+/// rim thick enough for the host's interpolation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Lens {
     /// Centre of the rim's plane (X, Y, Z).
@@ -31,8 +33,12 @@ const RIM_TOP: f32 = 3.0;
 const RIM_BOTTOM: f32 = 5.0;
 /// How far the outline swings in and out, a share of the radius.
 const OUTLINE: f32 = 0.14;
-/// The most the jagged underside reaches below the cone.
+/// The most the jagged underside reaches below the body.
 const JAG: f32 = 6.5;
+/// Lobes of rock hanging beside an island's main body.
+const LOBES: u64 = 3;
+/// The narrowest lobe, radius in blocks: narrower ones fall between the host's samples.
+const LOBE_MIN: f32 = 4.0;
 
 impl Lens {
     /// The sculpture of the island.
@@ -93,8 +99,41 @@ impl Lens {
         let jag = inner
             * (4.0 * (dx * 0.37 + ph).sin() * (dz * 0.41 - ph).cos()
                 + 2.5 * (dx * 0.9 + dz * 0.7 + ph * 2.0).sin());
-        let bottom = -RIM_BOTTOM - (self.depth - RIM_BOTTOM) * inner.powf(0.8) + jag;
+        let bottom = -RIM_BOTTOM - self.underside(dx, dz) + jag;
         (top - dy).min(dy - bottom).min(radius - hyp)
+    }
+
+    /// How far the body reaches below the rim's wall at `(dx, dz)` from the centre, at most
+    /// `depth - RIM_BOTTOM`: a thick shelf below the rim with a main point and smaller lobes
+    /// hanging from it, the main one about below the middle.
+    fn underside(&self, dx: f32, dz: f32) -> f32 {
+        let seed = u64::from(self.phase.to_bits());
+        let reach = (self.depth - RIM_BOTTOM).max(0.0);
+        let shelf = between(seed, 1, 0.3, 0.45);
+        let mut hang = 0.0_f32;
+        for k in 0..=LOBES {
+            let salt = k * 8;
+            let (off, size, deep) = if k == 0 {
+                (between(seed, 2, 0.0, 0.2), between(seed, 3, 0.45, 0.6), 1.0)
+            } else {
+                (
+                    between(seed, salt + 2, 0.35, 0.65),
+                    between(seed, salt + 3, 0.3, 0.45),
+                    between(seed, salt + 4, 0.5, 0.9),
+                )
+            };
+            let (sin, cos) = between(seed, salt + 5, 0.0, std::f32::consts::TAU).sin_cos();
+            let (off, size) = (self.radius * off, (self.radius * size).max(LOBE_MIN));
+            let i = 1.0 - ((dx - off * cos).hypot(dz - off * sin) / size).min(1.0);
+            hang = hang.max(deep * i.powf(0.8));
+        }
+        let i = 1.0 - (dx.hypot(dz) / self.radius).min(1.0);
+        // Grooves and ribs running down the rock.
+        let ph = self.phase;
+        let rough = 0.5
+            + 0.3 * (dx * 0.33 + dz * 0.12 + ph).sin()
+            + 0.2 * (dz * 0.29 - dx * 0.21 + ph * 1.7).sin();
+        reach * (shelf * i.powf(0.4) + (1.0 - shelf) * hang) * (1.0 - 0.28 * rough * i)
     }
 }
 

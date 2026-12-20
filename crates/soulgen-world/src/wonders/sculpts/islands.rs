@@ -1,7 +1,7 @@
 //! Floating islands (T1): groups of 2–7 islands 40–100 blocks above meadows and forests, the
 //! legendary archipelago of 20 and more. Each island is a [`Lens`]: a domed top that wears the
-//! biome's ground, a jagged cone of rock below. The largest islands pour a waterfall over their
-//! rim ([`super::IslandFalls`]).
+//! biome's ground, a body of rock below hanging in lobes to a point, deeper the wider the island.
+//! The largest islands pour a waterfall over their rim ([`super::IslandFalls`]).
 //!
 //! Islands stand only over dry land without rivers or structure sites (a structure would start
 //! on the island) and never over one another, so a waterfall falls free to the ground.
@@ -92,7 +92,7 @@ impl Islands {
                     centre: [0.0; 3],
                     radius,
                     dome: between(seed, salt + 6, 1.5, 2.0 + radius * 0.3),
-                    depth: (radius * between(seed, salt + 7, 1.1, 1.9)).max(12.0),
+                    depth: (radius * between(seed, salt + 7, 1.6, 2.6) + 4.0).max(16.0),
                     phase: between(seed, salt + 8, 0.0, 100.0),
                     fall: if fall {
                         match seed % 4 {

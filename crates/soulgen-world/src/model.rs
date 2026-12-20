@@ -19,6 +19,8 @@ use soulgen_core::role::{
 use soulgen_core::sculpt::Sculpts;
 use soulgen_core::seed::WorldSeed;
 
+use crate::caves::CavesConfig;
+use crate::caves::character::CaveCharacter;
 use crate::depth::CaveDepth;
 use crate::fantasy::FantasyConfig;
 use crate::hydrology::{Drainage, LakesConfig, RiversConfig};
@@ -72,6 +74,7 @@ pub struct Model {
     hydrology: Box<dyn Hydrology>,
     sculpts: Sculpts,
     cave_depth: CaveDepth,
+    cave_character: Option<CaveCharacter>,
     shaped: Option<Arc<ShapedWonders>>,
 }
 
@@ -102,6 +105,9 @@ impl Model {
         let fantasy = config
             .section::<FantasyConfig>()
             .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+        let caves = config
+            .section::<CavesConfig>()
+            .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
         let sea_level = SEA_LEVEL;
         Ok(Self {
             shaped: ShapedWonders::new(&wonders, &fantasy, seed, landforms.max_height)
@@ -119,6 +125,7 @@ impl Model {
             hydrology: Box::new(Drainage::new(&rivers, &lakes, seed, sea_level)),
             sculpts: Sculpts::default(),
             cave_depth: CaveDepth::new(seed, sea_level),
+            cave_character: CaveCharacter::new(&caves, seed, MIN_Y),
         })
     }
 
@@ -138,6 +145,18 @@ impl Model {
     /// `(x, z)`, whose ground lies at `height` ([`crate::depth`]).
     pub fn cave_level(&self, x: f64, z: f64, height: f32) -> f32 {
         self.cave_depth.level(x, z, height)
+    }
+
+    /// The character of its caves: their provinces ([`crate::caves::character`]).
+    pub fn cave_character(&self) -> Option<&CaveCharacter> {
+        self.cave_character.as_ref()
+    }
+
+    /// Whether the cave biomes follow the provinces.
+    pub fn has_cave_biomes(&self) -> bool {
+        self.cave_character
+            .as_ref()
+            .is_some_and(CaveCharacter::has_biomes)
     }
 
     /// The wonders it shapes into its ground: they are sited from it ([`Field::Ground`]).

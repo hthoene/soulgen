@@ -191,7 +191,7 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities and its cave life added as hooks.
+/// caverns carved through `pipeline`'s densities and its cave walls and life added as hooks.
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -199,6 +199,9 @@ fn caves(
     model: &Arc<model::Model>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
+    if let Some(hook) = caves::CaveLinings::new(model, seed, resolver)? {
+        pipeline.add_hook(Box::new(hook));
+    }
     let options = config
         .section::<caves::CavesConfig>()
         .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;

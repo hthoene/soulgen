@@ -2319,6 +2319,51 @@ Weight of quiet rock: few caves; about a sixth of the land.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
+### `caves.biomes`
+
+The cave biomes below the provinces.
+
+Table (`CaveBiomesOptions`).
+
+### `caves.biomes.enabled`
+
+Whether cave biomes follow the provinces; off, they lie where the surface's climate
+puts them, as in Vanilla.
+
+Type `bool`, default `true`.
+
+### `caves.biomes.lush`
+
+Lush caves: below drowned land, some labyrinths and cavern countries.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.dripstone`
+
+Dripstone caves: below karst, some cavern countries and labyrinths.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.sulfur`
+
+Sulfur caves: below volcanic land.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.ice`
+
+Ice caves: below frozen land.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.materials`
+
+Whether sandstone, volcanic and frozen provinces line their caves with their own
+rock (sandstone or banded terracotta, basalt and tuff, packed ice); off, the caves
+keep Vanilla's stone.
+
+Type `bool`, default `true`.
+
 ### `caves.highlight`
 
 Highlight caverns: great halls, chasms, crystal caverns; 2–4 per km².

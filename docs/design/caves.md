@@ -117,6 +117,27 @@ Further targets, measured with the cave census (T-C1):
 - **Riches:** diamond ore exposed to cave air at most 0.5× Vanilla per km²; other ores at most
   1.2× Vanilla.
 
+### How the census counts (since #115)
+
+The numbers of the first census above counted all air below a column's highest terrain block,
+so air under overhangs, arches and floating islands passed for cave air, flooded caves for
+none, and one area per province gave 1.23× Vanilla where nine other areas of the same
+provinces gave 0.64×. The census the targets are measured with now:
+
+- **Cave space is enclosed.** Below the column's highest terrain block, a block of air, water
+  or lava is open sky, not cave, when along at least 2 of the 8 horizontal directions a
+  straight line through air, water or lava reaches open sky (a block above its own column's
+  ground) within 64 blocks. A cave mouth stays cave where only one direction sees out.
+- **Cave water counts apart:** cave air, cave water and air + water, each as a share of the
+  underground and compared with Vanilla on the same blocks.
+- **A fixed, representative set:** `scripts/cave-census.sh` pregenerates the 18 areas of
+  512 × 512 blocks of `tools/soulgen-render/data/representative-areas.txt` (A: one per
+  province of #100, B: a second one of each, #115) at seed `soulgen` in SoulGen and Vanilla
+  and runs `soulgen-render caves --set representative`. Each 128-block tile belongs to the
+  province at its centre; tiles pool per province; the world mean weighs each province by
+  its share of the land (32 km sampled around the set), so the volume target is read off that
+  mean, and the regional spread off the tiles' room and hall air (weighted alike).
+
 ## 2. How caves are generated
 
 ### The engine today

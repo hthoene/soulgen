@@ -1,10 +1,12 @@
 //! `soulgen-render caves`: the cave census of `docs/design/caves.md` section 1 on one or more
 //! Anvil worlds side by side, a caver's walk census, walkable routes from the surface, the
-//! spill scan and plan-view slices.
+//! spill scan and plan-view slices; with `--set`, the cave volume of a fixed set of areas.
 
+mod enclose;
 mod grid;
 mod measure;
 mod report;
+mod set;
 mod slice;
 mod spill;
 mod walk;
@@ -70,6 +72,9 @@ pub(crate) fn run(args: &Args, threads: usize) -> Result<String, Error> {
         .collect::<Result<Vec<_>, _>>()?;
     let dir = PathBuf::from(args.out.as_deref().unwrap_or("."));
     std::fs::create_dir_all(&dir)?;
+    if args.set.is_some() {
+        return set::run(args, threads, &specs, &dir);
+    }
     let size = args.size_or((1024, 1024));
     let mut columns = Vec::new();
     for spec in &specs {
@@ -112,7 +117,7 @@ fn census(
     let seed = args.seed.map_or(1, i64::cast_unsigned);
     let walks = walk::walk(&g, &census.features, args.walks.unwrap_or(400), seed);
     let routes = walk::routes(&mut g, &census.features);
-    let spills = spill::scan(&g, &tally.flowing);
+    let spills = spill::scan(&g, &tally.flowing, &tally.cover);
     let kept = slices
         .iter()
         .filter(|&&y| y >= g.ymin && y < g.ymin + grid::to_i32(g.h));

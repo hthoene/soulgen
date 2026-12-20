@@ -4,7 +4,7 @@
 
 use soulgen_config::Schema;
 use soulgen_core::block::Resolver;
-use soulgen_core::density::Role;
+use soulgen_core::density::{Role, Wrapped};
 use soulgen_core::pipeline::Pipeline;
 use soulgen_core::seed::WorldSeed;
 
@@ -21,16 +21,16 @@ pub(crate) struct Dimension {
     /// Builds a world's pipeline.
     pub(crate) build:
         fn(&soulgen_config::Config, WorldSeed, &dyn Resolver) -> soulgen_core::Result<Pipeline>,
-    /// The router inputs SoulGen replaces.
+    /// The router inputs SoulGen replaces or, with a [`Wrapped`] role, wraps.
     pub(crate) inputs: &'static [Input],
 }
 
 /// A density function of the host's noise settings and what SoulGen gives in its place.
 #[derive(Debug)]
 pub(crate) struct Input {
-    /// The type's name after the dimension's folder (`offset`).
+    /// The type's name after the dimension's folder (`offset`, `caves/noodle`).
     pub(crate) name: &'static str,
-    /// The noise router field or `worldgen/density_function` key it replaces.
+    /// The noise router field or `worldgen/density_function` key it replaces (or wraps).
     pub(crate) target: &'static str,
     /// The value.
     pub(crate) source: Source,
@@ -62,7 +62,9 @@ impl Source {
 /// the high ground, so cave biomes reach down to bedrock as in Vanilla. `sloped_cheese` is the terrain density inside the caves and
 /// the slides of `final_density`. `factor` only scales the preliminary surface estimate
 /// (`depth * factor`), whose zero stays at the surface. Vanilla's continents, erosion and
-/// ridges were used only by these, so they are no longer computed.
+/// ridges were used only by these, so they are no longer computed. The cave functions
+/// (entrances, pillars, noodle, spaghetti) and the aquifers' noises stay Vanilla's, wrapped by
+/// SoulGen's [`Wrapped`] roles where its pipeline has them.
 const OVERWORLD: Dimension = Dimension {
     key: "minecraft:overworld",
     folder: "overworld",
@@ -117,6 +119,46 @@ const OVERWORLD: Dimension = Dimension {
             name: "depth",
             target: "depth",
             source: Source::role(Role::Depth),
+        },
+        Input {
+            name: "caves/entrances",
+            target: "minecraft:overworld/caves/entrances",
+            source: Source::role(Role::Wrap(Wrapped::CaveEntrances)),
+        },
+        Input {
+            name: "caves/pillars",
+            target: "minecraft:overworld/caves/pillars",
+            source: Source::role(Role::Wrap(Wrapped::CavePillars)),
+        },
+        Input {
+            name: "caves/noodle",
+            target: "minecraft:overworld/caves/noodle",
+            source: Source::role(Role::Wrap(Wrapped::CaveNoodle)),
+        },
+        Input {
+            name: "caves/spaghetti_2d",
+            target: "minecraft:overworld/caves/spaghetti_2d",
+            source: Source::role(Role::Wrap(Wrapped::CaveSpaghetti2d)),
+        },
+        Input {
+            name: "aquifers/barrier",
+            target: "barrier",
+            source: Source::role(Role::Wrap(Wrapped::AquiferBarrier)),
+        },
+        Input {
+            name: "aquifers/floodedness",
+            target: "fluid_level_floodedness",
+            source: Source::role(Role::Wrap(Wrapped::AquiferFloodedness)),
+        },
+        Input {
+            name: "aquifers/spread",
+            target: "fluid_level_spread",
+            source: Source::role(Role::Wrap(Wrapped::AquiferSpread)),
+        },
+        Input {
+            name: "aquifers/lava",
+            target: "lava",
+            source: Source::role(Role::Wrap(Wrapped::AquiferLava)),
         },
     ],
 };

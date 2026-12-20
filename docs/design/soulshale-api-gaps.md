@@ -221,6 +221,16 @@ network) and sea level. Proposed: `GenWorld` 1.7 appends `dir: Str`, `sea_level:
 Numeric block state and biome ids are those of the plugin's declared data version; SoulGen
 resolves every state once at `create` (`BlockState::parse`).
 
+### 13. Caves of SoulGen's own — missing (#95)
+
+Plugin density functions can only replace a named function or router field, and only the
+climate, depth, chunk surface and final density fields of the router. Vanilla's deep caves
+ignore `sloped_cheese`, so SoulGen cannot shape them without copying Mojang's formulas. The
+cave overhaul ([caves.md](caves.md), section 2) needs: plugin density functions that wrap the
+function they replace (receive its values), every router field as a target (the aquifer's
+barrier, floodedness, spread, lava and exclusion, the ore veins), structure piece boxes in the
+terrain steps, and carver rules (scale or skip carvers per biome and chunk).
+
 ## Summary of proposed Soulshale changes (one PR each, against `dev`)
 
 | # | Change | Kind | Unblocks |
@@ -232,6 +242,10 @@ resolves every state once at `create` (`BlockState::parse`).
 | 9 | `GeneratorSpec.spawn` | 1.7 field | good spawn on the default world |
 | 10 | `GenWorld.dir`, `sea_level` | 1.7 fields | per-world caches |
 | 11 | Populate Y band | 1.7 field | RAM/CPU, only after measuring |
+| 13a | Wrapping plugin density functions | slots minor | SoulGen's caverns, cave provinces |
+| 13b | Every noise router field as target | slots minor | flooded and dry caves, lava lakes |
+| 13c | Structure boxes in the terrain steps | slots minor | carving that keeps clear of structures |
+| 13d | Carver rules | slots minor | quiet-rock regions, chasms instead of ravines |
 
 Alternative to 1 if rejected: `GeneratorSpec.heights`, preliminary surface from blocks,
 carvers without built-in surface, structure pieces in the terrain call.

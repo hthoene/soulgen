@@ -149,19 +149,30 @@ pub(crate) fn create_density(
     let (function, min, max, columns) = match input.source {
         Source::Constant(value) => (Sampler::Constant(value), value, value, true),
         Source::Role { role, scale, add } => {
-            let index = shared
-                .pipeline
-                .densities()
-                .iter()
-                .position(|d| d.role() == role)
-                .ok_or_else(|| Error::msg(format!("SoulGen has no {role:?} density function")))?;
-            let density = &shared.pipeline.densities()[index];
-            let (lo, hi) = density.bounds();
+            // A replaced role takes the first density of it; a wrapped role chains all of
+            // them in the pipeline's order, each wrapping the one before.
+            let densities = shared.pipeline.densities();
+            let mut indices: Vec<usize> = (0..densities.len())
+                .filter(|&i| densities[i].role() == role)
+                .collect();
+            if !role.wraps() {
+                indices.truncate(1);
+            }
+            let (mut lo, mut hi, mut columns) = (f32::INFINITY, f32::NEG_INFINITY, true);
+            for &i in &indices {
+                let (l, h) = densities[i].bounds();
+                (lo, hi) = (lo.min(l), hi.max(h));
+                columns &= !densities[i].depends_on_y();
+            }
+            if indices.is_empty() {
+                return Err(Error::msg(format!(
+                    "SoulGen has no {role:?} density function"
+                )));
+            }
             let (a, b) = (lo * scale + add, hi * scale + add);
-            let columns = !density.depends_on_y();
             let sampler = Sampler::Pipeline {
                 world: Arc::clone(&shared),
-                index,
+                indices,
                 scale,
                 add,
             };
@@ -183,7 +194,9 @@ enum Sampler {
     Constant(f32),
     Pipeline {
         world: Arc<World>,
-        index: usize,
+        /// The pipeline's densities sampled one after the other (wrapped roles: each reads
+        /// the one before's values).
+        indices: Vec<usize>,
         scale: f32,
         add: f32,
     },
@@ -195,7 +208,7 @@ impl DensityFunction for Sampler {
             Sampler::Constant(value) => out.fill(*value),
             Sampler::Pipeline {
                 world,
-                index,
+                indices,
                 scale,
                 add,
             } => {
@@ -204,8 +217,10 @@ impl DensityFunction for Sampler {
                     step: grid.step,
                     count: grid.count,
                 };
-                if let Some(density) = world.pipeline.densities().get(*index) {
-                    density.sample(&grid, out);
+                for &index in indices {
+                    if let Some(density) = world.pipeline.densities().get(index) {
+                        density.sample(&grid, out);
+                    }
                 }
                 #[expect(clippy::float_cmp, reason = "skips the identity exactly")]
                 if *scale != 1.0 || *add != 0.0 {

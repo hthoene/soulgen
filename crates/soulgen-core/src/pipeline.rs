@@ -50,7 +50,8 @@ pub trait FeatureFactors: Send + Sync + fmt::Debug {
 }
 
 impl Pipeline {
-    /// Adds a density function.
+    /// Adds a density function. Of a replaced role the first one added counts; the ones of a
+    /// wrapped role all count, each wrapping the values of those added before it.
     pub fn add_density(&mut self, density: Box<dyn Density>) {
         self.densities.push(density);
     }

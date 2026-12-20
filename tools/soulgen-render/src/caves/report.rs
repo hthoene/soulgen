@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::grid::{DRESSING, Grid, Tally};
-use super::measure::{Census, DEPTHS, OPENNESS, ratio};
+use super::measure::{Census, DEPTHS, OPENNESS, TERRAIN, ratio};
 use super::spill::Spills;
 use super::walk::{Routes, Tier, Walks};
 use crate::world::Area;
@@ -38,11 +38,16 @@ struct Row {
 
 const SUMMARY: &str = "Summary (the table of docs/design/caves.md, section 1)";
 const ORES: &str = "Ore blocks exposed to cave air, per km²";
+/// Exposed ore as a share of all of that ore, overall and per terrain class of the ore's
+/// column: what the caves lay bare, whatever the terrain holds (mountains hold more rock and
+/// ore than Vanilla's land at the same place, and lay more of it bare in Vanilla too).
+const ORE_SHARE: &str = "Share of each ore's blocks exposed to cave air, %, overall and by the ground height of \
+     its column (lowland below Y 96, hills below Y 160, mountains): compare these";
 const BIOMES: &str = "Cave biomes 16+ blocks below ground: share of volume / of cave air";
 const BURNING: &str = "Burning blocks within 8 blocks of lava, per km²";
 const PIECES: &str = "Air in structure pieces below ground, %";
 /// Tables whose numbers are compared with a column labelled `vanilla`.
-const COMPARED: [&str; 5] = [SUMMARY, ORES, BIOMES, BURNING, PIECES];
+const COMPARED: [&str; 6] = [SUMMARY, ORES, ORE_SHARE, BIOMES, BURNING, PIECES];
 /// The cave biomes every census lists.
 const CAVE_BIOMES: [(&str, &str); 5] = [
     ("minecraft:lush_caves", "lush"),
@@ -483,6 +488,22 @@ pub(crate) fn column(label: &str, path: &str, area: Area, m: &Measured<'_>) -> C
     for (ore, n) in &c.exposed {
         let v = per_km2(*n, g);
         r.num(ore.as_str(), format!("{v:.0}"), v);
+    }
+
+    r.table(ORE_SHARE);
+    for (ore, n) in &c.ores {
+        let share = pct(c.exposed.get(ore).copied().unwrap_or(0), *n);
+        r.num(ore.as_str(), format!("{share:.2} of {}", count(*n)), share);
+        for (k, (_, terrain)) in TERRAIN.iter().enumerate() {
+            if let Some(&(n, e)) = c.ores_by_terrain.get(&(ore.clone(), k)) {
+                let share = pct(e, n);
+                r.num(
+                    format!("{ore}, {terrain}"),
+                    format!("{share:.2} of {}", count(n)),
+                    share,
+                );
+            }
+        }
     }
 
     r.table(BURNING);

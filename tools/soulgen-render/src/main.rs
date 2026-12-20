@@ -28,6 +28,7 @@ mod pacing;
 mod section;
 mod table;
 mod trees;
+mod volume;
 mod world;
 
 use std::path::{Path, PathBuf};
@@ -294,6 +295,9 @@ fn table(args: &Args) -> Result<Option<table::BiomeTable>, Error> {
         .transpose()
 }
 
+/// The top of the Overworld's volume (exclusive), as `soulgen-coverage` counts it.
+const VOLUME_TOP: i32 = 320;
+
 /// The `census` command: returns where the report went.
 fn census(args: &Args, threads: usize) -> Result<String, Error> {
     let (model, seed) = model(args)?;
@@ -330,7 +334,23 @@ fn census(args: &Args, threads: usize) -> Result<String, Error> {
         table: &table,
         heading,
     };
-    let report = census::run(&model, &request);
+    let mut report = census::run(&model, &request);
+    // The volume pass samples every 4 blocks in Y: a grid 4 times coarser keeps it as fast.
+    let coarse = soulgen_core::field::Grid {
+        width: grid.width.div_ceil(4),
+        depth: grid.depth.div_ceil(4),
+        step: grid.step * 4,
+        ..grid
+    };
+    let baseline = std::fs::read_to_string("data/vanilla/baseline.toml").ok();
+    report.push_str(&volume::run(
+        &model,
+        coarse,
+        &table,
+        (soulgen_world::model::MIN_Y, VOLUME_TOP),
+        baseline.as_deref(),
+        threads,
+    ));
     if let Some(path) = &args.out {
         std::fs::write(path, report)?;
         Ok(path.clone())

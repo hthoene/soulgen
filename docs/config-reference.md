@@ -2319,6 +2319,51 @@ Weight of quiet rock: few caves; about a sixth of the land.
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
 
+### `caves.biomes`
+
+The cave biomes below the provinces.
+
+Table (`CaveBiomesOptions`).
+
+### `caves.biomes.enabled`
+
+Whether cave biomes follow the provinces; off, they lie where the surface's climate
+puts them, as in Vanilla.
+
+Type `bool`, default `true`.
+
+### `caves.biomes.lush`
+
+Lush caves: below drowned land, some labyrinths and cavern countries.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.dripstone`
+
+Dripstone caves: below karst, some cavern countries and labyrinths.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.sulfur`
+
+Sulfur caves: below volcanic land.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.biomes.ice`
+
+Ice caves: below frozen land.
+
+Type `f64`, default `1.0`, range `0.0..=4.0`.
+
+### `caves.materials`
+
+Whether sandstone, volcanic and frozen provinces line their caves with their own
+rock (sandstone or banded terracotta, basalt and tuff, packed ice); off, the caves
+keep Vanilla's stone.
+
+Type `bool`, default `true`.
+
 ### `caves.highlight`
 
 Highlight caverns: great halls, chasms, crystal caverns; 2–4 per km².
@@ -2534,7 +2579,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.underground_lakes.frequency`
 
@@ -3150,6 +3195,40 @@ Type `i32`, default `30`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.underground_rivers`
+
+Underground rivers (natural, highlight): galleries whose water steps down in small
+falls, banks to walk on; in karst now and then from a ponor to a resurgence; size:
+the length.
+
+Table (`KindOptions`).
+
+### `caves.underground_rivers.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `caves.underground_rivers.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.5`, range `0.0..=10.0`.
+
+### `caves.underground_rivers.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `caves.underground_rivers.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `800`, range `1..=4096`.
 
 ### `caves.dressing`
 
@@ -5107,6 +5186,61 @@ Type `f64`, default `0.5`, range `0.0..=10.0`.
 Emerald ore (only in mountain biomes, as in Vanilla).
 
 Type `f64`, default `1.0`, range `0.0..=10.0`.
+
+### `ores.exposed`
+
+Exposed ores: how much of each ore lying open to caves turns back into rock.
+
+Table (`ExposedOptions`).
+
+### `ores.exposed.coal`
+
+Coal ore.
+
+Type `f64`, default `0.35`, range `0.0..=1.0`.
+
+### `ores.exposed.copper`
+
+Copper ore.
+
+Type `f64`, default `0.3`, range `0.0..=1.0`.
+
+### `ores.exposed.iron`
+
+Iron ore.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
+
+### `ores.exposed.gold`
+
+Gold ore.
+
+Type `f64`, default `0.15`, range `0.0..=1.0`.
+
+### `ores.exposed.redstone`
+
+Redstone ore.
+
+Type `f64`, default `0.05`, range `0.0..=1.0`.
+
+### `ores.exposed.lapis`
+
+Lapis lazuli ore.
+
+Type `f64`, default `0.05`, range `0.0..=1.0`.
+
+### `ores.exposed.diamond`
+
+Diamond ore (the caverns also hide every diamond they lay bare,
+`caves.hide_exposed_diamonds`).
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
+### `ores.exposed.emerald`
+
+Emerald ore.
+
+Type `f64`, default `0.1`, range `0.0..=1.0`.
 
 ### `ores.mountain_belt`
 

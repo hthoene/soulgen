@@ -23,9 +23,11 @@ use soulgen_core::role::Bounds;
 use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, LatticeCache, with_scratch};
 use soulgen_core::sculpt::Placed;
 
+use crate::caves::biomes::{self, CaveBiome};
 use crate::depth::DEPTH_BLOCKS;
 use crate::model::Model;
 
+mod caves;
 mod faces;
 mod water;
 
@@ -55,7 +57,14 @@ const SCULPTED: usize = FIELDS.len();
 /// The lattice value after that: the level the biome depth input counts from
 /// ([`Model::cave_level`]).
 const CAVE_LEVEL: usize = SCULPTED + 1;
-const _: () = assert!(CAVE_LEVEL < LATTICE_FIELDS);
+/// The lattice value after that: the cave biome below the point's province
+/// ([`crate::caves::character`], as [`CaveBiome::index`]), `-1` where cave biomes do not
+/// follow the provinces.
+const CAVE_BIOME: usize = CAVE_LEVEL + 1;
+/// The lattice values after that: how the point's provinces change Vanilla's caves
+/// ([`crate::caves::character::Modulation`]).
+const MODULATION: usize = CAVE_BIOME + 1;
+const _: () = assert!(MODULATION + 6 <= LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
@@ -75,10 +84,11 @@ const COVER_BLOCKS: f32 = 10.0;
 /// of about 9 blocks.
 const COVER_REACH: i32 = 2;
 
-/// The density functions of a world: its surface, terrain and the biome inputs. They share
-/// the per-thread lattice points of `owner` with the water hook.
+/// The density functions of a world: its surface, terrain, the biome inputs and the wrapped
+/// cave functions of its provinces ([`caves`]). They share the per-thread lattice points of
+/// `owner` with the water hook.
 pub fn densities(model: &Arc<Model>, owner: ColumnOwner) -> Vec<Box<dyn Density>> {
-    [
+    let mut out: Vec<Box<dyn Density>> = [
         Role::Surface,
         Role::Terrain,
         Role::Temperature,
@@ -96,7 +106,9 @@ pub fn densities(model: &Arc<Model>, owner: ColumnOwner) -> Vec<Box<dyn Density>
             role,
         }) as Box<dyn Density>
     })
-    .collect()
+    .collect();
+    out.extend(caves::densities(model, owner));
+    out
 }
 
 /// One role of the world model as a density function.
@@ -138,19 +150,36 @@ impl ModelDensity {
     }
 
     /// Writes the values of one grid column whose field value is `v` to `out` (Y in order);
-    /// `low` is the lowest ground around it, for the terrain.
+    /// `low` is the lowest ground around it, for the terrain. The biome inputs below the cave
+    /// level take the cave biome `cave` of the column's province, given with the column's
+    /// ground and cave level ([`biomes::input`]).
     #[inline(always)]
-    fn column(&self, grid: &Grid, v: f32, low: f32, out: &mut [f32]) {
+    fn column(
+        &self,
+        grid: &Grid,
+        (v, low): (f32, f32),
+        cave: Option<(CaveBiome, f32, f32)>,
+        out: &mut [f32],
+    ) {
         let (min, max) = self.bounds();
-        if self.role == Role::Depth {
+        if self.role != Role::Terrain {
+            let Some((biome, height, level)) = cave else {
+                if self.role == Role::Depth {
+                    for (i, o) in (0..).zip(out.iter_mut()) {
+                        let y = crate::as_f32(grid.coordinate(1, i));
+                        *o = ((v - y) / DEPTH_BLOCKS).clamp(min, max);
+                    }
+                } else {
+                    out.fill(v.clamp(min, max));
+                }
+                return;
+            };
             for (i, o) in (0..).zip(out.iter_mut()) {
                 let y = crate::as_f32(grid.coordinate(1, i));
-                *o = ((v - y) / DEPTH_BLOCKS).clamp(min, max);
+                let depth = (level - y) / DEPTH_BLOCKS;
+                let value = if self.role == Role::Depth { depth } else { v };
+                *o = biomes::input(self.role, value, depth, height - y, biome).clamp(min, max);
             }
-            return;
-        }
-        if self.role != Role::Terrain {
-            out.fill(v.clamp(min, max));
             return;
         }
         let height = v.clamp(SURFACE_BOUNDS.0, SURFACE_BOUNDS.1);
@@ -213,7 +242,7 @@ impl Density for ModelDensity {
     }
 
     fn depends_on_y(&self) -> bool {
-        matches!(self.role, Role::Terrain | Role::Depth)
+        matches!(self.role, Role::Terrain | Role::Depth) || self.model.has_cave_biomes()
     }
 
     fn sample(&self, grid: &Grid, out: &mut [f32]) {
@@ -223,6 +252,8 @@ impl Density for ModelDensity {
         }
         let field = self.field();
         let terrain = self.role == Role::Terrain;
+        let underground =
+            !matches!(self.role, Role::Surface | Role::Terrain) && self.model.has_cave_biomes();
         let mut columns = out.chunks_exact_mut(cy);
         with_scratch(|scratch| {
             let (cache, placed) = scratch.lattice_and_sculptures();
@@ -234,15 +265,25 @@ impl Density for ModelDensity {
                     let (i, j) = (bx >> LATTICE_SHIFT, bz >> LATTICE_SHIFT);
                     let mut point = |di: i32, dj: i32| {
                         let at = [i + di, j + dj];
-                        let p = cache
-                            .get_or_fill(self.owner, at, |values| fill(&self.model, at, values));
-                        (p[field], p[SCULPTED] != 0.0)
+                        *cache.get_or_fill(self.owner, at, |values| fill(&self.model, at, values))
                     };
-                    let (v0, sculpted) = point(0, 0);
-                    let v = [v0, point(1, 0).0, point(0, 1).0, point(1, 1).0];
+                    let p = [point(0, 0), point(1, 0), point(0, 1), point(1, 1)];
+                    let sculpted = p[0][SCULPTED] != 0.0;
                     let Some(out) = columns.next() else { continue };
                     let (dx, dz) = (bx - (i << LATTICE_SHIFT), bz - (j << LATTICE_SHIFT));
-                    let v = bilinear(v, dx, dz);
+                    let at = |k: usize| bilinear(p.map(|p| p[k]), dx, dz);
+                    let v = at(field);
+                    let cave = underground.then(|| {
+                        // The province of the nearest lattice point: borders step by 4 blocks,
+                        // as the biomes do.
+                        let near =
+                            usize::from(2 * dx >= LATTICE) + 2 * usize::from(2 * dz >= LATTICE);
+                        (
+                            CaveBiome::from_index(p[near][CAVE_BIOME]),
+                            at(HEIGHT),
+                            at(CAVE_LEVEL),
+                        )
+                    });
                     let low = if !terrain {
                         v
                     } else if dx == 0 && dz == 0 {
@@ -260,7 +301,7 @@ impl Density for ModelDensity {
                         }
                         self.sculpted_column(grid, [bx, bz], (v, low), placed, out);
                     } else {
-                        self.column(grid, v, low, out);
+                        self.column(grid, (v, low), cave, out);
                     }
                 }
             }
@@ -327,6 +368,16 @@ fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
     }
     let [x, z] = at.map(|c| f64::from(c << LATTICE_SHIFT));
     values[CAVE_LEVEL] = model.cave_level(x, z, values[HEIGHT]);
+    if let Some(character) = model.cave_character() {
+        let (modulation, biome) =
+            character.at(model, at[0] << LATTICE_SHIFT, at[1] << LATTICE_SHIFT);
+        values[CAVE_BIOME] = if character.has_biomes() {
+            biome.index()
+        } else {
+            -1.0
+        };
+        values[MODULATION..MODULATION + 6].copy_from_slice(&modulation);
+    }
     let sculpts = model.sculpts();
     if !sculpts.is_empty() {
         let cell = Bounds {

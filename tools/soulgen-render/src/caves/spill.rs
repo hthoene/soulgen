@@ -1,5 +1,6 @@
-//! The spill scan: water next to air below its level (air beside it or under it), where water
-//! would run out when the chunk ticks: sites grouped, below ground and at the surface.
+//! The spill scan: still water next to air below its level (air beside it or under it), where
+//! water would run out when the chunk ticks: sites grouped, below ground and at the surface.
+//! Flowing and falling water (falls) is where water runs by design.
 
 use rustc_hash::FxHashSet;
 
@@ -22,13 +23,14 @@ pub(crate) struct Spills {
     pub(crate) sites: Vec<Site>,
 }
 
-/// Scans every water block of the grid.
-pub(crate) fn scan(g: &Grid) -> Spills {
+/// Scans every still water block of the grid; `flowing` are the cells of flowing water.
+pub(crate) fn scan(g: &Grid, flowing: &[u32]) -> Spills {
     let layer = g.w * g.d;
+    let flowing: FxHashSet<usize> = flowing.iter().map(|&i| i as usize).collect();
     let mut out = Spills::default();
     let mut spilling: FxHashSet<usize> = FxHashSet::default();
     for i in 0..g.cells.len() {
-        if g.class(i) != WATER {
+        if g.class(i) != WATER || flowing.contains(&i) {
             continue;
         }
         let (x, _, z) = g.xyz(i);

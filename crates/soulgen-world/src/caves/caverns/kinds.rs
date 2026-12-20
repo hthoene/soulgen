@@ -8,8 +8,9 @@ use soulgen_core::cave::{
 };
 use soulgen_core::field::{ColumnSample, WorldModel};
 
-use super::{Great, Shape, Site, build, build_hall};
+use super::{Great, Shape, Site, build, build_hall, sub, unit};
 use crate::caves::kinds::{self, Profile};
+use crate::caves::water;
 
 /// How far an approach reaches beyond a cavern's radius: its run, its start inside the cavern
 /// and its mouth.
@@ -63,6 +64,8 @@ pub(in crate::caves) const SEA_CAVES: GreatKind = GreatKind {
     great: Great::SeaCave,
 };
 
+/// Salt of a great hall's lake.
+const LAKE: u64 = 0x1a4e;
 /// Continentalness of the coasts sea caves look for: shallow sea to the first land.
 const COAST: (f32, f32) = (-0.3, -0.05);
 
@@ -126,6 +129,15 @@ impl CaveKind for GreatKind {
             Great::Hall => build_hall(&site, model, None),
             great => build(great, &site, model),
         }?;
+        // A share of the great halls holds a lake.
+        if self.great == Great::Hall && unit(cavern.seed, LAKE) < water::HALL_LAKES {
+            return Some(
+                match water::lake_in(shape, 0.3, 0.55, sub(cavern.seed, LAKE)) {
+                    Ok(lake) => Arc::new(lake),
+                    Err(shape) => Arc::new(shape),
+                },
+            );
+        }
         Some(Arc::new(shape))
     }
 }

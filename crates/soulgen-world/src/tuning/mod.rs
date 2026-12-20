@@ -10,11 +10,13 @@
 //! others and the modules' own rules.
 
 pub mod boosts;
+pub mod exposure;
 pub mod provinces;
 
 use std::sync::Arc;
 
 use soulgen_config::{Config, Problems, Section};
+use soulgen_core::block::Resolver;
 use soulgen_core::field::{ColumnSample, WorldModel};
 use soulgen_core::pipeline::{FeatureFactors, Pipeline};
 use soulgen_core::pos::ChunkPos;
@@ -24,6 +26,7 @@ use crate::caves::CavePlan;
 use crate::model::Model;
 use crate::to_f32;
 use boosts::{Boost, Boosts, BoostsConfig};
+use exposure::{ExposedOptions, ExposedOres};
 use provinces::{
     AridOptions, BasinOptions, FIELDS, MountainBeltOptions, Provinces, ShieldOptions, Weights,
 };
@@ -54,6 +57,8 @@ soulgen_config::options! {
         pub diamond: f64 = 0.5, 0.0..=10.0;
         /// Emerald ore (only in mountain biomes, as in Vanilla).
         pub emerald: f64 = 1.0, 0.0..=10.0;
+        /// Exposed ores: how much of each ore lying open to caves turns back into rock.
+        pub exposed: ExposedOptions = ExposedOptions::default();
         /// Mountain belts: young ranges where erosion is low.
         pub mountain_belt: MountainBeltOptions = MountainBeltOptions::default();
         /// Arid lands: hot deserts and badlands.
@@ -116,6 +121,20 @@ impl Ore {
             Self::Lapis => "lapis",
             Self::Diamond => "diamond",
             Self::Emerald => "emerald",
+        }
+    }
+
+    /// Its block in stone (`coal_ore`); in deepslate with the prefix `deepslate_`.
+    const fn block(self) -> &'static str {
+        match self {
+            Self::Coal => "coal_ore",
+            Self::Copper => "copper_ore",
+            Self::Iron => "iron_ore",
+            Self::Gold => "gold_ore",
+            Self::Redstone => "redstone_ore",
+            Self::Lapis => "lapis_ore",
+            Self::Diamond => "diamond_ore",
+            Self::Emerald => "emerald_ore",
         }
     }
 
@@ -273,6 +292,22 @@ pub(crate) fn add_feature_rules(
     }
     for rule in features.rules {
         pipeline.add_feature_rule(rule.feature, to_f32(rule.scale));
+    }
+    Ok(())
+}
+
+/// Adds the guard of `[ores.exposed]`; it runs after the hooks added before it.
+pub(crate) fn add_exposure_guard(
+    config: &Config,
+    seed: WorldSeed,
+    resolver: &dyn Resolver,
+    pipeline: &mut Pipeline,
+) -> soulgen_core::Result<()> {
+    let ores = config
+        .section::<OresConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    if let Some(guard) = ExposedOres::new(&ores.exposed, seed.derive("ores.exposed"), resolver)? {
+        pipeline.add_hook(Box::new(guard));
     }
     Ok(())
 }

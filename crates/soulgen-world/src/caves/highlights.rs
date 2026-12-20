@@ -14,7 +14,7 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 use soulgen_core::cave::{
-    CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Character, Opening, ProvinceMix,
+    CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Character, Fall, Opening, ProvinceMix,
 };
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 use soulgen_noise::Lobes;
@@ -158,7 +158,7 @@ impl CaveKind for HighlightKind {
 }
 
 /// The hall of a shape built as a great hall.
-fn main_hall(shape: &Shape) -> Option<&Hall> {
+pub(in crate::caves) fn main_hall(shape: &Shape) -> Option<&Hall> {
     shape.parts().find_map(|p| match p {
         Part::Hall(h) => Some(h),
         _ => None,
@@ -209,6 +209,11 @@ pub(in crate::caves) struct Basin {
     level: f64,
     /// The most blocks the lake is deep below its surface.
     depth: f64,
+    /// How steeply its sides fall: blocks of depth per block in from its outline, as a share
+    /// of its width.
+    wall: f64,
+    /// An island rising out of the lake: its middle, radius and top above the surface.
+    island: Option<([f64; 2], f64, f64)>,
     seed: u64,
 }
 
@@ -233,6 +238,8 @@ impl Basin {
             lobes: Lobes::new(sub(seed, 6), 2, 5),
             level: 0.0,
             depth: (radii[1] * 0.25).clamp(3.0, 9.0),
+            wall: 0.6,
+            island: None,
             seed,
         };
         // The lake stands RIM below the lowest floor just outside its outline.
@@ -254,8 +261,26 @@ impl Basin {
         Some(basin)
     }
 
+    /// The basin sunk deeper: a share of its width, as clear water lakes are; the host's
+    /// cells of 8 blocks round off a little of a shallow bed.
+    pub(in crate::caves) fn deeper(mut self) -> Self {
+        self.depth = (self.radii[1] * 0.4).clamp(5.0, 12.0);
+        self.wall = 1.5;
+        self
+    }
+
+    /// The basin with an island rising 1–3 blocks out of the lake off its middle.
+    pub(in crate::caves) fn with_island(mut self) -> Self {
+        let s = sub(self.seed, 10);
+        let angle = TAU * unit(s, 1);
+        let (x, z) = self.at(angle, between(s, 2, 0.15, 0.45));
+        let radius = (self.radii[1] * between(s, 3, 0.15, 0.3)).max(3.0);
+        self.island = Some(([x, z], radius, between(s, 4, 1.0, 3.0)));
+        self
+    }
+
     /// The column at angle `t` and `rho` times the outline from its middle.
-    fn at(&self, t: f64, rho: f64) -> (f64, f64) {
+    pub(in crate::caves) fn at(&self, t: f64, rho: f64) -> (f64, f64) {
         let r = rho * (1.0 + 0.22 * self.lobes.at(t));
         let (u, v) = (r * self.radii[0] * t.cos(), r * self.radii[1] * t.sin());
         let (c, s) = self.turn;
@@ -280,7 +305,15 @@ impl Basin {
     fn bed(&self, x: f64, z: f64, rho: f64) -> f64 {
         let bowl = (1.0 - rho * rho).max(0.0).sqrt();
         let rough = 1.5 * noise2(sub(self.seed, 9), x, z, 11.0);
-        self.level - 1.0 - self.depth * bowl + rough
+        let bed = self.level - 1.0 - self.depth * bowl + rough;
+        let Some(([ix, iz], radius, top)) = self.island else {
+            return bed;
+        };
+        // A ragged mound: its outline warped, its top uneven.
+        let warp = 0.35 * radius * noise2(sub(self.seed, 11), x, z, 9.0);
+        let d = ((x - ix).hypot(z - iz) + warp) / radius;
+        let mound = self.level + top + noise2(sub(self.seed, 12), x, z, 5.0);
+        bed.max(mound - (self.depth + top + 2.0) * d * d)
     }
 
     /// A box holding its air.
@@ -302,7 +335,7 @@ impl Basin {
         if rho >= 1.0 {
             return ROCK;
         }
-        let edge = (1.0 - rho) * self.radii[1] * 0.6;
+        let edge = (1.0 - rho) * self.radii[1] * self.wall;
         (y - self.bed(x, z, rho))
             .min(self.level + 5.0 - y)
             .min(edge)
@@ -311,21 +344,47 @@ impl Basin {
     /// The lowest liquid block and the surface at `(x, z)`, inside its outline.
     pub(in crate::caves) fn pool(&self, x: f64, z: f64) -> Option<(f64, f64)> {
         let rho = self.rho(x, z);
-        (rho < 1.0).then(|| (self.bed(x, z, rho).ceil().min(self.level), self.level))
+        if rho >= 1.0 {
+            return None;
+        }
+        let bed = self.bed(x, z, rho).ceil();
+        // An island's ground stands out of the lake.
+        if self.island.is_some() && bed > self.level {
+            return None;
+        }
+        Some((bed.min(self.level), self.level))
     }
 }
 
-/// A hall holding a lava lake in a basin of its floor.
+/// A hall holding a lake of lava or water in a basin of its floor, water now and then fed by
+/// falls from the roof.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Lake {
     shape: Shape,
     basin: Basin,
+    lava: bool,
+    falls: Vec<Fall>,
 }
 
 impl Lake {
     /// A lake of lava in `shape`'s `basin`.
     pub(in crate::caves) fn lava(shape: Shape, basin: Basin) -> Self {
-        Self { shape, basin }
+        Self {
+            shape,
+            basin,
+            lava: true,
+            falls: Vec::new(),
+        }
+    }
+
+    /// A lake of water in `shape`'s `basin`, fed by `falls`.
+    pub(in crate::caves) fn water(shape: Shape, basin: Basin, falls: Vec<Fall>) -> Self {
+        Self {
+            shape,
+            basin,
+            lava: false,
+            falls,
+        }
     }
 }
 
@@ -363,6 +422,14 @@ impl CavernShape for Lake {
         self.basin
             .pool(x, z)
             .map(|(b, l)| (crate::to_f32(b), crate::to_f32(l)))
+    }
+
+    fn lava(&self) -> bool {
+        self.lava
+    }
+
+    fn falls(&self, out: &mut Vec<Fall>) {
+        out.extend_from_slice(&self.falls);
     }
 }
 

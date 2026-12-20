@@ -191,6 +191,56 @@ pub(crate) fn build(kind: Great, site: &Site, model: &dyn WorldModel) -> Option<
     Some(Shape::new(parts, openings))
 }
 
+/// The shape of `parts` on `model`, with where they open to the sky.
+pub(crate) fn shape(parts: Vec<Part>, model: &dyn WorldModel) -> Shape {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    let openings = openings(&parts, &probe);
+    Shape::new(parts, openings)
+}
+
+/// The ground at `(x, z)` of `model`: its height, whether a mouth may open on it, and the
+/// highest a cavern's ceiling may reach below it.
+pub(crate) fn ground(model: &dyn WorldModel, x: f64, z: f64) -> (f64, bool, f64) {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    let g = probe.at(x, z);
+    (
+        g.height,
+        g.dry() && g.height > probe.sea + 1.0,
+        g.ceiling_limit(),
+    )
+}
+
+/// Whether a surface river runs at `(x, z)` of `model`.
+pub(crate) fn river_at(model: &dyn WorldModel, x: f64, z: f64) -> bool {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    probe.at(x, z).river > 0.0
+}
+
+/// An approach from `(from, y)` (`start` blocks out from it) up to a walk-in mouth on dry land
+/// of `model`, as the great halls get.
+pub(crate) fn approach_on(
+    from: [f64; 2],
+    start: f64,
+    y: f64,
+    model: &dyn WorldModel,
+    seed: u64,
+) -> Option<Passage> {
+    let probe = Probe {
+        model,
+        sea: f64::from(model.sea_level()),
+    };
+    approach(from, start, y, &probe, seed)
+}
+
 /// Where `parts` open to the sky: passage ends at or above the ground, shafts reaching above
 /// it, funnels.
 fn openings(parts: &[Part], probe: &Probe<'_>) -> Vec<Opening> {
@@ -363,7 +413,8 @@ fn approach(from: [f64; 2], start: f64, y: f64, probe: &Probe<'_>, seed: u64) ->
         let angle = first + TAU * super::count(k) / super::count(DIRECTIONS);
         let (c, s) = (angle.cos(), angle.sin());
         let mut run = 0.0;
-        while run <= REACH {
+        // A direction reaching the surface no sooner than the best one cannot replace it.
+        while run <= REACH && best.is_none_or(|b| run < b.1) {
             let r = start + run;
             let g = probe.at(from[0] + r * c, from[1] + r * s);
             let floor = y + GRADE * run;
@@ -425,7 +476,7 @@ fn light_shaft(hall: &Hall, probe: &Probe<'_>, seed: u64) -> Option<Shaft> {
         Shaft::new(
             [x, z],
             [ceiling - 6.0, g.height + 8.0],
-            between(seed, 62, 3.0, 4.5),
+            between(seed, 62, 5.0, 7.0),
             0.0,
             sub(seed, 63),
         )

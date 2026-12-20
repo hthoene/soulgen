@@ -21,7 +21,7 @@ mod shaft;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use build::{Great, Site, build, build_hall};
+pub(crate) use build::{Great, Site, approach_on, build, build_hall, ground, river_at, shape};
 pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;

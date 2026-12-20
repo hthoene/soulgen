@@ -2579,7 +2579,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.underground_lakes.frequency`
 
@@ -3195,6 +3195,40 @@ Type `i32`, default `30`, range `1..=4096`.
 Largest size, in blocks.
 
 Type `i32`, default `60`, range `1..=4096`.
+
+### `caves.underground_rivers`
+
+Underground rivers (natural, highlight): galleries whose water steps down in small
+falls, banks to walk on; in karst now and then from a ponor to a resurgence; size:
+the length.
+
+Table (`KindOptions`).
+
+### `caves.underground_rivers.enabled`
+
+Whether the kind stands at all.
+
+Type `bool`, default `true`.
+
+### `caves.underground_rivers.frequency`
+
+How often it is drawn where it fits, relative to the other kinds of its tier: 2 twice
+as often as 1. What stands changes less: no kind stands in two neighbouring cells,
+and kinds that need rare ground (lakes, cenotes) stand only where they find it.
+
+Type `f64`, default `1.5`, range `0.0..=10.0`.
+
+### `caves.underground_rivers.min_size`
+
+Smallest size, in blocks (what is measured depends on the kind).
+
+Type `i32`, default `200`, range `1..=4096`.
+
+### `caves.underground_rivers.max_size`
+
+Largest size, in blocks.
+
+Type `i32`, default `800`, range `1..=4096`.
 
 ### `caves.dressing`
 

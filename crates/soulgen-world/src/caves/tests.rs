@@ -173,7 +173,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0xb958_ded3_469f_913e);
+    assert_golden("caverns", hash, 0xcfac_edb4_05dc_1a06);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))
@@ -209,7 +209,7 @@ fn kinds_vary_layers_fit_and_neighbours_differ() {
     for layer in [CaveLayer::Upper, CaveLayer::Deep, CaveLayer::Abyss] {
         assert!(layers.contains(&layer), "{layer:?}");
     }
-    // Candidates move up to a quarter cell to find room: compare cells two apart at most
+    // Candidates move up to half a cell to find room: compare cells two apart at most
     // loosely, direct neighbours of the candidates' own cells strictly through the plan.
     let plan_cells: Vec<((i32, i32), u16)> = caverns
         .iter()
@@ -227,7 +227,7 @@ fn kinds_vary_layers_fit_and_neighbours_differ() {
 /// The highlight cell whose candidate a cavern came from.
 fn cell_of(plan: &CavePlan, c: &Cavern) -> (i32, i32) {
     let mut candidates = Vec::new();
-    let r = 300;
+    let r = 600;
     plan.candidates([c.x - r, c.z - r, c.x + r, c.z + r], &mut candidates);
     candidates
         .iter()
@@ -253,25 +253,29 @@ fn caverns_keep_clear_of_underground_structures() {
         triangular: false,
     };
     let mut checked = 0;
+    let mut boxes = Vec::new();
     for s in &sited {
         let c = &s.cavern;
-        // The shape's box: passages and openings included.
-        let [x0, y0, z0, x1, _, z1] = s.shape.bounds();
-        if y0 - clearance > 10 {
-            continue;
-        }
-        let (rx, rz) = (c.x.div_euclid(16 * 34), c.z.div_euclid(16 * 34));
-        for dz in -2..=2 {
-            for dx in -2..=2 {
-                let (cx, cz) = trial.candidate(SEED.value(), rx + dx, rz + dz);
-                let (bx, bz) = (cx * 16 + 8, cz * 16 + 8);
-                let gap_x = (x0 - bx).max(bx - x1).max(0);
-                let gap_z = (z0 - bz).max(bz - z1).max(0);
-                assert!(
-                    gap_x.max(gap_z) > 116 + clearance,
-                    "{c:?} near the trial chamber candidate at chunk {cx}, {cz}"
-                );
-                checked += 1;
+        // Each part's box: the hall, each stretch of a passage.
+        boxes.clear();
+        s.shape.boxes(&mut boxes);
+        for &[x0, y0, z0, x1, _, z1] in &boxes {
+            if y0 - clearance > 10 {
+                continue;
+            }
+            let (rx, rz) = (c.x.div_euclid(16 * 34), c.z.div_euclid(16 * 34));
+            for dz in -2..=2 {
+                for dx in -2..=2 {
+                    let (cx, cz) = trial.candidate(SEED.value(), rx + dx, rz + dz);
+                    let (bx, bz) = (cx * 16 + 8, cz * 16 + 8);
+                    let gap_x = (x0 - bx).max(bx - x1).max(0);
+                    let gap_z = (z0 - bz).max(bz - z1).max(0);
+                    assert!(
+                        gap_x.max(gap_z) > 116 + clearance,
+                        "{c:?} near the trial chamber candidate at chunk {cx}, {cz}"
+                    );
+                    checked += 1;
+                }
             }
         }
     }

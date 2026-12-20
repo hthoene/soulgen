@@ -47,8 +47,9 @@ pub use provinces::ProvincesOptions;
 
 /// Kinds a candidate tries per spot.
 const TRIES: u64 = 3;
-/// Spots a highlight candidate tries: its own and others within a quarter cell.
-const SPOTS: u64 = 5;
+/// Spots a highlight candidate tries: its own and others within half a cell (trial chambers
+/// lie every 544 blocks in the depth of most caverns; the room between them is narrow).
+const SPOTS: u64 = 12;
 /// Spots a legendary candidate tries.
 const LEGENDARY_SPOTS: u64 = 16;
 /// Cells of the highlight tier kept.
@@ -160,10 +161,10 @@ soulgen_config::options! {
         pub great_halls: KindOptions = built(60, 160, 3.0);
         /// Chasms (natural, highlight): ragged rifts crossed by natural bridges; size: the
         /// length.
-        pub chasms: KindOptions = built(150, 500, 1.0);
+        pub chasms: KindOptions = built(150, 500, 2.0);
         /// Mountain halls (natural, highlight): halls inside high mountains with windows to
         /// the outside; size: the width.
-        pub mountain_halls: KindOptions = built(50, 120, 1.5);
+        pub mountain_halls: KindOptions = built(50, 120, 2.0);
         /// Underground lakes (natural, highlight): still lakes on cavern floors; size: the
         /// width.
         pub underground_lakes: KindOptions = KindOptions {
@@ -189,16 +190,16 @@ soulgen_config::options! {
         pub dripstone_cathedrals: KindOptions = kind(40, 100);
         /// Shafts (natural, highlight): vertical pits linking cave levels, light shafts from the
         /// surface; size: the depth.
-        pub shafts: KindOptions = built(20, 60, 1.0);
+        pub shafts: KindOptions = built(20, 60, 0.5);
         /// Karst galleries (natural, highlight): stacked levels of galleries in karst; size:
         /// the width.
-        pub karst_galleries: KindOptions = built(200, 440, 1.0);
+        pub karst_galleries: KindOptions = built(200, 440, 2.0);
         /// Walk-in cave mouths (natural, highlight): big entrances in hillsides and cliffs;
         /// size: the width of the mouth.
-        pub walk_in_mouths: KindOptions = built(8, 30, 1.5);
+        pub walk_in_mouths: KindOptions = built(8, 30, 0.6);
         /// Sinkholes (natural, highlight): collapsed funnels into an upper cave; size: the
         /// width.
-        pub sinkholes: KindOptions = built(30, 70, 1.0);
+        pub sinkholes: KindOptions = built(30, 70, 0.5);
         /// Sea caves (natural, highlight): caves in coastal cliffs at sea level; size: the
         /// length.
         pub sea_caves: KindOptions = built(30, 80, 1.0);
@@ -324,7 +325,7 @@ struct TierSet {
     /// Indices of its kinds in [`CavePlan::members`].
     members: Vec<usize>,
     spots: u64,
-    /// How far a candidate moves at most to find room, in blocks: a quarter of a cell.
+    /// How far a candidate moves at most to find room, in blocks: half a cell.
     shift: i32,
     /// How far a cavern's shape may reach from its cell's candidate.
     reach: i32,
@@ -396,7 +397,7 @@ impl CavePlan {
                 .unwrap_or(0);
             let t = grid.tier();
             let spill = if t.cluster > 0.0 { t.cluster_reach } else { 0 };
-            let shift = t.cell / 4;
+            let shift = t.cell / 2;
             Some(TierSet {
                 tier,
                 grid,

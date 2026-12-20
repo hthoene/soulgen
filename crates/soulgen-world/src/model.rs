@@ -26,6 +26,7 @@ use crate::fantasy::FantasyConfig;
 use crate::hydrology::{Drainage, LakesConfig, RiversConfig};
 use crate::landforms::{Landforms, LandformsConfig};
 use crate::sites::{Near, Sites, SitesConfig};
+use crate::terrain::LatticeTiles;
 use crate::wonders::{Nearby, ShapedWonders, WondersConfig};
 use crate::{climate, continents};
 
@@ -76,6 +77,7 @@ pub struct Model {
     cave_depth: CaveDepth,
     cave_character: Option<CaveCharacter>,
     shaped: Option<Arc<ShapedWonders>>,
+    lattice: LatticeTiles,
 }
 
 impl Model {
@@ -126,6 +128,7 @@ impl Model {
             sculpts: Sculpts::default(),
             cave_depth: CaveDepth::new(seed, sea_level),
             cave_character: CaveCharacter::new(&caves, seed, MIN_Y),
+            lattice: LatticeTiles::new(),
         })
     }
 
@@ -133,7 +136,13 @@ impl Model {
     #[must_use]
     pub fn with_sculpts(mut self, sculpts: Sculpts) -> Self {
         self.sculpts = sculpts;
+        self.lattice = LatticeTiles::new();
         self
+    }
+
+    /// The lattice points of the terrain, shared by all threads.
+    pub(crate) fn lattice(&self) -> &LatticeTiles {
+        &self.lattice
     }
 
     /// The sculpts: 3D shapes the terrain adds to its density.

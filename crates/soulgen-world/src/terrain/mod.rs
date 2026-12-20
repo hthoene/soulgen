@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use soulgen_core::density::{Density, Grid, Role};
-use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
+use soulgen_core::field::Field;
 use soulgen_core::role::Bounds;
 use soulgen_core::scratch::{ColumnOwner, LATTICE_FIELDS, LatticeCache, with_scratch};
 use soulgen_core::sculpt::Placed;
@@ -29,10 +29,12 @@ use crate::model::Model;
 
 mod caves;
 mod faces;
+mod lattice;
 mod water;
 
 pub use faces::CliffFacesOptions;
 pub(crate) use faces::Faces;
+pub(crate) use lattice::LatticeTiles;
 pub(crate) use water::{WaterHook, WaterSeal};
 
 /// The column fields the density functions and the water hook read, in cache order (at most
@@ -355,50 +357,16 @@ fn columns_of(grid: &Grid) -> Bounds {
     }
 }
 
-/// Computes the [`FIELDS`] of lattice point `at` (in lattice units) and [`SCULPTED`].
+/// Computes the [`FIELDS`] of lattice point `at` (in lattice units) and [`SCULPTED`]: from
+/// the world's shared lattice tiles ([`lattice`]).
 fn fill(model: &Model, at: [i32; 2], values: &mut [f32; LATTICE_FIELDS]) {
-    let mut sample = [ColumnSample::default()];
-    model.sample(
-        &[at.map(|c| c << LATTICE_SHIFT)],
-        FieldSet::of(&FIELDS),
-        &mut sample,
-    );
-    for (o, field) in values.iter_mut().zip(FIELDS) {
-        *o = sample[0].get(field);
-    }
-    let [x, z] = at.map(|c| f64::from(c << LATTICE_SHIFT));
-    values[CAVE_LEVEL] = model.cave_level(x, z, values[HEIGHT]);
-    if let Some(character) = model.cave_character() {
-        let (modulation, biome) =
-            character.at(model, at[0] << LATTICE_SHIFT, at[1] << LATTICE_SHIFT);
-        values[CAVE_BIOME] = if character.has_biomes() {
-            values[CAVE_LEVEL] = character.level(
-                biome,
-                at.map(|c| c << LATTICE_SHIFT),
-                values[HEIGHT],
-                values[CAVE_LEVEL],
-            );
-            biome.index()
-        } else {
-            -1.0
-        };
-        values[MODULATION..MODULATION + 6].copy_from_slice(&modulation);
-    }
-    let sculpts = model.sculpts();
-    if !sculpts.is_empty() {
-        let cell = Bounds {
-            x0: x,
-            z0: z,
-            x1: x + f64::from(LATTICE),
-            z1: z + f64::from(LATTICE),
-        };
-        values[SCULPTED] = f32::from(u8::from(sculpts.reach(cell, model)));
-    }
+    model.lattice().point(model, at, values);
 }
 
 #[cfg(test)]
 mod tests {
     use soulgen_config::DEFAULT_PRESET;
+    use soulgen_core::field::WorldModel;
     use soulgen_core::seed::WorldSeed;
 
     use super::*;

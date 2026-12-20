@@ -705,7 +705,7 @@ fn walk_rows(r: &mut Rows, m: &Measured<'_>) {
     }
 
     let s = m.spills;
-    r.table("Spill scan: water next to air beside or below it");
+    r.table("Spill scan: water next to air beside or below it (cover blocks do not count as air)");
     r.add(
         "spilling water blocks below ground, per km²",
         format!("{:.1}", per_km2(s.under, g)),

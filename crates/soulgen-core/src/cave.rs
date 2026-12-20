@@ -229,6 +229,21 @@ pub trait CavernShape: Send + Sync + fmt::Debug {
     fn span(&self, _x: f64, _z: f64) -> Option<(f32, f32)> {
         None
     }
+    /// Adds where it opens to the sky (light shafts, mouths, sinkholes) to `out`.
+    fn openings(&self, _out: &mut Vec<Opening>) {}
+}
+
+/// Where a cavern opens to the sky: a light shaft, a mouth, a sinkhole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opening {
+    /// Block X of its middle.
+    pub x: i32,
+    /// Block Z of its middle.
+    pub z: i32,
+    /// Its radius in blocks.
+    pub radius: i32,
+    /// Block Y of the ground at its middle.
+    pub y: i32,
 }
 
 /// A cavern whose kind has no shape yet: its box only, carving nothing.

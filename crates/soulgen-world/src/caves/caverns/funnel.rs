@@ -35,6 +35,16 @@ impl Funnel {
         }
     }
 
+    /// The column of its middle.
+    pub(crate) fn centre(&self) -> [f64; 2] {
+        self.centre
+    }
+
+    /// Y of the ground at its rim.
+    pub(crate) fn rim(&self) -> f64 {
+        self.rim
+    }
+
     /// Its radius at the rim.
     pub(crate) fn radius(&self) -> f64 {
         self.radius

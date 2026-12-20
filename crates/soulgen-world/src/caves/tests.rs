@@ -165,7 +165,7 @@ fn same_seed_same_caves_in_any_order_and_goldens() {
                     | u64::from(c.size.unsigned_abs()),
             )
     });
-    assert_golden("caverns", hash, 0x79dd_ee09_3c1e_c376);
+    assert_golden("caverns", hash, 0x2be2_9114_e6e7_9397);
     let provinces = hash_area((-9000, 4000), 8192, 64, |x, z| {
         let mix = a.province(&Stub, x, z);
         f64::from(mix.dominant() as u8) + f64::from(mix.weight(Character::Quiet))
@@ -236,7 +236,8 @@ fn caverns_keep_clear_of_underground_structures() {
     let config = all_on();
     let plan = plan(&config);
     let clearance = config.structure_clearance_blocks;
-    let caverns = caves_in(&plan, [-12000, -12000, 12000, 12000]);
+    let mut sited = Vec::new();
+    plan.caves_in(&Stub, [-12000, -12000, 12000, 12000], &mut sited);
     let trial = crate::sites::Spread {
         spacing: 34,
         limit: 22,
@@ -244,8 +245,10 @@ fn caverns_keep_clear_of_underground_structures() {
         triangular: false,
     };
     let mut checked = 0;
-    for c in &caverns {
-        let [x0, y0, z0, x1, _, z1] = c.bounds();
+    for s in &sited {
+        let c = &s.cavern;
+        // The shape's box: passages and openings included.
+        let [x0, y0, z0, x1, _, z1] = s.shape.bounds();
         if y0 - clearance > 10 {
             continue;
         }
@@ -266,7 +269,7 @@ fn caverns_keep_clear_of_underground_structures() {
     }
     assert!(checked > 100, "{checked}");
     // Deep and abyss caverns still find room between them.
-    assert!(caverns.iter().any(|c| c.layer == CaveLayer::Abyss));
+    assert!(sited.iter().any(|s| s.cavern.layer == CaveLayer::Abyss));
 }
 
 /// Provinces of several characters, blending only in narrow bands along their borders.

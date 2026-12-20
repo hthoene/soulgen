@@ -51,6 +51,21 @@ impl Shaft {
         }
     }
 
+    /// The column of its axis.
+    pub(crate) fn axis(&self) -> [f64; 2] {
+        self.axis
+    }
+
+    /// Y of its top.
+    pub(crate) fn top(&self) -> f64 {
+        self.top
+    }
+
+    /// Its radius before its lobes.
+    pub(crate) fn radius(&self) -> f64 {
+        self.radius
+    }
+
     /// The ledge's width at radius `r`: what leaves the core open.
     fn ledge(r: f64) -> f64 {
         (0.5 * r).min(r - CORE).max(0.0)

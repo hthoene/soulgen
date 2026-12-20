@@ -10,6 +10,7 @@
 
 use std::f64::consts::{PI, TAU};
 
+use soulgen_core::cave::Opening;
 use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 
 use super::passage::Waypoint;
@@ -145,7 +146,47 @@ pub(crate) fn build(kind: Great, site: &Site, model: &dyn WorldModel) -> Option<
         Great::Sinkhole => sinkhole(site, &probe)?,
         Great::SeaCave => sea_cave(site, &probe)?,
     };
-    Some(Shape::new(parts))
+    let openings = openings(&parts, &probe);
+    Some(Shape::new(parts, openings))
+}
+
+/// Where `parts` open to the sky: passage ends at or above the ground, shafts reaching above
+/// it, funnels.
+fn openings(parts: &[Part], probe: &Probe<'_>) -> Vec<Opening> {
+    let mut out = Vec::new();
+    let mut add = |x: f64, z: f64, radius: f64, y: f64| {
+        out.push(Opening {
+            x: block(x),
+            z: block(z),
+            radius: block(radius.max(1.0)),
+            y: block(y),
+        });
+    };
+    for part in parts {
+        match part {
+            Part::Passage(p) => {
+                for end in [p.points().first(), p.points().last()].into_iter().flatten() {
+                    let g = probe.at(end[0], end[2]);
+                    if g.height <= end[1] + end[4] {
+                        add(end[0], end[2], end[3], g.height);
+                    }
+                }
+            }
+            Part::Shaft(s) => {
+                let [x, z] = s.axis();
+                let g = probe.at(x, z);
+                if s.top() > g.height {
+                    add(x, z, s.radius(), g.height);
+                }
+            }
+            Part::Funnel(f) => {
+                let [x, z] = f.centre();
+                add(x, z, f.radius(), f.rim());
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// A great hall with its approach and, now and then, a light shaft; a mountain hall with
@@ -566,6 +607,6 @@ fn angle_between(a: f64, b: f64) -> f64 {
     clippy::cast_possible_truncation,
     reason = "clamped to the world's coordinates, far inside i32"
 )]
-fn block(v: f64) -> i32 {
+pub(super) fn block(v: f64) -> i32 {
     v.floor().clamp(-3.0e7, 3.0e7) as i32
 }

@@ -14,6 +14,7 @@ mod chasm;
 mod funnel;
 mod galleries;
 mod hall;
+mod kinds;
 mod passage;
 mod shaft;
 
@@ -25,9 +26,14 @@ pub(crate) use chasm::Chasm;
 pub(crate) use funnel::Funnel;
 pub(crate) use galleries::Galleries;
 pub(crate) use hall::{Hall, HallVariant};
+pub(in crate::caves) use kinds::{
+    CHASMS, GREAT_HALLS, KARST_GALLERIES, MOUNTAIN_HALLS, SEA_CAVES, SHAFTS, SINKHOLES,
+    WALK_IN_MOUTHS,
+};
 pub(crate) use passage::Passage;
 pub(crate) use shaft::Shaft;
 
+use soulgen_core::cave::Opening;
 use soulgen_noise::hash::{self, mix64};
 use soulgen_noise::{gradient2, gradient3};
 
@@ -140,11 +146,12 @@ impl Part {
 pub(crate) struct Shape {
     parts: Vec<(Box3, Part)>,
     bounds: Box3,
+    openings: Vec<Opening>,
 }
 
 impl Shape {
-    /// The shape of `parts`.
-    pub(crate) fn new(parts: Vec<Part>) -> Self {
+    /// The shape of `parts`, opening to the sky at `openings`.
+    pub(crate) fn new(parts: Vec<Part>, openings: Vec<Opening>) -> Self {
         let mut bounds: Option<Box3> = None;
         let parts: Vec<(Box3, Part)> = parts
             .into_iter()
@@ -157,7 +164,13 @@ impl Shape {
         Self {
             parts,
             bounds: bounds.unwrap_or_default(),
+            openings,
         }
+    }
+
+    /// Where it opens to the sky.
+    pub(crate) fn openings(&self) -> &[Opening] {
+        &self.openings
     }
 
     /// A box holding all its air.

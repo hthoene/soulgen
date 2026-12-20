@@ -264,7 +264,7 @@ fn shapes_join_their_parts_by_air() {
             vec![[100.0, -8.0, -40.0, 4.0, 8.0], [100.0, 20.0, -150.0, 6.0, 10.0]],
             1,
         )),
-    ]);
+    ], Vec::new());
     assert!(shape.depth([100.0, 0.0, -40.0]) > 0.0);
     assert!(shape.depth([100.0, 15.0, -130.0]) > 0.0);
     assert_eq!(shape.depth([1000.0, 0.0, 0.0]), ROCK);

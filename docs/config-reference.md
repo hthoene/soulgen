@@ -2435,7 +2435,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.great_halls.frequency`
 
@@ -2468,7 +2468,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.chasms.frequency`
 
@@ -2476,7 +2476,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.chasms.min_size`
 
@@ -2501,7 +2501,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.mountain_halls.frequency`
 
@@ -2509,7 +2509,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.mountain_halls.min_size`
 
@@ -2734,7 +2734,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.shafts.frequency`
 
@@ -2742,7 +2742,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `0.5`, range `0.0..=10.0`.
 
 ### `caves.shafts.min_size`
 
@@ -2767,7 +2767,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.karst_galleries.frequency`
 
@@ -2775,7 +2775,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `2.0`, range `0.0..=10.0`.
 
 ### `caves.karst_galleries.min_size`
 
@@ -2800,7 +2800,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.walk_in_mouths.frequency`
 
@@ -2808,7 +2808,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `0.6`, range `0.0..=10.0`.
 
 ### `caves.walk_in_mouths.min_size`
 
@@ -2833,7 +2833,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.sinkholes.frequency`
 
@@ -2841,7 +2841,7 @@ How often it is drawn where it fits, relative to the other kinds of its tier: 2 
 as often as 1. What stands changes less: no kind stands in two neighbouring cells,
 and kinds that need rare ground (lakes, cenotes) stand only where they find it.
 
-Type `f64`, default `1.0`, range `0.0..=10.0`.
+Type `f64`, default `0.5`, range `0.0..=10.0`.
 
 ### `caves.sinkholes.min_size`
 
@@ -2866,7 +2866,7 @@ Table (`KindOptions`).
 
 Whether the kind stands at all.
 
-Type `bool`, default `false`.
+Type `bool`, default `true`.
 
 ### `caves.sea_caves.frequency`
 

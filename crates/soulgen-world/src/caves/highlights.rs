@@ -324,10 +324,12 @@ pub(crate) struct Lake {
 
 impl CavernShape for Lake {
     fn bounds(&self) -> [i32; 6] {
-        let b = self.shape.bounds().union(&self.basin.bounds());
-        let lo = b.min.map(|v| block(v.floor()));
-        let hi = b.max.map(|v| block(v.ceil()));
-        [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
+        blocks(&self.shape.bounds().union(&self.basin.bounds()))
+    }
+
+    fn boxes(&self, out: &mut Vec<[i32; 6]>) {
+        out.extend(self.shape.boxes().map(|b| blocks(&b)));
+        out.push(blocks(&self.basin.bounds()));
     }
 
     fn carve(&self, x: f64, y: f64, z: f64) -> f32 {
@@ -364,4 +366,11 @@ impl CavernShape for Lake {
 )]
 fn block(v: f64) -> i32 {
     v as i32
+}
+
+/// The blocks of `b`: `[x0, y0, z0, x1, y1, z1]`, inclusive.
+fn blocks(b: &Box3) -> [i32; 6] {
+    let lo = b.min.map(|v| block(v.floor()));
+    let hi = b.max.map(|v| block(v.ceil()));
+    [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]
 }

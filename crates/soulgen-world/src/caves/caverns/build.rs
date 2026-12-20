@@ -15,8 +15,8 @@ use soulgen_core::field::{ColumnSample, Field, FieldSet, WorldModel};
 
 use super::passage::Waypoint;
 use super::{
-    Chasm, Funnel, Galleries, Hall, HallVariant, Part, Passage, Shaft, Shape, between, sub,
-    unit, whole,
+    Chasm, Funnel, Galleries, Hall, HallVariant, Part, Passage, Shaft, Shape, between, sub, unit,
+    whole,
 };
 
 /// The steepest grade of an approach: walkable without jumping.
@@ -35,7 +35,8 @@ const DEEPEST: f64 = 115.0;
 /// Directions tried for an approach, a window or a sea cave.
 const DIRECTIONS: usize = 12;
 /// The fields builders read.
-const FIELDS: FieldSet = FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River, Field::Site]);
+const FIELDS: FieldSet =
+    FieldSet::of(&[Field::Height, Field::WaterLevel, Field::River, Field::Site]);
 
 /// The kinds of great caverns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +166,10 @@ fn openings(parts: &[Part], probe: &Probe<'_>) -> Vec<Opening> {
     for part in parts {
         match part {
             Part::Passage(p) => {
-                for end in [p.points().first(), p.points().last()].into_iter().flatten() {
+                for end in [p.points().first(), p.points().last()]
+                    .into_iter()
+                    .flatten()
+                {
                     let g = probe.at(end[0], end[2]);
                     if g.height <= end[1] + end[4] {
                         add(end[0], end[2], end[3], g.height);
@@ -235,7 +239,14 @@ fn hall(
         2 => HallVariant::Bridge,
         _ => HallVariant::Terraced,
     });
-    let hall = Hall::new([site.x, site.z], floor, size, height, variant, sub(seed, 42));
+    let hall = Hall::new(
+        [site.x, site.z],
+        floor,
+        size,
+        height,
+        variant,
+        sub(seed, 42),
+    );
     let mut parts = Vec::with_capacity(6);
     if mountain {
         let windows = windows(&hall, probe, seed);
@@ -369,8 +380,20 @@ fn windows(hall: &Hall, probe: &Probe<'_>, seed: u64) -> Vec<Passage> {
                     let tall = between(ws, 2, 8.0, 15.0);
                     out.push(Passage::new(
                         vec![
-                            [cx + start * 0.5 * c, floor, cz + start * 0.5 * s, half, tall],
-                            [cx + (r + 8.0) * c, floor + 1.0, cz + (r + 8.0) * s, half * 1.3, tall],
+                            [
+                                cx + start * 0.5 * c,
+                                floor,
+                                cz + start * 0.5 * s,
+                                half,
+                                tall,
+                            ],
+                            [
+                                cx + (r + 8.0) * c,
+                                floor + 1.0,
+                                cz + (r + 8.0) * s,
+                                half * 1.3,
+                                tall,
+                            ],
                         ],
                         ws,
                     ));
@@ -419,7 +442,14 @@ fn chasm(site: &Site, probe: &Probe<'_>) -> Option<Vec<Part>> {
     if top - depth < probe.sea - 120.0 {
         return None;
     }
-    let chasm = Chasm::new(start, angle, [length, width, depth], top, sky, sub(seed, 84));
+    let chasm = Chasm::new(
+        start,
+        angle,
+        [length, width, depth],
+        top,
+        sky,
+        sub(seed, 84),
+    );
     let mut parts = Vec::with_capacity(2);
     if !gorge {
         let end = chasm.end(if unit(seed, 85) < 0.5 { 0.0 } else { 1.0 });
@@ -604,7 +634,13 @@ fn sea_cave(site: &Site, probe: &Probe<'_>) -> Option<Vec<Part>> {
         let half = between(seed, 132, 3.5, 7.0);
         let tall = between(seed, 133, 8.0, 14.0);
         let at = |d: f64, floor: f64, w: f64| -> Waypoint {
-            [site.x + (coast - d) * c, floor, site.z + (coast - d) * s, w, tall]
+            [
+                site.x + (coast - d) * c,
+                floor,
+                site.z + (coast - d) * s,
+                w,
+                tall,
+            ]
         };
         let back = if through { sea - 3.0 } else { sea + 1.0 };
         let points = vec![

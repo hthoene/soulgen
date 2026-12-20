@@ -71,7 +71,6 @@ impl Box3 {
             max: [0, 1, 2].map(|a| self.max[a].max(other.max[a])),
         }
     }
-
 }
 
 /// One part of a cavern.
@@ -186,7 +185,6 @@ impl Shape {
     }
 
     /// Its parts.
-    #[cfg(test)]
     pub(crate) fn parts(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().map(|(_, p)| p)
     }

@@ -107,7 +107,10 @@ fn defaults_are_valid_and_plan_provinces_and_the_built_caverns() {
     let on = |name: &str| config.kinds().any(|(k, o)| k.name() == name && o.enabled);
     assert!(on("great_halls") && on("sea_caves") && !on("underground_lakes"));
     for c in caves_in(&plan, [-5000, -5000, 5000, 5000]) {
-        assert!(CavePlan::kind(c.kind).is_some_and(|k| on(k.name())), "{c:?}");
+        assert!(
+            CavePlan::kind(c.kind).is_some_and(|k| on(k.name())),
+            "{c:?}"
+        );
     }
     let mix = plan.province(&Stub, 100, 200);
     assert!((mix.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4);

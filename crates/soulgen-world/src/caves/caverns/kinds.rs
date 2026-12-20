@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use soulgen_core::cave::{CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Opening, ProvinceMix};
+use soulgen_core::cave::{
+    CaveKind, CaveLayer, CaveTier, Cavern, CavernShape, Opening, ProvinceMix,
+};
 use soulgen_core::field::{ColumnSample, WorldModel};
 
 use super::{Great, Shape, Site, build};

@@ -46,7 +46,14 @@ fn closed_in_box(part: &Part) {
 fn shapes_are_pure_functions() {
     let parts = [
         Part::Hall(hall(HallVariant::Bridge, 5)),
-        Part::Chasm(Chasm::new([0.0, 0.0], 0.7, [300.0, 14.0, 70.0], 20.0, None, 9)),
+        Part::Chasm(Chasm::new(
+            [0.0, 0.0],
+            0.7,
+            [300.0, 14.0, 70.0],
+            20.0,
+            None,
+            9,
+        )),
         Part::Shaft(Shaft::new([0.0, 0.0], [-20.0, 30.0], 7.0, 15.0, 3)),
         Part::Galleries(Galleries::new([0.0, 0.0], 150.0, [0.0, 20.0], 3, 4)),
     ];
@@ -102,13 +109,19 @@ fn hall_floors_step_at_most_a_few_blocks() {
             let angle = std::f64::consts::TAU * count(k) / 16.0;
             let mut last: Option<f64> = None;
             for i in -80..=80 {
-                let (x, z) = (cx + f64::from(i) * angle.cos(), cz + f64::from(i) * angle.sin());
+                let (x, z) = (
+                    cx + f64::from(i) * angle.cos(),
+                    cz + f64::from(i) * angle.sin(),
+                );
                 let Some((floor, _)) = h.span(x, z) else {
                     last = None;
                     continue;
                 };
                 if let Some(l) = last {
-                    assert!((floor - l).abs() <= hall::TERRACE_STEP + 2.0, "{seed} {k} {i} {l} {floor}");
+                    assert!(
+                        (floor - l).abs() <= hall::TERRACE_STEP + 2.0,
+                        "{seed} {k} {i} {l} {floor}"
+                    );
                 }
                 last = Some(floor);
             }
@@ -258,13 +271,19 @@ fn galleries_stack_their_levels() {
 
 #[test]
 fn shapes_join_their_parts_by_air() {
-    let shape = Shape::new(vec![
-        Part::Hall(hall(HallVariant::Plain, 1)),
-        Part::Passage(Passage::new(
-            vec![[100.0, -8.0, -40.0, 4.0, 8.0], [100.0, 20.0, -150.0, 6.0, 10.0]],
-            1,
-        )),
-    ], Vec::new());
+    let shape = Shape::new(
+        vec![
+            Part::Hall(hall(HallVariant::Plain, 1)),
+            Part::Passage(Passage::new(
+                vec![
+                    [100.0, -8.0, -40.0, 4.0, 8.0],
+                    [100.0, 20.0, -150.0, 6.0, 10.0],
+                ],
+                1,
+            )),
+        ],
+        Vec::new(),
+    );
     assert!(shape.depth([100.0, 0.0, -40.0]) > 0.0);
     assert!(shape.depth([100.0, 15.0, -130.0]) > 0.0);
     assert_eq!(shape.depth([1000.0, 0.0, 0.0]), ROCK);
@@ -295,13 +314,21 @@ impl soulgen_core::field::WorldModel for Hills {
         for (p, o) in positions.iter().zip(out.iter_mut()) {
             let (x, z) = (f64::from(p[0]), f64::from(p[1]));
             let peak = (160.0 - 0.9 * (x - 1500.0).hypot(z)).max(0.0);
-            let cliff = if x < 0.0 { -15.0 } else { 25.0 * (x / 6.0).min(1.0) };
+            let cliff = if x < 0.0 {
+                -15.0
+            } else {
+                25.0 * (x / 6.0).min(1.0)
+            };
             let h = 50.0 + 0.12 * x + 18.0 * (x / 70.0).sin() * (z / 90.0).cos() + peak + cliff;
             let river = (1.0 - (z - 400.0).abs() / 20.0).max(0.0);
             o.height = crate::to_f32(if river > 0.0 { h.min(66.0) } else { h });
             o.water_level = if river > 0.0 { o.height + 2.0 } else { 63.0 };
             o.river = crate::to_f32(river);
-            o.site = if (x - 600.0).hypot(z + 400.0) < 60.0 { 1.0 } else { 0.0 };
+            o.site = if (x - 600.0).hypot(z + 400.0) < 60.0 {
+                1.0
+            } else {
+                0.0
+            };
         }
     }
 }
@@ -311,7 +338,13 @@ fn small(v: u64) -> f64 {
 }
 
 fn site(x: f64, z: f64, y: f64, size: f64, seed: u64) -> Site {
-    Site { x, z, y, size, seed }
+    Site {
+        x,
+        z,
+        y,
+        size,
+        seed,
+    }
 }
 
 /// Every passage of `shape` climbs at a walkable grade, and its last point opens on dry land.

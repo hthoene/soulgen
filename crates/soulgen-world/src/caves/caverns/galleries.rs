@@ -100,7 +100,9 @@ impl Galleries {
             let half = self.half_width * fade * (1.0 + 1.2 * collapse);
             let middle = floor + TUBE;
             let tube = (half - dist).min(TUBE - (y - middle).abs());
-            let slot = (0.55 * half - dist).min(y - (floor - SLOT)).min(floor + 1.0 - y);
+            let slot = (0.55 * half - dist)
+                .min(y - (floor - SLOT))
+                .min(floor + 1.0 - y);
             best = best.max(tube).max(slot);
             // Where this level crosses the one below, or a hall collapsed, a shaft joins them.
             if let Some(low) = below {

@@ -22,7 +22,7 @@ soulgen-world = { path = "crates/soulgen-world" }
 # The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md). From
 # Soulshale's `dev` branch until a Soulshale release has the plugin API SoulGen needs
 # (`soulshale.slots` 1.12, after 0.1.0-beta.34).
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "dev" }
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "soulgen-cave-api" }
 # Configuration files (TOML) into typed structs, and pinned configurations written back.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }

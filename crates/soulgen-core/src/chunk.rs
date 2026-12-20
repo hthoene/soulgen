@@ -24,8 +24,8 @@ pub struct ChunkData<'a> {
     /// Absolute positions marked for post-processing ([`Self::mark`]); the host is told after
     /// the hook ran.
     pub marks: &'a mut Vec<[i32; 3]>,
-    /// The boxes of the structure pieces that reach the area in the populate step (empty in
-    /// the others): where the host places structures, also in chunks it places them in later.
+    /// The boxes of the structure pieces that reach the area: where the host places
+    /// structures, also in chunks it places them in later (in every step but the biomes).
     pub structures: &'a [Extent],
 }
 

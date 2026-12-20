@@ -3,7 +3,7 @@
 //! ```text
 //! soulgen-render maps    <world> [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only surface,biomes,height] [--out DIR]
 //! soulgen-render section <world> --from X,Z --to X,Z [--ymin Y] [--ymax Y] [--zoom N] [--out FILE]
-//! soulgen-render caves   <world>... [--area X0,Z0,X1,Z1 | --center X,Z | --size W[,D]] [--slice Y,...] [--walks N] [--seed N] [--out DIR]
+//! soulgen-render caves   <world>... [--area X0,Z0,X1,Z1 | --center X,Z | --size W[,D]] [--slice Y,...] [--walks N] [--seed N] [--set representative [--level-seed S]] [--out DIR]
 //! soulgen-render iso     <world> [--center X,Z] [--size W[,D]] [--zoom N] [--rotate 0-3] [--ymin Y] [--ymax Y] [--out FILE]
 //! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
 //! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
@@ -64,6 +64,15 @@ USAGE:
       DIR/caves-<label>-y<Y>.png. Each world is [LABEL=]PATH[@X,Z]: @X,Z centres an area of
       --size (default 1024) there; a world labelled vanilla is the base of the ratios. About
       0.4 GB of memory per km² (one byte per block).
+      Cave space is what lies below each column's highest terrain block, except open sky
+      under overhangs, arches and floating islands (blocks from which 2 of the 8 horizontal
+      directions see open sky within 64 blocks); cave air and cave water count apart.
+      --set representative [--level-seed S] [--preset NAME] [--config FILE]: instead of all
+      that, the cave volume of every world on the 18 areas of 512 × 512 blocks that tuning
+      measures (scripts/cave-census.sh generates them), as DIR/caves-set.md: cave air, water
+      and both per area, per cave province (each 128-block tile by the province at its centre
+      in SoulGen's model of level seed S, default soulgen) and as the world's mean weighted
+      by each province's land share, plus the tiles' spread of room and hall air.
   soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
                          [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]]
                          [--vanilla DIR] [--out DIR]

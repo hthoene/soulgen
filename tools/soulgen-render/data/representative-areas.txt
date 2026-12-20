@@ -1,0 +1,22 @@
+# The representative set of the cave census (soulgen-render caves --set representative,
+# scripts/cave-census.sh): centres of areas of 512 x 512 blocks at level seed soulgen.
+# A: one area per cave province (#100); B: a second, independent area of each of the same
+# provinces (#115).
+A1 1536 -4608
+A2 2560 -3584
+A3 512 -3584
+A4 512 -2560
+A5 4608 -1536
+A6 5632 -3584
+A7 3584 -8704
+A8 10752 -3584
+A9 5632 10752
+B1 0 6144
+B2 4096 4096
+B3 4096 6144
+B4 6144 0
+B5 4096 2048
+B6 8192 2048
+B7 8192 4096
+B8 12288 6144
+B9 -4096 2048

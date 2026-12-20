@@ -11,40 +11,76 @@ use super::blocks::{DOWN, FACES, UP};
 use super::{Paint, chance};
 use crate::caves::Sited;
 
-/// Blocks above and below a column's span still dressed: where the real floor and ceiling lie
-/// off the shape's.
-const SLACK: i32 = 4;
+/// Blocks below a column's span and above it still dressed: the host samples the shape on
+/// cells 8 blocks high, and its own caves cut the floor here and there.
+const BELOW: i32 = 10;
+const ABOVE: i32 = 6;
+/// How far beside a column the span of a wall's foot is looked for.
+const SIDE: f64 = 4.0;
+/// How far outside the cavern's planned air a block is still dressed as part of it.
+const REACH: f32 = 5.0;
 /// The most spires a crystal cavern grows.
 const SPIRES: u64 = 28;
 
-/// The span of `sited`'s main space at `(x, z)` in whole blocks, with [`SLACK`].
+/// The blocks dressed in column `(x, z)` of `sited`'s main space: its span (or that of a
+/// column beside it, under the walls), widened by [`BELOW`] and [`ABOVE`].
 fn span(sited: &Sited, x: i32, z: i32) -> Option<(i32, i32)> {
-    let (f, c) = sited.shape.span(f64::from(x), f64::from(z))?;
-    Some((whole(f64::from(f)) - SLACK, whole(f64::from(c)) + SLACK))
+    let at = |dx: f64, dz: f64| sited.shape.span(f64::from(x) + dx, f64::from(z) + dz);
+    let (f, c) = at(0.0, 0.0).or_else(|| {
+        [(SIDE, 0.0), (-SIDE, 0.0), (0.0, SIDE), (0.0, -SIDE)]
+            .into_iter()
+            .find_map(|(dx, dz)| at(dx, dz))
+    })?;
+    Some((whole(f64::from(f)) - BELOW, whole(f64::from(c)) + ABOVE))
 }
 
-/// Calls `f` with every column of the chunk in `sited`'s main space and its span.
-fn columns(p: &Paint<'_, '_>, sited: &Sited, mut f: impl FnMut(i32, i32, (i32, i32))) {
-    let [x0, z0, x1, z1] = p.own;
-    let [bx0, _, bz0, bx1, _, bz1] = sited.shape.bounds();
-    for z in z0.max(bz0)..=z1.min(bz1) {
-        for x in x0.max(bx0)..=x1.min(bx1) {
-            if let Some(s) = span(sited, x, z) {
-                f(x, z, s);
+/// Whether `(x, y, z)` lies near enough to `sited`'s planned air to be dressed as its part.
+fn inside(sited: &Sited, x: i32, y: i32, z: i32) -> bool {
+    sited.shape.carve(f64::from(x), f64::from(y), f64::from(z)) < REACH
+}
+
+/// A column and the lowest and highest block dressed there.
+type Cell = (i32, i32, (i32, i32));
+
+thread_local! {
+    /// The columns of a chunk in a cavern and their spans.
+    static CELLS: std::cell::RefCell<Vec<Cell>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Calls `f` with every column of the chunk in `sited`'s main space and the blocks dressed
+/// there.
+fn columns(
+    p: &mut Paint<'_, '_>,
+    sited: &Sited,
+    mut f: impl FnMut(&mut Paint<'_, '_>, i32, i32, (i32, i32)),
+) {
+    CELLS.with_borrow_mut(|cells| {
+        cells.clear();
+        let [x0, z0, x1, z1] = p.own;
+        let [bx0, _, bz0, bx1, _, bz1] = sited.shape.bounds();
+        for z in z0.max(bz0)..=z1.min(bz1) {
+            for x in x0.max(bx0)..=x1.min(bx1) {
+                if let Some(s) = span(sited, x, z) {
+                    cells.push((x, z, s));
+                }
             }
         }
-    }
+        for &(x, z, s) in cells.iter() {
+            f(p, x, z, s);
+        }
+    });
 }
 
 /// A crystal cavern: patches of amethyst, calcite and smooth basalt on every face of rock
 /// bordering its air, buds and clusters on the amethyst of floors and ceilings, and spires.
 pub(super) fn crystal(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let b = p.blocks;
-    let mut cells = Vec::new();
-    columns(p, sited, |x, z, s| cells.push((x, z, s)));
-    for &(x, z, (lo, hi)) in &cells {
+    columns(p, sited, |p, x, z, (lo, hi)| {
         for y in lo..=hi {
-            if !p.rock(x, y, z) || !FACES.iter().any(|d| p.open(x + d[0], y + d[1], z + d[2])) {
+            if !p.rock(x, y, z)
+                || !FACES.iter().any(|d| p.open(x + d[0], y + d[1], z + d[2]))
+                || !inside(sited, x, y, z)
+            {
                 continue;
             }
             let n = gradient3(
@@ -79,7 +115,7 @@ pub(super) fn crystal(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
                 p.put(x, y, z, bud, Layer::Decor);
             }
         }
-    }
+    });
     spires(p, sited, seed);
 }
 
@@ -198,9 +234,7 @@ impl Spire {
 /// pickles in its pools.
 pub(super) fn glow(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let b = p.blocks;
-    let mut cells = Vec::new();
-    columns(p, sited, |x, z, s| cells.push((x, z, s)));
-    for &(x, z, (lo, hi)) in &cells {
+    columns(p, sited, |p, x, z, (lo, hi)| {
         let (fx, fz) = (f64::from(x), f64::from(z));
         // Denser and thinner stretches of sky.
         let stars = 0.07 + 0.07 * gradient2(seed ^ 0x3, fx / 23.0, fz / 23.0);
@@ -217,22 +251,25 @@ pub(super) fn glow(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
                 }
                 continue;
             }
-            if p.rock(x, y + 1, z) {
-                // A ceiling.
+            let ceiling = p.rock(x, y + 1, z);
+            let floor = !ceiling && moss && p.rock(x, y - 1, z);
+            if !(ceiling || floor) || !inside(sited, x, y, z) {
+                continue;
+            }
+            if ceiling {
                 if crack && chance(seed ^ 0x8, x, y, z) < 0.45 {
                     vine(p, x, y, z, seed);
                 } else if chance(seed ^ 0x9, x, y, z) < stars {
                     p.put(x, y, z, b.lichen[0], Layer::Decor);
                 }
-            } else if p.rock(x, y - 1, z) && moss {
-                // A floor.
+            } else {
                 p.put(x, y - 1, z, b.moss, Layer::Rock);
                 if chance(seed ^ 0xa, x, y, z) < 0.06 {
                     p.put(x, y, z, b.lichen[1], Layer::Decor);
                 }
             }
         }
-    }
+    });
 }
 
 /// A curtain of cave vines hanging from the ceiling above `(x, y, z)`, 2–12 blocks long, never
@@ -255,13 +292,10 @@ fn vine(p: &mut Paint<'_, '_>, x: i32, y: i32, z: i32, seed: u64) {
 /// the floor on all four sides, a warm pool one block deep over magma.
 pub(super) fn steam(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
     let b = p.blocks;
-    let mut cells = Vec::new();
-    columns(p, sited, |x, z, s| cells.push((x, z, s)));
-    let mut pools = Vec::new();
-    for &(x, z, (lo, hi)) in &cells {
+    columns(p, sited, |p, x, z, (lo, hi)| {
         let pool = gradient2(seed ^ 0xd, f64::from(x) / 7.0, f64::from(z) / 7.0) > -0.15;
         for y in lo..=hi {
-            if !(p.rock(x, y, z) && p.open(x, y + 1, z)) {
+            if !p.rock(x, y, z) || !p.open(x, y + 1, z) || !inside(sited, x, y, z) {
                 continue;
             }
             let sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -271,16 +305,13 @@ pub(super) fn steam(p: &mut Paint<'_, '_>, sited: &Sited, seed: u64) {
                     .is_some_and(|n| !b.is_open(n))
             });
             if pool && closed && p.rock(x, y - 1, z) {
-                pools.push((x, y, z));
+                p.put(x, y - 1, z, b.magma, Layer::Rock);
+                p.put(x, y, z, b.water, Layer::Fill);
             } else {
                 p.put(x, y, z, b.calcite, Layer::Rock);
             }
         }
-    }
-    for (x, y, z) in pools {
-        p.put(x, y - 1, z, b.magma, Layer::Rock);
-        p.put(x, y, z, b.water, Layer::Fill);
-    }
+    });
 }
 
 /// The whole block of `v`, rounded down.

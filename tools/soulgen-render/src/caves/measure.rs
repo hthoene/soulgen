@@ -531,7 +531,8 @@ fn near_lava(g: &Grid, tally: &Tally, c: &mut Census) {
         });
         let lava_at = |q: [i32; 3]| {
             let (x, y, z) = (q[0] - g.x0, q[1] - g.ymin, q[2] - g.z0);
-            let (Ok(x), Ok(y), Ok(z)) = (usize::try_from(x), usize::try_from(y), usize::try_from(z))
+            let (Ok(x), Ok(y), Ok(z)) =
+                (usize::try_from(x), usize::try_from(y), usize::try_from(z))
             else {
                 return false;
             };
@@ -556,9 +557,7 @@ fn near_lava(g: &Grid, tally: &Tally, c: &mut Census) {
 fn piece_air(g: &Grid, tally: &Tally, c: &mut Census) {
     for (name, min, max) in &tally.pieces {
         let lo = |a: usize, o: i32, n: usize| usize::try_from(min[a] - o).unwrap_or(0).min(n);
-        let hi = |a: usize, o: i32, n: usize| {
-            usize::try_from(max[a] - o + 1).unwrap_or(0).min(n)
-        };
+        let hi = |a: usize, o: i32, n: usize| usize::try_from(max[a] - o + 1).unwrap_or(0).min(n);
         let e = c.piece_air.entry(name.clone()).or_default();
         for y in lo(1, g.ymin, g.h)..hi(1, g.ymin, g.h) {
             for z in lo(2, g.z0, g.d)..hi(2, g.z0, g.d) {

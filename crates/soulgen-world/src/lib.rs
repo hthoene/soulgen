@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cave_life;
+mod cave_needles;
 mod cave_water;
 mod cave_wonders;
 pub mod caves;
@@ -204,9 +205,10 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities and its cave walls, water, life and wonders
-/// added as hooks; then the guard that hides a share of the ore the caves lay bare (it runs
-/// after every hook before it), and last the seal keeping every water from spilling.
+/// caverns carved through `pipeline`'s densities and the cleanup of rock needles, its cave
+/// walls, water, life and wonders added as hooks; then the guard that hides a share of the ore
+/// the caves lay bare (it runs after every hook before it), and last the seal keeping every
+/// water from spilling.
 fn caves(
     config: &Config,
     seed: WorldSeed,
@@ -214,6 +216,7 @@ fn caves(
     model: &Arc<model::Model>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
+    pipeline.add_hook(Box::new(cave_needles::CaveNeedles::new(resolver)?));
     if let Some(hook) = caves::CaveLinings::new(model, seed, resolver)? {
         pipeline.add_hook(Box::new(hook));
     }

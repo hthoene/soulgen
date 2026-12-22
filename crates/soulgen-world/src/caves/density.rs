@@ -13,6 +13,9 @@
 //!   package); near the sea's surface
 //!   Vanilla's aquifer keeps the sea's level by itself (sea caves).
 //!
+//! The ravines ([`super::ravines`]) are carved the same way, before the caverns, whose rock
+//! stands in them too; Vanilla's aquifer fills them as it fills Vanilla's.
+//!
 //! The caverns of a chunk are looked up once per thread and kept for the next batch of the
 //! same chunk ([`soulgen_core::scratch::Caverns`]); a chunk without any costs one lookup.
 
@@ -22,7 +25,7 @@ use soulgen_core::cave::CavernShape;
 use soulgen_core::density::{Density, Grid, Role, Wrapped};
 use soulgen_core::scratch::{ColumnOwner, with_scratch};
 
-use super::Caves;
+use super::{Caves, Ravines};
 
 /// Density per block of a cavern's carve and fill: the terrain's slope, so the host's
 /// interpolation between its cell corners puts a cavern's walls, floors and ceilings where its
@@ -38,8 +41,14 @@ const DRY_MARGIN: i32 = 16;
 /// the next chunk.
 const MARGIN: i32 = 8;
 
-/// The wrapped densities of `caves`' plan.
-pub(crate) fn densities(caves: &Arc<Caves>) -> Vec<Box<dyn Density>> {
+/// The wrapped densities of `caves`' plan and of `ravines`.
+pub(crate) fn densities(
+    caves: Option<&Arc<Caves>>,
+    ravines: Option<&Arc<Ravines>>,
+) -> Vec<Box<dyn Density>> {
+    if caves.is_none() && ravines.is_none() {
+        return Vec::new();
+    }
     let owner = ColumnOwner::unique();
     [
         Wrapped::CaveEntrances,
@@ -50,7 +59,8 @@ pub(crate) fn densities(caves: &Arc<Caves>) -> Vec<Box<dyn Density>> {
     .into_iter()
     .map(|role| {
         Box::new(CaveDensity {
-            caves: Arc::clone(caves),
+            caves: caves.cloned(),
+            ravines: ravines.cloned(),
             role,
             owner,
         }) as Box<dyn Density>
@@ -58,10 +68,11 @@ pub(crate) fn densities(caves: &Arc<Caves>) -> Vec<Box<dyn Density>> {
     .collect()
 }
 
-/// One wrapped role of the plan's caverns.
+/// One wrapped role of the plan's caverns and the ravines.
 #[derive(Debug)]
 struct CaveDensity {
-    caves: Arc<Caves>,
+    caves: Option<Arc<Caves>>,
+    ravines: Option<Arc<Ravines>>,
     role: Wrapped,
     /// Keeps the per-thread cavern buffer of this world apart from another's.
     owner: ColumnOwner,
@@ -79,7 +90,8 @@ fn apply(role: Wrapped, shapes: &[Arc<dyn CavernShape>], pos: [i32; 3], v: f32) 
         match role {
             Wrapped::AquiferFloodedness => {
                 let m = DRY_MARGIN;
-                if (x0 - m..=x1 + m).contains(&x)
+                if shape.dry()
+                    && (x0 - m..=x1 + m).contains(&x)
                     && (y0 - m..=y1 + m).contains(&y)
                     && (z0 - m..=z1 + m).contains(&z)
                 {
@@ -149,7 +161,12 @@ impl Density for CaveDensity {
             let key = (self.owner.id(), area);
             if caverns.key != Some(key) {
                 caverns.shapes.clear();
-                self.caves.shapes_in(area, &mut caverns.shapes);
+                if let Some(ravines) = &self.ravines {
+                    ravines.shapes_in(area, &mut caverns.shapes);
+                }
+                if let Some(caves) = &self.caves {
+                    caves.shapes_in(area, &mut caverns.shapes);
+                }
                 caverns.key = Some(key);
             }
             if caverns.shapes.is_empty() {

@@ -9,7 +9,9 @@ use soulgen_core::density::{Density, Grid, Role, Wrapped};
 use soulgen_core::scratch::{ColumnOwner, LatticeCache, with_scratch};
 
 use super::{COVER, HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, bilinear, fill, lowest};
-use crate::caves::character::{ENTRANCES, FILL, FLOOD, Modulation, NOODLE, ROOMS, SPAGHETTI};
+use crate::caves::character::{
+    CaveCharacter, ENTRANCES, FILL, FLOOD, Modulation, NOODLE, ROOMS, SPAGHETTI,
+};
 use crate::caves::ground::Ground;
 use crate::model::Model;
 
@@ -59,18 +61,27 @@ struct CaveDensity {
 }
 
 impl CaveDensity {
-    /// Closes the host's noise caves `out` of one grid column towards the open air and, in
+    /// Closes the host's noise caves `out` of one grid column at block `(x, z)` towards the open air and, in
     /// mouths, opens its entrances wider: the ground's cover there and the lowest ground around
     /// it as `cover` and `low`.
     #[inline]
-    fn cover(&self, grid: &Grid, cover: f32, low: f32, out: &mut [f32]) {
+    fn cover(&self, grid: &Grid, [x, z]: [i32; 2], cover: f32, low: f32, out: &mut [f32]) {
+        let ground = self
+            .model
+            .cave_character()
+            .filter(|_| self.wrapped != Wrapped::CaveNoodle)
+            .map(CaveCharacter::ground);
         let mouth = self.wrapped == Wrapped::CaveEntrances && cover < 0.0;
         for (i, o) in (0..grid.count[1]).zip(out.iter_mut()).rev() {
-            let below = low - crate::as_f32(grid.coordinate(1, i));
+            let y = grid.coordinate(1, i);
+            let below = low - crate::as_f32(y);
             if mouth {
                 *o -= Ground::widening(cover, below);
             }
-            let closed = Ground::closed(cover, below);
+            let closed = ground.map_or_else(
+                || Ground::closed(cover, below),
+                |g| g.bent([x, y, z], cover, below),
+            );
             if closed < self.bounds.0 && !mouth {
                 break;
             }
@@ -202,6 +213,7 @@ impl Density for CaveDensity {
                         }
                         self.cover(
                             grid,
+                            [bx, bz],
                             bilinear(corners.1.map(|c| c.1), dx, dz),
                             bilinear(corners.1.map(|c| c.0), dx, dz),
                             out,
@@ -263,7 +275,7 @@ mod tests {
         );
         let pillars = most(&sampled(Wrapped::CavePillars, -1.0));
         assert!(pillars > 0.0 && pillars <= FILL_MOST, "{pillars}");
-        // Slanting by 3 blocks per block at most, and up to half as much again as the slope
+        // Slanting by about 2 blocks per block at most, and up to half as much again as the slope
         // itself changes along the edge.
         with_scratch(|scratch| {
             let mut cover = |i, j| slanted(&model, owner, scratch.lattice(), [i, j]);

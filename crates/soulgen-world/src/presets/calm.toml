@@ -73,6 +73,7 @@ glaciers = 0.35
 # at about half frequency, provinces at half strength.
 [caves.ground]
 mouths = 0.3
+ravine_relief = 0.6
 
 [caves.highlight]
 fill = 0.4

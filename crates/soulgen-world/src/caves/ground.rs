@@ -12,11 +12,12 @@
 //!   narrow slits, stay closed there too.
 //! - **Carvers** ([`Ground::carver_rules`]): the carved caves that start at any height give way
 //!   to more of those that start below Y 47, so the caves as a whole keep their room. Ravines
-//!   stay: they hardly add to the holes, and a rift in the land looks meant.
+//!   stay: they hardly add to the holes, and a rift in the land looks meant. SoulGen carves
+//!   them itself, with rugged walls ([`super::ravines`]).
 
 use soulgen_core::seed::WorldSeed;
-use soulgen_noise::gradient2;
 use soulgen_noise::hash::mix64;
+use soulgen_noise::{gradient2, gradient3};
 
 use super::character::Shares;
 
@@ -31,6 +32,9 @@ soulgen_config::options! {
         /// Share of Vanilla's carved caves that still start near the ground; the rest start
         /// deep down instead.
         pub carved: f64 = 0.0, 0.0..=1.0;
+        /// How rugged the walls of ravines are: ledges, bulges and gullies up to a few blocks
+        /// deep; 0 leaves ravines to Vanilla, long and straight.
+        pub ravine_relief: f64 = 1.0, 0.0..=1.0;
     }
 }
 
@@ -57,9 +61,18 @@ const MOUTH_CORE: f32 = 0.45;
 const MOUTH_RIMS: f32 = 1.7;
 /// Blocks of closed rock the cover loses per block across where it ends at once: at least and
 /// at most, by a noise, so the slope runs in bays and spurs even along a straight river.
-const SLANT: (f32, f32) = (1.2, 3.0);
+const SLANT: (f32, f32) = (0.8, 1.6);
 /// The wavelength of that noise in blocks.
 const SLANT_NOISE: f64 = 26.0;
+/// How much thicker or thinner the cover gets from place to place along its lower side, in
+/// blocks, and in forms how wide and how high: even a slanting cover would end in smooth walls.
+const BEND: (f32, f64, f64) = (9.0, 8.0, 11.0);
+/// How much more or less than [`CLOSED_MOST`] the density of the closed rock gets there. Across
+/// one of the host's cells both the rock and the air reach their most, so only its density
+/// decides where between two corners a wall stands: always the same would be a plane.
+const UNEVEN_ROCK: f32 = 0.8;
+/// Blocks above the open air up to which the closed rock is uneven.
+const BEND_ABOVE: f32 = 8.0;
 /// Blocks below the ground where mouths start to open wider, fully so twice as deep: the hole
 /// itself stays no bigger than Vanilla's, no hall caves in.
 const MOUTH_ROOF: f32 = 12.0;
@@ -89,6 +102,7 @@ pub struct Ground {
     mouths: Shares,
     cover: Shares,
     slant: u64,
+    bend: u64,
 }
 
 impl Ground {
@@ -99,6 +113,7 @@ impl Ground {
             mouths: Shares::new(mix64(seed.derive("caves.mouths")), MOUTH_NOISE),
             cover: Shares::new(mix64(seed.derive("caves.cover")), COVER_NOISE),
             slant: mix64(seed.derive("caves.slant")),
+            bend: mix64(seed.derive("caves.bend")),
         }
     }
 
@@ -147,6 +162,21 @@ impl Ground {
         (CLOSED_SLOPE * (cover + FADE_BLOCKS - below)).min(CLOSED_MOST)
     }
 
+    /// [`Self::closed`] at block `at`, uneven: the lower side of the cover bent in and out and
+    /// its rock now denser, now less.
+    #[inline]
+    pub fn bent(&self, at: [i32; 3], cover: f32, below: f32) -> f32 {
+        let (most, wide, high) = BEND;
+        if below < -BEND_ABOVE || Self::closed(cover + most, below) <= 0.0 {
+            return Self::closed(cover, below);
+        }
+        let [x, y, z] = at.map(f64::from);
+        let noise = crate::to_f32(gradient3(self.bend, x / wide, y / high, z / wide));
+        let noise = (2.0 * noise).clamp(-1.0, 1.0);
+        (CLOSED_SLOPE * (cover + most * noise + FADE_BLOCKS - below))
+            .min(CLOSED_MOST * (1.0 + UNEVEN_ROCK * noise))
+    }
+
     /// What the entrances lose (they open wider) `below` blocks under the open air in a mouth
     /// where the cover is `cover`: most under its heart, nothing deep down, a little less than
     /// nothing at its hole.
@@ -159,13 +189,21 @@ impl Ground {
     }
 
     /// The scales of the host's carvers.
-    pub fn carver_rules(&self) -> [(&'static str, f32); 2] {
+    pub fn carver_rules(&self) -> [(&'static str, f32); 3] {
         let carved = self.options.carved;
         [
             ("minecraft:cave", crate::to_f32(carved)),
             (
                 "minecraft:cave_extra_underground",
                 crate::to_f32(1.0 + (1.0 - carved) * DEEP_SHARE),
+            ),
+            (
+                "minecraft:canyon",
+                if self.options.ravine_relief > 0.0 {
+                    0.0
+                } else {
+                    1.0
+                },
             ),
         ]
     }
@@ -199,10 +237,16 @@ mod tests {
         assert_eq!(Ground::widening(-40.0, 30.0), MOUTH_WIDTH);
         assert_eq!(Ground::widening(-40.0, 5.0), -MOUTH_NARROW);
         assert_eq!(Ground::widening(-40.0, MOUTH_DEPTH), 0.0);
+        // Bent, the cover's lower side moves by blocks and no more than that.
+        let bent = |x: i32, below| ground.bent([x * 5, 40, x * 3], 10.0, below);
+        assert!((0..1000).all(|x| bent(x, 4.0) > 0.0 && bent(x, 27.0) < 0.0));
+        let rock = (0..1000).filter(|x| bent(*x, 17.0) > 0.0).count();
+        assert!((300..700).contains(&rock), "{rock} of 1000 rock");
         let vanilla = GroundOptions {
             cover_blocks: 0,
             mouths: 0.0,
             carved: 1.0,
+            ravine_relief: 0.0,
         };
         let vanilla = Ground::new(&vanilla, WorldSeed::new(3));
         assert!(!vanilla.closes());

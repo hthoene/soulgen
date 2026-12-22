@@ -229,6 +229,11 @@ pub trait CavernShape: Send + Sync + fmt::Debug {
     fn span(&self, _x: f64, _z: f64) -> Option<(f32, f32)> {
         None
     }
+    /// Whether the aquifers keep out of it; its own water comes from its package. Otherwise they
+    /// fill it as they fill the host's caves.
+    fn dry(&self) -> bool {
+        true
+    }
     /// Adds boxes to `out` that together hold all its air, tighter than [`Self::bounds`]
     /// (one per part, a long passage in pieces): what keeps clear of structures.
     fn boxes(&self, out: &mut Vec<[i32; 6]>) {

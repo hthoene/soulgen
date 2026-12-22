@@ -32,6 +32,7 @@ mod legendary_sites;
 mod life;
 mod materials;
 mod provinces;
+mod ravines;
 mod underground;
 mod water;
 
@@ -59,6 +60,7 @@ pub(crate) use density::densities;
 pub use ground::GroundOptions;
 pub use materials::CaveLinings;
 pub use provinces::ProvincesOptions;
+pub(crate) use ravines::Ravines;
 
 /// Kinds a candidate tries per spot.
 const TRIES: u64 = 3;

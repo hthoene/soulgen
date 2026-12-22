@@ -185,7 +185,12 @@ flowchart TB
   below the land sampled along each reach, so water stands above the ground nowhere.
 - **Mouths**: the river widens into an estuary at the coast (`rivers.estuary_widening`).
   Where its level is near the sea's, neither banks nor channel floors raise the ground, so
-  the mouth opens into the sea instead of behind thin dams; deltas are a later option.
+  the mouth opens into the sea instead of behind thin dams. A river's last node may lie behind
+  the beach or in the land its delta builds, so an outlet takes it on to where the sea lies open,
+  and a delta's side arms branch off to there: reaches as every other, cut block by block. A
+  hollow below the sea's level that no sea reaches is land the river runs through, not its end.
+  Ravines the carvers cut at the sea's level in low land by the coast close over
+  (`surface.close_flooded_rifts`), so nothing there looks like a river that ends in the sand.
 - **Valley shapes** of neighbouring reaches meet in a smooth minimum, and floodplains bend
   into their walls, so valleys have no creases or sharp edges.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table

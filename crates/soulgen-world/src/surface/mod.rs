@@ -16,6 +16,7 @@ mod beach;
 mod materials;
 mod palette;
 mod patches;
+mod rifts;
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +67,9 @@ soulgen_config::options! {
         /// coarse dirt, as the land takes over, instead of staying sand up to the neighbouring
         /// biome's edge; hot dry coasts keep their sand.
         pub backshore: bool = true;
+        /// Whether the ground closes over ravines and caves that open at the sea's level in low
+        /// land by the coast: full of water, they look like rivers that never reach the sea.
+        pub close_flooded_rifts: bool = true;
         /// The slope from which the ground shows bare rock instead of soil, in blocks of rise
         /// per block (1 is 45°, 1.7 is 60°); it varies a little, so rock fades in patches.
         pub rock_slope: f64 = 1.2, 0.5..=4.0;
@@ -157,6 +161,10 @@ const SOIL_COAST: f64 = 0.3;
 const BEACH_SCALE_BLOCKS: f64 = 192.0;
 /// How far a beach's inland edge frays, blocks.
 const BEACH_FRAY_BLOCKS: f64 = 4.0;
+/// How far up a river's banks a beach reaches ([`Field::River`]): the middle and how far it
+/// swings, and the size of the clumps it frays in, blocks (large, small).
+const BEACH_RIVER: (f64, f64) = (0.5, 0.75);
+const BEACH_RIVER_BLOCKS: (f64, f64) = (13.0, 4.0);
 /// Blocks of sand (or gravel) on a beach; sandstone below.
 const BEACH_DEPTH: i32 = 3;
 /// Size of the patches of the other material on beaches, beds and banks, blocks.
@@ -787,7 +795,8 @@ impl Hook for SurfaceHook {
             .iter()
             .map(|p| p[HEIGHT].max(p[WATER_LEVEL]))
             .fold(f32::MIN, f32::max);
-        let (tops, wet) = self.ground(chunk, floor(f64::from(highest)) + 2);
+        let (mut tops, mut wet) = self.ground(chunk, floor(f64::from(highest)) + 2);
+        self.close_rifts(chunk, &lattice, &mut tops, &mut wet);
         let near = self
             .materials
             .as_ref()

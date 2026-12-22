@@ -3349,6 +3349,13 @@ biome's edge; hot dry coasts keep their sand.
 
 Type `bool`, default `true`.
 
+### `surface.close_flooded_rifts`
+
+Whether the ground closes over ravines and caves that open at the sea's level in low
+land by the coast: full of water, they look like rivers that never reach the sea.
+
+Type `bool`, default `true`.
+
 ### `surface.rock_slope`
 
 The slope from which the ground shows bare rock instead of soil, in blocks of rise

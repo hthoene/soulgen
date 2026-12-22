@@ -346,3 +346,38 @@ fn badlands_flats_get_red_sand_and_cliffs_keep_terracotta() {
     let share = f64::from(counts[0]) / f64::from(counts[1]);
     assert!((0.2..0.5).contains(&share), "red sand on {share} of flats");
 }
+
+/// A flooded ravine in low land by the coast closes: no water at the sea's level shows in dry
+/// land, and the closed ground is the soil beside it on rock. The rift behind the beach of the
+/// test server's world (seed `soulgen`) that looked like a river ending in the sand.
+#[test]
+fn flooded_rifts_by_the_coast_close() {
+    let names = Names::default();
+    let config = crate::config::schema()
+        .resolve(DEFAULT_PRESET, None)
+        .unwrap();
+    let model = Arc::new(Model::new(&config, WorldSeed::new(-2_022_051_715)).unwrap());
+    let hook = SurfaceHook::new(
+        &model,
+        ColumnOwner::unique(),
+        SurfaceConfig::default(),
+        WorldSeed::new(7),
+        &names,
+        None,
+    )
+    .unwrap();
+    let rift = |x: usize| (6..9).contains(&x);
+    let top = |x: usize, _: usize| if rift(x) { 52 } else { 63 };
+    let mut chunk = chunk(&names, ChunkPos { x: 84, z: -336 }, top, 62);
+    let mut data = chunk.data();
+    hook.run(&mut data);
+    let water = names.id("minecraft:water");
+    for z in 0..16 {
+        for x in (0..16).filter(|&x| rift(x)) {
+            assert_ne!(block(&mut chunk, x, 62, z), water, "open water at {x} {z}");
+            assert_ne!(block(&mut chunk, x, 63, z), names.id("minecraft:air"));
+            assert_eq!(block(&mut chunk, x, 58, z), names.id("minecraft:stone"));
+            assert_eq!(block(&mut chunk, x, 57, z), water, "the rift stays below");
+        }
+    }
+}

@@ -95,7 +95,7 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
     plan.water_bodies(area, &mut a);
     again.water_bodies(area, &mut b);
     assert_eq!(a, b);
-    assert_eq!(a.reaches.len(), rivers);
+    assert_eq!(a.reaches.len(), rivers + plan.mouths().len());
 }
 
 /// Only a lake's outlet node carries its outflow river: no river reaches back through the lake
@@ -113,8 +113,9 @@ fn rivers_do_not_run_raised_through_lakes() {
         }
         let [x, z] = plan.position(k);
         let ground = model.column(x, z).1;
+        // At the sea's level, the sea's water fills a hollow the river runs through.
         assert!(
-            node.level <= ground + 2.0 * s.min_lake_depth,
+            node.level <= s.sea_level || node.level <= ground + 2.0 * s.min_lake_depth,
             "river at {x} {z}: level {} over land at {ground}",
             node.level
         );
@@ -201,4 +202,40 @@ fn lakes_near_each_other_keep_their_own_levels() {
         }
     }
     assert!(pairs > 0, "no lakes near each other");
+}
+
+/// A river that ends behind the beach or in the land of its delta runs on to the open sea: from
+/// every last node an outlet leads there, each outlet and delta arm ends in water deep enough
+/// to be the sea, and its channel lies below the sea's level all the way. The delta of the test
+/// server's world (seed `soulgen`) that ended in a dead end, and a whole continent.
+#[test]
+fn rivers_open_into_the_sea() {
+    let seed = WorldSeed::new(-2_022_051_715);
+    let model = Model::new(&Config::default(), seed).unwrap();
+    let drainage = Drainage::new(&RiversConfig::default(), &LakesConfig::default(), seed, 63);
+    let cell = model.column(1410.0, -5342.0).0.continent.cell;
+    let Some(plan) = &*drainage.plan(cell, &model) else {
+        panic!("no plan");
+    };
+    let near = |m: &&plan::Mouth| (m.reach.from[0] - 1410.0).hypot(m.reach.from[1] + 5342.0) < 80.0;
+    assert!(
+        plan.mouths().iter().filter(near).count() >= 2,
+        "no outlet or no arm"
+    );
+    for plan::Mouth { reach, .. } in plan.mouths() {
+        for step in 0..=20 {
+            let [x, z] = reach.point(f64::from(step) / 20.0);
+            let (at, ground) = model.column(x, z);
+            if at.continent.cell != cell {
+                continue;
+            }
+            let height = ground - drainage.sample(&at, ground, &model).carve;
+            assert!(
+                height < 62.0,
+                "the way to the sea is blocked at {x} {z}: {height}"
+            );
+        }
+        let [x, z] = reach.to;
+        assert!(model.column(x, z).1 < 61.0, "no open sea at {x} {z}");
+    }
 }

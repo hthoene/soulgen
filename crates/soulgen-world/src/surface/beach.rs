@@ -9,9 +9,9 @@ use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash;
 
 use super::{
-    BEACH_DEPTH, BEACH_FRAY_BLOCKS, BEACH_SCALE_BLOCKS, COLD, CONTINENTALNESS, Column, DRY, HOT,
-    HUMIDITY, MIN_BEACH_BLOCKS, RIVER, RIVER_MIN, SOIL_COAST, SurfaceHook, TEMPERATURE,
-    WATER_LEVEL, patches,
+    BEACH_DEPTH, BEACH_FRAY_BLOCKS, BEACH_RIVER, BEACH_RIVER_BLOCKS, BEACH_SCALE_BLOCKS, COLD,
+    CONTINENTALNESS, Column, DRY, HOT, HUMIDITY, MIN_BEACH_BLOCKS, RIVER, RIVER_MIN, SOIL_COAST,
+    SurfaceHook, TEMPERATURE, WATER_LEVEL, patches,
 };
 use crate::continents::coast_blocks;
 
@@ -58,11 +58,11 @@ struct Reach {
 }
 
 impl SurfaceHook {
-    /// A beach on a column near the coast, low above the sea and gentle, away from rivers (their
-    /// mouths get banks); whether it is one. A column of the beach biome beyond it gets the
+    /// A beach on a column near the coast, low above the sea and gentle; along rivers it frays
+    /// into their banks ([`Self::by_river`]); whether it is one. A column of the beach biome beyond it gets the
     /// back shore.
     pub(super) fn beach(&self, chunk: &mut ChunkData<'_>, c: &Column) -> bool {
-        if !self.config.beaches || c.fields[RIVER] >= RIVER_MIN {
+        if !self.config.beaches || self.by_river(c) {
             return false;
         }
         let reach = self.reach(c);
@@ -112,6 +112,21 @@ impl SurfaceHook {
             }
         }
         true
+    }
+
+    /// Whether a column belongs to a river's banks rather than to the beach: clumps of its
+    /// green reach out into the sand and sand up to its water, so no line runs along the river.
+    fn by_river(&self, c: &Column) -> bool {
+        let river = f64::from(c.fields[RIVER]);
+        if river < f64::from(RIVER_MIN) {
+            return false;
+        }
+        let (x, z) = (f64::from(c.x), f64::from(c.z));
+        let [_, fray, ..] = self.seeds.beach;
+        let (large, small) = BEACH_RIVER_BLOCKS;
+        let n = 0.65 * gradient2(fray ^ 1, x / large, z / large)
+            + 0.35 * gradient2(fray ^ 2, x / small, z / small);
+        river >= 1.0 || river > BEACH_RIVER.0 + BEACH_RIVER.1 * n
     }
 
     /// The beach's reach at a column.

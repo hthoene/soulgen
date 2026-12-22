@@ -254,7 +254,7 @@ impl Plan {
     /// The meander's swing of a reach `length` long whose river is `width` wide and drops by
     /// `drop`, blocks (signed): wide on flat land, none on steep land or at waterfalls, never
     /// tighter than the river is wide.
-    fn swing(&self, h: u64, length: f64, width: f32, drop: f32, fall: bool) -> f32 {
+    pub(super) fn swing(&self, h: u64, length: f64, width: f32, drop: f32, fall: bool) -> f32 {
         if fall || length <= 0.0 {
             return 0.0;
         }

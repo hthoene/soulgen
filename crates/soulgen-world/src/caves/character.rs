@@ -73,7 +73,7 @@ const PROFILES: [Modulation; 8] = [
 ];
 
 /// The share of each character's land its hall districts cover, by [`Character::ALL`].
-const DISTRICTS: [f32; 8] = [0.05, 0.4, 0.15, 0.05, 0.15, 0.05, 0.05, 0.0];
+const DISTRICTS: [f32; 8] = [0.065, 0.52, 0.2, 0.065, 0.2, 0.065, 0.065, 0.0];
 /// Hall districts: wavelength of the largest octave in blocks and octaves (flat: a map).
 const DISTRICT_NOISE: (f64, u8, f64) = (560.0, 3, 0.0);
 /// Sulfur springs: wavelength of the largest octave in blocks and octaves of the noise whose
@@ -85,8 +85,10 @@ const SPRING_SHARE: f32 = 0.05;
 /// input on the ground reaches 0.3 there, inside the band of its cave biomes.
 const SPRING_LIFT: f32 = 40.0;
 /// The share of a district at its heart, where its rooms take their full share; they fade in
-/// from its edge.
-const DISTRICT_CORE: f32 = 0.95;
+/// from its edge over dozens of blocks, so no hall ends in an upright wall along the outline.
+const DISTRICT_CORE: f32 = 0.5;
+/// The share of a sulfur spring at its heart.
+const SPRING_CORE: f32 = 0.95;
 
 /// Blocks below the ground where rooms and fill stop: the ground and its mouths stay Vanilla's.
 pub const ROOF_BLOCKS: f32 = 20.0;
@@ -98,10 +100,17 @@ const FLOOR_BLOCKS: f32 = 6.0;
 const ROOM_NOISE: (f64, u8, f64) = (96.0, 2, 2.0);
 /// Fill: the same.
 const FILL_NOISE: (f64, u8, f64) = (40.0, 2, 1.5);
-/// Density per unit of noise beyond the threshold: steep enough that the host's interpolation
-/// keeps the field's outline. Rooms and fill stay within ±1, as Vanilla's cave functions do, so
-/// the structures' beards still keep them encased.
+/// Density of the rooms per unit of noise beyond the threshold: steep enough that the host's
+/// interpolation keeps the field's outline. Rooms and fill stay within ±1, as Vanilla's cave
+/// functions do, so the structures' beards still keep them encased.
 const STEEPNESS: f32 = 6.0;
+/// The same of the fill: about the slope of the shallow noise caves it cuts (-0.1 at their
+/// deepest). Steeper rock would snap the cuts to the corners of the host's cells: flat walls.
+const FILL_STEEPNESS: f32 = 1.0;
+/// The most density of the fill: about as far from 0 as the caves' air beside it.
+pub const FILL_MOST: f32 = 0.15;
+/// The least density at which the host takes pillars for rock.
+const PILLAR: f32 = 0.03;
 /// The smallest share of rooms or fill worth sampling a noise for.
 const MIN_SHARE: f32 = 0.001;
 /// Points of a noise sampled for its quantiles.
@@ -166,12 +175,12 @@ impl Shares {
     }
 
     /// How far a noise `value` lies inside the part `share` of the volume covers: 0 outside, 1
-    /// in its inner [`DISTRICT_CORE`], between at its edge.
-    pub(super) fn inside(&self, value: f32, share: f32) -> f32 {
+    /// in the share `core` of it at its heart, between at its edge.
+    pub(super) fn inside(&self, value: f32, share: f32, core: f32) -> f32 {
         if share <= 0.0 {
             return 0.0;
         }
-        let (edge, core) = (self.threshold(share), self.threshold(share * DISTRICT_CORE));
+        let (edge, core) = (self.threshold(share), self.threshold(share * core));
         ((value - edge) / (core - edge).max(f32::EPSILON)).clamp(0.0, 1.0)
     }
 }
@@ -245,7 +254,9 @@ impl CaveCharacter {
             if w <= 0.0 {
                 continue;
             }
-            let inside = self.districts.inside(district, DISTRICTS[c as usize]);
+            let inside = self
+                .districts
+                .inside(district, DISTRICTS[c as usize], DISTRICT_CORE);
             for (k, (m, p)) in modulation.iter_mut().zip(PROFILES[c as usize]).enumerate() {
                 let share = match k {
                     ROOMS => inside,
@@ -272,7 +283,7 @@ impl CaveCharacter {
             return level;
         }
         let spring = self.springs.sample(f64::from(x), 0.0, f64::from(z));
-        let inside = self.springs.inside(spring, SPRING_SHARE);
+        let inside = self.springs.inside(spring, SPRING_SHARE, SPRING_CORE);
         if inside > 0.0 {
             level.max(height + SPRING_LIFT * inside)
         } else {
@@ -323,7 +334,9 @@ impl CaveCharacter {
     /// closes `share` of the rock; `None` where there is none.
     #[inline]
     pub fn fill(&self, [x, y, z]: [f64; 3], share: f32) -> Option<f32> {
-        (share > MIN_SHARE).then(|| (self.fill.above(x, y, z, share) * STEEPNESS).clamp(-1.0, 1.0))
+        (share > MIN_SHARE).then(|| {
+            (PILLAR + self.fill.above(x, y, z, share) * FILL_STEEPNESS).clamp(-1.0, FILL_MOST)
+        })
     }
 
     /// The factor of the provinces' changes at block Y `y` below a ground at `height`: none
@@ -361,6 +374,30 @@ mod tests {
         assert_eq!(character.fade(0.0, 80.0), Some(1.0));
         assert!(character.room([0.0, 0.0, 0.0], 0.5).is_some());
         assert!(character.room([0.0, 0.0, 0.0], 0.0).is_none());
+    }
+
+    /// What cuts the noise caves is about as shallow as they are, and what a district gives them
+    /// comes and goes gradually: neither snaps their walls to planes of the host's cells.
+    #[test]
+    fn cuts_leave_no_plane_walls() {
+        let character =
+            CaveCharacter::new(&CavesConfig::default(), WorldSeed::new(1), -64).unwrap();
+        let (mut fill, mut district) = (0.0_f32, 0.0_f32);
+        for i in 0..20_000 {
+            let (x, z) = (f64::from(i % 200 * 4), f64::from(i / 200 * 4));
+            let rock = |x| character.fill([x, 20.0, z], 0.4).unwrap();
+            fill = fill.max((rock(x + 4.0) - rock(x)).abs());
+            let inside = |x| {
+                let v = character.districts.sample(x, 0.0, z);
+                character.districts.inside(v, 0.4, DISTRICT_CORE)
+            };
+            district = district.max((inside(x + 4.0) - inside(x)).abs());
+        }
+        assert!(fill < 0.4, "the fill rises by {fill} in 4 blocks");
+        assert!(
+            district < 0.25,
+            "a district opens by {district} in 4 blocks"
+        );
     }
 
     /// Sulfur caves come up to the ground in a few springs; other cave biomes keep the level.

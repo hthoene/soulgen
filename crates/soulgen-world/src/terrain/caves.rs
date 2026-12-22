@@ -6,11 +6,11 @@
 use std::sync::Arc;
 
 use soulgen_core::density::{Density, Grid, Role, Wrapped};
-use soulgen_core::scratch::{ColumnOwner, with_scratch};
+use soulgen_core::scratch::{ColumnOwner, LatticeCache, with_scratch};
 
 use super::{COVER, HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, bilinear, fill, lowest};
 use crate::caves::character::{ENTRANCES, FILL, FLOOD, Modulation, NOODLE, ROOMS, SPAGHETTI};
-use crate::caves::ground::{CLOSED, Ground};
+use crate::caves::ground::Ground;
 use crate::model::Model;
 
 /// The wrapped functions, with the bounds of what each writes in place of the host's value:
@@ -23,6 +23,9 @@ const WRAPPED: [(Wrapped, (f32, f32)); 5] = [
     (Wrapped::CavePillars, (-1.0, 1.0)),
     (Wrapped::AquiferFloodedness, (-1.5, 1.5)),
 ];
+
+/// How far around a lattice point thicker cover counts, in lattice points.
+const SLANT_REACH: i32 = 4;
 
 /// The wrapped cave functions of `model`: none where its caves have no character or the
 /// provinces have no strength.
@@ -67,11 +70,11 @@ impl CaveDensity {
             if mouth {
                 *o -= Ground::widening(cover, below);
             }
-            let closing = Ground::closing(cover, below);
-            if closing <= 0.0 && !mouth {
+            let closed = Ground::closed(cover, below);
+            if closed < self.bounds.0 && !mouth {
                 break;
             }
-            *o += CLOSED * closing;
+            *o = o.max(closed);
         }
     }
 
@@ -116,6 +119,26 @@ impl CaveDensity {
     }
 }
 
+/// The cover of closed rock at lattice point `at`, slanting down from the thicker cover around
+/// it: where it ends at once (land by a river or lake, a mouth's outline) the caves below end
+/// in a slope, not in an upright wall.
+fn slanted(model: &Model, owner: ColumnOwner, cache: &mut LatticeCache, at: [i32; 2]) -> f32 {
+    let Some(character) = model.cave_character() else {
+        return 0.0;
+    };
+    let slant = character.ground().slant(at.map(|v| v << LATTICE_SHIFT));
+    let mut cover = f32::NEG_INFINITY;
+    for dj in -SLANT_REACH..=SLANT_REACH {
+        for di in -SLANT_REACH..=SLANT_REACH {
+            let p = [at[0] + di, at[1] + dj];
+            let v = cache.get_or_fill(owner, p, |values| fill(model, p, values));
+            let away = crate::as_f32(LATTICE) * crate::as_f32(di).hypot(crate::as_f32(dj));
+            cover = cover.max(v[COVER] - slant * away);
+        }
+    }
+    cover
+}
+
 impl Density for CaveDensity {
     fn role(&self) -> Role {
         Role::Wrap(self.wrapped)
@@ -149,8 +172,8 @@ impl Density for CaveDensity {
             .map(|c| c.ground().noodle_cover());
         with_scratch(|scratch| {
             let cache = scratch.lattice();
-            // The lowest ground around the corners of the cell at hand.
-            let mut corners = ([i32::MAX; 2], [0.0; 4]);
+            // The lowest ground and the cover around the corners of the cell at hand.
+            let mut corners = ([i32::MAX; 2], [(0.0, 0.0); 4]);
             for z in 0..grid.count[2] {
                 let bz = grid.coordinate(2, z);
                 for x in 0..grid.count[0] {
@@ -166,15 +189,19 @@ impl Density for CaveDensity {
                     let at = |k: usize| bilinear(p.map(|p| p[k]), dx, dz);
                     if closes {
                         if corners.0 != [i, j] {
-                            let mut low = |di: i32, dj: i32| {
-                                lowest(&self.model, self.owner, cache, [i + di, j + dj])
+                            let mut rim = |di: i32, dj: i32| {
+                                let at = [i + di, j + dj];
+                                let low = lowest(&self.model, self.owner, cache, at);
+                                let cover = noodles
+                                    .unwrap_or_else(|| slanted(&self.model, self.owner, cache, at));
+                                (low, cover)
                             };
-                            corners = ([i, j], [low(0, 0), low(1, 0), low(0, 1), low(1, 1)]);
+                            corners = ([i, j], [rim(0, 0), rim(1, 0), rim(0, 1), rim(1, 1)]);
                         }
                         self.cover(
                             grid,
-                            noodles.unwrap_or_else(|| at(COVER)),
-                            bilinear(corners.1, dx, dz),
+                            bilinear(corners.1.map(|c| c.1), dx, dz),
+                            bilinear(corners.1.map(|c| c.0), dx, dz),
                             out,
                         );
                     }
@@ -192,6 +219,57 @@ impl Density for CaveDensity {
                     );
                 }
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulgen_core::seed::WorldSeed;
+
+    use super::*;
+    use crate::caves::character::FILL_MOST;
+    use crate::caves::ground::CLOSED_MOST;
+
+    /// The rock that closes the host's shallow caves is about as shallow as they are, and the
+    /// cover comes and goes in slopes: denser rock or a step would leave plane walls on the
+    /// host's cells.
+    #[test]
+    fn closed_caves_leave_no_plane_walls() {
+        let config = crate::config::schema()
+            .resolve(soulgen_config::DEFAULT_PRESET, None)
+            .unwrap();
+        let model = Arc::new(Model::new(&config, WorldSeed::new(7)).unwrap());
+        let owner = ColumnOwner::unique();
+        let grid = Grid {
+            min: [-400, -64, 800],
+            step: [4, 8, 4],
+            count: [64, 40, 64],
+        };
+        let sampled = |wrapped, input| {
+            let all = densities(&model, owner);
+            let density = all.iter().find(|d| d.role() == Role::Wrap(wrapped));
+            let mut out = vec![input; grid.len()];
+            density.unwrap().sample(&grid, &mut out);
+            out
+        };
+        let most = |out: &[f32]| out.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let spaghetti = most(&sampled(Wrapped::CaveSpaghetti2d, -0.05));
+        assert!(
+            spaghetti > 0.0 && spaghetti < 2.0 * CLOSED_MOST,
+            "{spaghetti}"
+        );
+        let pillars = most(&sampled(Wrapped::CavePillars, -1.0));
+        assert!(pillars > 0.0 && pillars <= FILL_MOST, "{pillars}");
+        // Slanting by 3 blocks per block at most, and up to half as much again as the slope
+        // itself changes along the edge.
+        with_scratch(|scratch| {
+            let mut cover = |i, j| slanted(&model, owner, scratch.lattice(), [i, j]);
+            let steepest = (0..4096)
+                .map(|k| (k % 64 - 100, k / 64 + 200))
+                .map(|(i, j)| (cover(i + 1, j) - cover(i, j)).abs())
+                .fold(0.0, f32::max);
+            assert!(steepest <= 18.0, "{steepest} blocks over {LATTICE}");
         });
     }
 }

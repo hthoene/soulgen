@@ -11,6 +11,7 @@ mod set;
 mod slice;
 mod spill;
 mod walk;
+mod walls;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

@@ -11,9 +11,11 @@ use std::fmt::Write as _;
 
 use soulgen_core::cave::Character;
 use soulgen_core::field::{Field, FieldMaps, FieldSet};
+use soulgen_core::role::Bounds;
 
 use super::Spec;
 use super::measure::{TILE, Tile};
+use super::walls::{EVEN_SIZES, SIZES, Wall};
 use crate::args::Args;
 use crate::world::{Area, World};
 
@@ -33,6 +35,7 @@ pub(crate) const LEVEL_SEED: &str = "soulgen";
 struct Measured {
     label: String,
     tiles: Vec<(usize, Tile)>,
+    walls: Vec<(usize, Wall)>,
 }
 
 /// The `caves --set` command: writes DIR/caves-set.md and prints it.
@@ -55,8 +58,10 @@ pub(crate) fn run(
         let started = std::time::Instant::now();
         let world = World::open(&spec.path)?;
         let (mut tiles, mut list) = (Vec::new(), String::from("area,x,y,z,faces\n"));
+        let mut walls = Vec::new();
+        let mut flat = String::from("area,x,y,z,facing,width,height,faces,open,even,source\n");
         for (k, (name, area)) in areas.iter().enumerate() {
-            let (mut g, _) = super::grid::load(&world, *area, &[], threads)
+            let (mut g, tally) = super::grid::load(&world, *area, &[], threads)
                 .map_err(|e| format!("{}, area {name}: {e}", spec.label))?;
             let (census, _) = super::measure::volume(&mut g, threads);
             for o in &census.openings {
@@ -64,9 +69,26 @@ pub(crate) fn run(
                 let _ = writeln!(list, "{name},{x},{y},{z},{}", o.faces);
             }
             tiles.extend(census.tiles.into_iter().map(|t| (k, t)));
+            for w in super::walls::measure(&g, &tally, threads) {
+                let [x, y, z] = w.middle();
+                let _ = writeln!(
+                    flat,
+                    "{name},{x},{y},{z},{},{},{},{},{},{},{}",
+                    w.facing,
+                    w.width,
+                    w.height,
+                    w.faces,
+                    w.open,
+                    w.even,
+                    provinces.source([x, y, z])
+                );
+                walls.push((k, w));
+            }
         }
         let file = format!("openings-{}.csv", super::file_name(&spec.label));
         std::fs::write(dir.join(file), list)?;
+        let file = format!("walls-{}.csv", super::file_name(&spec.label));
+        std::fs::write(dir.join(file), flat)?;
         eprintln!(
             "{}: {} areas in {:.1} s",
             spec.label,
@@ -76,6 +98,7 @@ pub(crate) fn run(
         worlds.push(Measured {
             label: spec.label.clone(),
             tiles,
+            walls,
         });
     }
     let text = render(set, &areas, &provinces, &worlds);
@@ -103,6 +126,7 @@ fn areas(text: &str) -> Result<Vec<(&str, Area)>, Error> {
 /// The cave provinces of the world model and the land share of each.
 struct Provinces {
     caves: Option<soulgen_world::caves::Caves>,
+    model: std::sync::Arc<soulgen_world::model::Model>,
     /// Land share per [`Character::ALL`].
     shares: [f64; 8],
 }
@@ -148,7 +172,11 @@ impl Provinces {
                 *s /= land.max(1.0);
             }
         }
-        Ok(Self { caves, shares })
+        Ok(Self {
+            caves,
+            model,
+            shares,
+        })
     }
 
     /// The land share of the province named `name`, `None` for another name.
@@ -157,6 +185,42 @@ impl Provinces {
             .iter()
             .find(|c| c.name() == name)
             .map(|c| self.shares[*c as usize])
+    }
+
+    /// What of SoulGen's own shapes reaches the block at `at`: the cavern whose air lies within
+    /// two blocks, else the sculpted wonder whose box holds it, else `host` for the caves and
+    /// carvers of the host.
+    fn source(&self, at: [i32; 3]) -> String {
+        let [x, _, z] = at;
+        let mut found = Vec::new();
+        if let Some(caves) = &self.caves {
+            caves.caves_in([x, z, x, z], &mut found);
+        }
+        let pos = at.map(f64::from);
+        if let Some(s) = found
+            .iter()
+            .find(|s| s.shape.carve(pos[0], pos[1], pos[2]) < 2.0)
+        {
+            let kind = soulgen_world::caves::CavePlan::kind(s.cavern.kind);
+            return kind.map_or("cavern", |k| k.name()).to_owned();
+        }
+        let mut placed = Vec::new();
+        let column = Bounds {
+            x0: pos[0],
+            z0: pos[2],
+            x1: pos[0],
+            z1: pos[2],
+        };
+        let sculpts = self.model.sculpts();
+        sculpts.collect(column, self.model.as_ref(), &mut placed);
+        #[expect(clippy::cast_precision_loss, reason = "block positions")]
+        let at = at.map(|v| v as f32);
+        placed
+            .iter()
+            .find(|p| p.sculpture.bounds.contains(at))
+            .and_then(|p| sculpts.name(p.sculpt))
+            .unwrap_or("host")
+            .to_owned()
     }
 
     /// The province at the centre of tile `t` of `area`, `None` without cave provinces.
@@ -367,6 +431,7 @@ fn render(set: &str, areas: &[(&str, Area)], provinces: &Provinces, worlds: &[Me
     }
 
     out.push_str(&openings(areas, provinces, worlds));
+    out.push_str(&flat_walls(areas, worlds));
 
     out.push_str("\n## Per area\n\n");
     header(&mut out, "area", " centre | provinces of its tiles |");
@@ -481,6 +546,42 @@ fn openings(areas: &[(&str, Area)], provinces: &Provinces, worlds: &[Measured]) 
     head(&mut out, "area");
     for (k, (name, _)) in areas.iter().enumerate() {
         row(&mut out, name, &|a, _| a == k);
+    }
+    out
+}
+
+/// The table of the flat walls: per area, by size.
+fn flat_walls(areas: &[(&str, Area)], worlds: &[Measured]) -> String {
+    let [a, b, c] = SIZES.map(|(w, h)| format!("{w} × {h}"));
+    let [d, e] = EVEN_SIZES.map(|(w, h)| format!("{w} × {h}"));
+    let mut out = format!(
+        "\n## Flat walls\n\nPer world: patches of rock in one plane across X or Z facing the air \
+         of caves or open pits, holding a full rectangle of {a} / {b} / {c} blocks (width × \
+         height), then even walls, whose rock stands in two planes side by side, of {d} / {e}; per \
+         km². Structures are left out. Every wall with its place and source: walls-WORLD.csv.\n\n| area | km² |"
+    );
+    for w in worlds {
+        let _ = write!(out, " {} |", w.label);
+    }
+    let _ = writeln!(out, "\n|---|---:|{}", "---:|".repeat(worlds.len()));
+    let edge = f64::from(SIZE) / 1000.0;
+    let mut row = |name: &str, km2: f64, take: &dyn Fn(usize) -> bool| {
+        let _ = write!(out, "| {name} | {km2:.2} |");
+        for w in worlds {
+            #[expect(clippy::cast_precision_loss, reason = "a few thousand walls")]
+            let count = |even: bool, size: (usize, usize)| {
+                let held = |(k, w): &&(usize, Wall)| take(*k) && w.even == even && w.holds(size);
+                w.walls.iter().filter(held).count() as f64 / km2
+            };
+            let [a, b, c] = SIZES.map(|size| count(false, size));
+            let [d, e] = EVEN_SIZES.map(|size| count(true, size));
+            let _ = write!(out, " {a:.0} / {b:.0} / {c:.1}, {d:.0} / {e:.0} |");
+        }
+        out.push('\n');
+    };
+    row("all", areas.iter().map(|_| edge * edge).sum(), &|_| true);
+    for (k, (name, _)) in areas.iter().enumerate() {
+        row(name, edge * edge, &|a| a == k);
     }
     out
 }

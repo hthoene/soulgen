@@ -141,6 +141,11 @@ provinces gave 0.64×. The census the targets are measured with now:
   province at its centre; tiles pool per province; the world mean weighs each province by
   its share of the land (32 km sampled around the set), so the volume target is read off that
   mean, and the regional spread off the tiles' room and hall air (weighted alike).
+- **Flat walls** (since #133): patches of rock exactly in one plane across X or Z facing cave
+  air or an open pit, by the largest full rectangle they hold (8 × 10, 12 × 16 and 16 × 24
+  blocks), per km², structures left out; the target is as few as Vanilla and none of the
+  larger two. Even walls, in two planes side by side, are counted from 16 × 10 blocks on: a
+  wall stepping by a single block still looks flat.
 
 ## 2. How caves are generated
 
@@ -208,6 +213,16 @@ cutting the floor: a natural bridge where the passage crosses a cave, a ramp whe
 hall. The bed gives way to other passages, shafts and water. Over all 21 areas 53 openings per
 km² are left (Vanilla 187, before 316), three quarters of them with 30 faces or more, and
 0.50 % of the ground is broken (Vanilla 0.94 %, before 1.71 %).
+
+**No plane walls** (since #133). Vanilla's noise caves are shallow: their air is at most about
+-0.1 dense. Rock that cuts them with a density of +1 pushes the zero crossing of the host's
+interpolation onto the corners of its 4 × 8 × 4 cells, and a cut that starts at once along an
+outline (a mouth, a district, the land beside a river) stands upright: together they gave
+plane walls of up to 22 × 13 blocks. So everything that closes or opens the host's caves is as
+shallow as they are (`CLOSED_SLOPE`, `FILL_STEEPNESS`), joins them by `max` instead of adding
+to them, and comes and goes over a slope (`MOUTH_CORE`, `DISTRICT_CORE`). Where the cover has
+to end at once, beside a river, that slope runs in bays and spurs (`SLANT`). The census counts
+what is left under "Flat walls".
 
 **A'. Aquifers.** With all router fields as targets (A2), SoulGen sets the aquifer's
 floodedness, barrier and lava noises per province and per cavern: drowned galleries in flooded

@@ -64,6 +64,14 @@ update_config() { # <plugin-id>
     rm -f "$cur.merged"
 }
 
+# Removes the plugin's release packages, which would load it a second time beside its folder.
+remove_packages() { # <plugin-id>
+    case $1 in
+        soulshale-*) rm -fv plugins/soulshale-[0-9]*-"${1#soulshale-}".soul ;;
+        *) rm -fv plugins/"$1"-[0-9]*.soul ;;
+    esac
+}
+
 put "$stage/soulshale" soulshale
 for plugin in "$stage"/plugins/*/; do
     id=$(basename "$plugin")
@@ -73,6 +81,7 @@ for plugin in "$stage"/plugins/*/; do
     for file in "$plugin"*; do
         put "$file" "plugins/$id/$(basename "$file")"
     done
+    remove_packages "$id"
 done
 put "$stage/control.py" control.py
 

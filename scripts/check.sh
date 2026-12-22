@@ -64,7 +64,8 @@ else:
         if not more:
             break
         hit |= more
-    print("\n".join(sorted(hit)))
+    for n in sorted(hit):
+        print(n)
 print("--doc")
 for n in sorted(hit):
     if any("lib" in t["kind"] for t in packages[n]["targets"]):

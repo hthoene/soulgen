@@ -15,6 +15,7 @@
 //!   stay: they hardly add to the holes, and a rift in the land looks meant.
 
 use soulgen_core::seed::WorldSeed;
+use soulgen_noise::gradient2;
 use soulgen_noise::hash::mix64;
 
 use super::character::Shares;
@@ -40,11 +41,25 @@ const MOUTH_NOISE: (f64, u8, f64) = (32.0, 2, 0.0);
 const COVER_NOISE: (f64, u8, f64) = (48.0, 2, 0.0);
 /// How much thicker or thinner than [`GroundOptions::cover_blocks`] the cover gets.
 const UNEVEN: f32 = 0.35;
-/// Blocks over which the caves close below the cover's lower side.
-const FADE_BLOCKS: f32 = 8.0;
-/// Blocks a mouth's heart takes off the cover: all of it and what fades out below, so the
-/// mouth is open well before its heart.
-const MOUTH_BLOCKS: f32 = 48.0;
+/// Blocks below the cover's lower side down to which the caves stay closed.
+const FADE_BLOCKS: f32 = 7.0;
+/// Blocks a mouth's heart takes off the cover beyond all of it and what stays closed below, so
+/// the mouth is open well before its heart. No more than that: the cover slants down around a
+/// mouth instead of cutting its caves off straight.
+const MOUTH_OPEN: f32 = 6.5;
+/// How many blocks beyond open the cover is where a mouth is at its widest.
+const MOUTH_HEART: f32 = 8.0;
+/// The share of a patch of mouths in its heart: it opens over about a third of its width, so no
+/// cave ends in an upright wall along its outline.
+const MOUTH_CORE: f32 = 0.45;
+/// How much more land than [`GroundOptions::mouths`] the patches take with their rims, where
+/// the cover is still whole.
+const MOUTH_RIMS: f32 = 1.3;
+/// Blocks of closed rock the cover loses per block across where it ends at once: at least and
+/// at most, by a noise, so the slope runs in bays and spurs even along a straight river.
+const SLANT: (f32, f32) = (1.2, 3.0);
+/// The wavelength of that noise in blocks.
+const SLANT_NOISE: f64 = 26.0;
 /// Blocks below the ground where mouths start to open wider, fully so twice as deep: the hole
 /// itself stays no bigger than Vanilla's, no hall caves in.
 const MOUTH_ROOF: f32 = 12.0;
@@ -55,8 +70,12 @@ const MOUTH_DEPTH: f32 = 72.0;
 const MOUTH_WIDTH: f32 = 0.08;
 /// What the entrances gain at the hole itself: big ones get a little narrower than Vanilla's.
 const MOUTH_NARROW: f32 = 0.015;
-/// What a fully closed noise cave gains: more than any of them reaches below rock.
-pub const CLOSED: f32 = 1.0;
+/// The density of the closed rock per block from its edge: about the slope of the noise caves
+/// themselves. Their air is shallow (-0.1 at its deepest), so beside steeper rock the host's
+/// interpolation would snap every wall to the corners of its cells: flat planes.
+const CLOSED_SLOPE: f32 = 0.025;
+/// The most density of the closed rock: about as far from 0 as the caves' air beside it.
+pub const CLOSED_MOST: f32 = 0.1;
 /// How many more of the carved caves that start deep (`cave_extra_underground`, 0.07 per chunk
 /// in 104 blocks of height) stand in for those that start at any height (`cave`, 0.15 in 237):
 /// 0.94 times as many keep the deep as full of them as in Vanilla, the rest makes up for the
@@ -69,6 +88,7 @@ pub struct Ground {
     options: GroundOptions,
     mouths: Shares,
     cover: Shares,
+    slant: u64,
 }
 
 impl Ground {
@@ -78,6 +98,7 @@ impl Ground {
             options: options.clone(),
             mouths: Shares::new(mix64(seed.derive("caves.mouths")), MOUTH_NOISE),
             cover: Shares::new(mix64(seed.derive("caves.cover")), COVER_NOISE),
+            slant: mix64(seed.derive("caves.slant")),
         }
     }
 
@@ -96,8 +117,22 @@ impl Ground {
         } else {
             0.0
         };
-        let mouth = self.mouths.inside(self.mouths.sample(x, 0.0, z), share);
-        crate::as_f32(self.options.cover_blocks) * uneven - mouth * MOUTH_BLOCKS
+        let mouth = self.mouths.inside(
+            self.mouths.sample(x, 0.0, z),
+            share * MOUTH_RIMS,
+            MOUTH_CORE,
+        );
+        let blocks = crate::as_f32(self.options.cover_blocks);
+        let open = blocks * (1.0 + UNEVEN) + FADE_BLOCKS + MOUTH_OPEN;
+        blocks * uneven - mouth * open
+    }
+
+    /// Blocks of rock the cover loses per block away from where it ends at once, for the edge at
+    /// block `at`.
+    pub fn slant(&self, at: [i32; 2]) -> f32 {
+        let [x, z] = at.map(|v| f64::from(v) / SLANT_NOISE);
+        let noise = crate::to_f32(gradient2(self.slant, x, z));
+        SLANT.0 + (SLANT.1 - SLANT.0) * (0.5 + noise).clamp(0.0, 1.0)
     }
 
     /// The cover over the noodles: whole in the mouths too.
@@ -105,11 +140,11 @@ impl Ground {
         crate::as_f32(self.options.cover_blocks)
     }
 
-    /// How far the caves are closed `below` blocks under the open air with `cover` blocks of
-    /// closed rock: 0 as in Vanilla, 1 closed.
+    /// The closed rock as a density (positive: rock) `below` blocks under the open air with
+    /// `cover` blocks of it: the caves are what is left of the host's outside it.
     #[inline]
-    pub fn closing(cover: f32, below: f32) -> f32 {
-        ((cover - below) / FADE_BLOCKS + 1.0).clamp(0.0, 1.0)
+    pub fn closed(cover: f32, below: f32) -> f32 {
+        (CLOSED_SLOPE * (cover + FADE_BLOCKS - below)).min(CLOSED_MOST)
     }
 
     /// What the entrances lose (they open wider) `below` blocks under the open air in a mouth
@@ -117,8 +152,8 @@ impl Ground {
     /// nothing at its hole.
     #[inline]
     pub fn widening(cover: f32, below: f32) -> f32 {
-        let heart = ((-cover - FADE_BLOCKS) / (MOUTH_BLOCKS * 0.4)).clamp(0.0, 1.0);
-        let under = (below / MOUTH_ROOF - 1.0).min((MOUTH_DEPTH - below) / FADE_BLOCKS);
+        let heart = ((-cover - FADE_BLOCKS) / MOUTH_HEART).clamp(0.0, 1.0);
+        let under = (below / MOUTH_ROOF - 1.0).min((MOUTH_DEPTH - below) / MOUTH_ROOF);
         let hole = (2.0 - below / MOUTH_ROOF).clamp(0.0, 1.0);
         MOUTH_WIDTH * heart * under.clamp(0.0, 1.0) - MOUTH_NARROW * hole
     }
@@ -157,9 +192,9 @@ mod tests {
         let whole = covers.iter().filter(|c| **c >= 6.0).count();
         assert!(whole > 7_800, "{whole} of 10000 whole");
         assert!(ground.cover(0, 0, false) >= 6.0);
-        assert_eq!(Ground::closing(10.0, 5.0), 1.0);
-        assert_eq!(Ground::closing(10.0, 18.0), 0.0);
-        assert_eq!(Ground::closing(-FADE_BLOCKS, 0.0), 0.0);
+        assert_eq!(Ground::closed(10.0, 5.0), CLOSED_MOST);
+        assert!(Ground::closed(10.0, 18.0) < 0.0);
+        assert!(Ground::closed(-FADE_BLOCKS, 0.0) <= 0.0);
         assert_eq!(Ground::widening(10.0, 30.0), 0.0);
         assert_eq!(Ground::widening(-40.0, 30.0), MOUTH_WIDTH);
         assert_eq!(Ground::widening(-40.0, 5.0), -MOUTH_NARROW);

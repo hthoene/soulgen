@@ -6,7 +6,8 @@
 //!
 //! - **noodles, spaghetti and entrances** move by an offset (negative opens more and wider
 //!   ones, positive closes them): labyrinths get more winding passages, cavern countries and
-//!   quiet rock fewer;
+//!   quiet rock fewer. The walls of the latter two also get a relief
+//!   ([`CaveCharacter::uneven`]);
 //! - **rooms**: the entrances take an air field of their own (`min`), big flat halls from a
 //!   low noise where it is highest, covering a share of the rock inside the province's hall
 //!   districts: patches of a few hundred blocks where a broad noise is highest, so halls
@@ -28,7 +29,7 @@ use soulgen_core::cave::Character;
 use soulgen_core::field::WorldModel;
 use soulgen_core::seed::WorldSeed;
 use soulgen_noise::hash::mix64;
-use soulgen_noise::{Fractal, FractalParams};
+use soulgen_noise::{Fractal, FractalParams, gradient3};
 
 use super::CavesConfig;
 use super::biomes::{self, CaveBiome};
@@ -52,14 +53,15 @@ pub const FILL: usize = 4;
 pub const FLOOD: usize = 5;
 
 /// Each character's [`Modulation`], by [`Character::ALL`]; its rooms apply inside its hall
-/// districts ([`DISTRICTS`]).
+/// districts ([`DISTRICTS`]). More passages come from noodles rather than from wider spaghetti
+/// and entrances: the wider those are, the larger the flat stretches of their walls.
 const PROFILES: [Modulation; 8] = [
     // Labyrinth: more and wider spaghetti and noodles, some of the cheese filled.
-    [-0.012, -0.04, -0.03, 0.3, 0.15, 0.0],
+    [-0.017, -0.02, -0.015, 0.3, 0.15, 0.0],
     // Cavern country: big halls instead of passages.
     [0.06, 0.1, 0.08, 0.2, 0.3, 0.0],
     // Karst: galleries, a few halls, wetter.
-    [-0.006, -0.02, -0.02, 0.3, 0.1, 0.1],
+    [-0.008, -0.01, -0.01, 0.3, 0.1, 0.1],
     // Drowned: Vanilla's mix, a little quieter, more of it under water.
     [0.0, 0.0, 0.0, 0.3, 0.1, 0.3],
     // Volcanic: some halls, fewer noodles, dry.
@@ -67,7 +69,7 @@ const PROFILES: [Modulation; 8] = [
     // Frozen: fewer, quieter caves.
     [0.01, 0.02, 0.0, 0.3, 0.15, 0.0],
     // Sandstone: dry, some passages.
-    [0.0, -0.01, 0.0, 0.3, 0.2, -0.3],
+    [0.0, -0.005, 0.0, 0.3, 0.2, -0.3],
     // Quiet rock: few caves (×0.4).
     [0.05, 0.1, 0.1, 0.0, 0.6, 0.0],
 ];
@@ -109,6 +111,11 @@ const STEEPNESS: f32 = 6.0;
 const FILL_STEEPNESS: f32 = 1.0;
 /// The most density of the fill: about as far from 0 as the caves' air beside it.
 pub const FILL_MOST: f32 = 0.15;
+/// The relief in the walls of the entrances and the spaghetti: its wavelength in blocks.
+const RELIEF_BLOCKS: f64 = 16.0;
+/// The most density the relief adds or takes: under half of what the caves' air has at its
+/// deepest, so it bends their walls by a few blocks and neither closes nor tears them open.
+const RELIEF: f32 = 0.04;
 /// The least density at which the host takes pillars for rock.
 const PILLAR: f32 = 0.03;
 /// The smallest share of rooms or fill worth sampling a noise for.
@@ -197,6 +204,7 @@ pub struct CaveCharacter {
     districts: Shares,
     springs: Shares,
     ground: Ground,
+    relief: u64,
     min_y: f32,
     lined: bool,
 }
@@ -232,6 +240,7 @@ impl CaveCharacter {
             districts: Shares::new(mix64(seed.derive("caves.districts")), DISTRICT_NOISE),
             springs: Shares::new(mix64(seed.derive("caves.springs")), SPRING_NOISE),
             ground: Ground::new(&config.ground, seed),
+            relief: mix64(seed.derive("caves.relief")),
             min_y: crate::as_f32(min_y),
             lined: config.materials,
         })
@@ -339,6 +348,16 @@ impl CaveCharacter {
         })
     }
 
+    /// What the walls of the entrances and the spaghetti gain at `(x, y, z)` where a province
+    /// moves them by `offset`: the offset itself, from none of it to twice as much, and the
+    /// relief on top. An even offset would only move a tunnel's walls, as straight as they are.
+    #[inline]
+    pub fn uneven(&self, at: [f64; 3], offset: f32) -> f32 {
+        let [x, y, z] = at.map(|v| v / RELIEF_BLOCKS);
+        let relief = (2.0 * crate::to_f32(gradient3(self.relief, x, y, z))).clamp(-1.0, 1.0);
+        offset + relief * (offset.abs() + RELIEF)
+    }
+
     /// The factor of the provinces' changes at block Y `y` below a ground at `height`: none
     /// near the ground and the floor, fully between.
     #[inline]
@@ -398,6 +417,30 @@ mod tests {
             district < 0.25,
             "a district opens by {district} in 4 blocks"
         );
+    }
+
+    /// The relief bends the caves' walls every few blocks and as much out as in, without opening
+    /// or closing them.
+    #[test]
+    fn walls_have_relief() {
+        let character =
+            CaveCharacter::new(&CavesConfig::default(), WorldSeed::new(1), -64).unwrap();
+        for offset in [-0.02, 0.0, 0.1] {
+            let values: Vec<f32> = (0..20_000)
+                .map(|i| [i % 200 * 4, i % 7 * 8, i / 200 * 4])
+                .map(|at| character.uneven(at.map(f64::from), offset) - offset)
+                .collect();
+            let most = offset.abs() + RELIEF;
+            assert!(values.iter().all(|v| v.abs() <= most + 1e-6));
+            let mean = values.iter().sum::<f32>() / 20_000.0;
+            assert!(mean.abs() < 0.1 * most, "{mean} on average");
+            // Over the width of a flat wall of 8 blocks.
+            let bent = values
+                .windows(3)
+                .filter(|w| (w[2] - w[0]).abs() > 0.25 * most)
+                .count();
+            assert!(bent > 8_000, "{bent} of 20000 bent");
+        }
     }
 
     /// Sulfur caves come up to the ground in a few springs; other cave biomes keep the level.

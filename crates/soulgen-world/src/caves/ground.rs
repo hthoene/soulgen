@@ -54,7 +54,7 @@ const MOUTH_HEART: f32 = 8.0;
 const MOUTH_CORE: f32 = 0.45;
 /// How much more land than [`GroundOptions::mouths`] the patches take with their rims, where
 /// the cover is still whole.
-const MOUTH_RIMS: f32 = 1.3;
+const MOUTH_RIMS: f32 = 1.7;
 /// Blocks of closed rock the cover loses per block across where it ends at once: at least and
 /// at most, by a noise, so the slope runs in bays and spurs even along a straight river.
 const SLANT: (f32, f32) = (1.2, 3.0);

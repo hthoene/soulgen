@@ -137,7 +137,7 @@ pub(crate) fn create_density(
         .iter()
         .find(|(name, dim, _)| name == world.name() && dim == world.dimension())
         .and_then(|(_, _, w)| w.upgrade())
-        .filter(|w| std::ptr::eq(w.dimension, dimension))
+        .filter(|w| w.dimension.key == dimension.key)
         .ok_or_else(|| {
             Error::msg(format!(
                 "density function soulgen:{} needs SoulGen's generator in {} ({})",

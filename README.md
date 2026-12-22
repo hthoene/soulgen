@@ -41,8 +41,8 @@
 - **Still Vanilla to play.** Every Vanilla biome, every block of each biome and every structure
   stays, and structures sit naturally in the landscape. Wealth does not come easy: diamonds are
   half as common as in Vanilla by default, and ores follow regional geology.
-- **Light and fast.** Generates chunks about as fast as Vanilla and needs no more memory,
-  measured with a repeatable pregeneration benchmark.
+- **Light.** Needs no more memory than Vanilla's generator, measured with a repeatable
+  pregeneration benchmark, and is tuned for speed.
 - **Configurable.** Presets and options for almost everything, with a clear error for every
   wrong value. Prefer it realistic? The `calm` preset turns the fantasy elements off.
 
@@ -103,9 +103,9 @@ SoulGen's landscapes are made to be seen from afar. For the best experience:
 
 ## Configuration
 
-A world takes the built-in preset named in its generator (`default` or `calm`). To change it,
-put a file `plugins/soulgen/overworld/presets/<preset>.toml` on the server that names only
-what it changes:
+A world takes the built-in preset named in its generator (`default`, `calm` or
+`vanilla_caves`). To change it, put a file `plugins/soulgen/overworld/presets/<preset>.toml` on
+the server that names only what it changes:
 
 ```toml
 [ores]
@@ -129,8 +129,8 @@ cargo build --release -p soulgen-plugin   # the plugin: target/release/libsoulge
 scripts/check.sh                          # formatting, clippy and tests
 ```
 
-SoulGen needs the next Soulshale release after 0.1.0-beta.34 (plugin API `soulshale.slots`
-1.12); until it is out, it builds against Soulshale's `dev` branch.
+SoulGen needs Soulshale 0.1.0-beta.36 or newer (plugin API `soulshale.slots` 1.13) and builds
+against that release.
 `scripts/build-soulshale.sh` builds a matching Soulshale server together with the plugin.
 
 Maps of the world model need no server:

@@ -8,7 +8,10 @@ use soulgen_core::field::{ColumnSample, FieldSet, WorldModel};
 use soulgen_core::role::Bounds;
 use soulgen_core::scratch::LATTICE_FIELDS;
 
-use super::{CAVE_BIOME, CAVE_LEVEL, FIELDS, HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, SCULPTED};
+use super::{
+    CAVE_BIOME, CAVE_LEVEL, COVER, FIELDS, HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, RIVER,
+    SCULPTED, WATER_LEVEL,
+};
 use crate::model::Model;
 
 /// Lattice points per tile side, as a shift: 8 points, 2 chunks.
@@ -104,6 +107,8 @@ fn complete(
             -1.0
         };
         values[MODULATION..MODULATION + 6].copy_from_slice(&modulation);
+        let dry = values[RIVER] <= 0.0 && values[WATER_LEVEL] < values[HEIGHT];
+        values[COVER] = character.ground().cover(at[0], at[1], dry);
     }
     let sculpts = model.sculpts();
     if !sculpts.is_empty() {

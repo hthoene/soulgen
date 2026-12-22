@@ -338,6 +338,20 @@ pub(crate) struct RiverCave {
     bounds: Box3,
 }
 
+impl RiverCave {
+    /// The air at `pos`, the river's channel with it, and the rock its other parts keep there.
+    fn air_and_kept(&self, pos: [f64; 3]) -> (f64, f64) {
+        let river = if self.river.bounds().contains(pos) {
+            self.river.depth(pos)
+        } else {
+            ROCK
+        };
+        self.shape
+            .as_ref()
+            .map_or((river, ROCK), |s| s.air_and_kept(pos, river))
+    }
+}
+
 impl CavernShape for RiverCave {
     fn bounds(&self) -> [i32; 6] {
         blocks(&self.bounds)
@@ -351,21 +365,12 @@ impl CavernShape for RiverCave {
     }
 
     fn carve(&self, x: f64, y: f64, z: f64) -> f32 {
-        let pos = [x, y, z];
-        let mut air = ROCK;
-        let mut kept = ROCK;
-        if let Some(shape) = &self.shape {
-            air = shape.depth(pos);
-            kept = shape.kept(pos);
-        }
-        if self.river.bounds().contains(pos) {
-            air = air.max(self.river.depth(pos));
-        }
+        let (air, kept) = self.air_and_kept([x, y, z]);
         crate::to_f32(-air.min(-kept))
     }
 
     fn fill(&self, x: f64, y: f64, z: f64) -> f32 {
-        crate::to_f32(self.shape.as_ref().map_or(ROCK, |s| s.kept([x, y, z])))
+        crate::to_f32(self.air_and_kept([x, y, z]).1)
     }
 
     fn openings(&self, out: &mut Vec<Opening>) {

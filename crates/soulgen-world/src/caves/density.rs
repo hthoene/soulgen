@@ -4,7 +4,10 @@
 //! - **Entrances** (`min(input, carve)`): every cavern's air, at every depth, since both
 //!   branches of Vanilla's cave formula read the entrances.
 //! - **Pillars** (`max(input, fill)`): the rock a cavern keeps standing in its air (columns,
-//!   bridges, ledges), so Vanilla's caves never cut it loose.
+//!   bridges, ledges) and under its passages, so Vanilla's caves never cut it loose. In the
+//!   passages leading to a cavern Vanilla's pillars and the provinces' fill give way: they are
+//!   the walk to it. The entrances (near the ground nothing else reads the pillars) and the
+//!   **noodles** (cut last) keep off that rock too.
 //! - **Aquifer floodedness**: dry inside every cavern's box, so no perched pools, water walls or
 //!   barriers between fluid levels fill a designed cavern (its own water comes from its
 //!   package); near the sea's surface
@@ -41,6 +44,7 @@ pub(crate) fn densities(caves: &Arc<Caves>) -> Vec<Box<dyn Density>> {
     [
         Wrapped::CaveEntrances,
         Wrapped::CavePillars,
+        Wrapped::CaveNoodle,
         Wrapped::AquiferFloodedness,
     ]
     .into_iter()
@@ -83,11 +87,31 @@ fn apply(role: Wrapped, shapes: &[Arc<dyn CavernShape>], pos: [i32; 3], v: f32) 
                 }
             }
             _ if !((x0..=x1).contains(&x) && (y0..=y1).contains(&y) && (z0..=z1).contains(&z)) => {}
-            Wrapped::CavePillars => v = v.max((SLOPE * shape.fill(fx, fy, fz)).min(DEPTH)),
-            _ => v = v.min((SLOPE * shape.carve(fx, fy, fz)).max(-DEPTH)),
+            Wrapped::CavePillars => {
+                // A passage is barely wider than a pillar: one across it would close the way.
+                if v > -DEPTH && shape.span(fx, fz).is_none() {
+                    v = v.min((SLOPE * shape.carve(fx, fy, fz)).max(-DEPTH));
+                }
+                v = v.max((SLOPE * shape.fill(fx, fy, fz)).min(DEPTH));
+            }
+            Wrapped::CaveNoodle => v = keep(v, shape.fill(fx, fy, fz)),
+            _ => {
+                v = v.min((SLOPE * shape.carve(fx, fy, fz)).max(-DEPTH));
+                v = keep(v, shape.fill(fx, fy, fz));
+            }
         }
     }
     v
+}
+
+/// `v` closed where `fill` blocks of rock are kept; elsewhere as it is.
+#[inline]
+fn keep(v: f32, fill: f32) -> f32 {
+    if fill > 0.0 {
+        v.max((SLOPE * fill).min(DEPTH))
+    } else {
+        v
+    }
 }
 
 impl Density for CaveDensity {

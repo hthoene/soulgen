@@ -299,6 +299,15 @@ impl ChunkGenerator for SoulGenGenerator {
             .collect()
     }
 
+    fn carver_rules(&self) -> Vec<(String, f32, Option<u32>)> {
+        self.world
+            .pipeline
+            .carver_rules()
+            .iter()
+            .map(|(carver, scale)| (carver.clone(), *scale, None))
+            .collect()
+    }
+
     fn spawn(&self) -> Option<BlockPos> {
         self.world
             .pipeline

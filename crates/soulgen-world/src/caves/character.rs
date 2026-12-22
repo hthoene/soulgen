@@ -32,6 +32,7 @@ use soulgen_noise::{Fractal, FractalParams};
 
 use super::CavesConfig;
 use super::biomes::{self, CaveBiome};
+use super::ground::Ground;
 use super::provinces::Provinces;
 
 /// The values a province gives Vanilla's caves, per column: offsets on noodles, spaghetti and
@@ -108,7 +109,7 @@ const QUANTILE_POINTS: u32 = 4096;
 
 /// A noise with its quantiles: which value a share of the volume lies above.
 #[derive(Debug)]
-struct Shares {
+pub(super) struct Shares {
     noise: Fractal,
     flatten: f64,
     /// Sorted samples.
@@ -116,7 +117,7 @@ struct Shares {
 }
 
 impl Shares {
-    fn new(seed: u64, (wavelength, octaves, flatten): (f64, u8, f64)) -> Self {
+    pub(super) fn new(seed: u64, (wavelength, octaves, flatten): (f64, u8, f64)) -> Self {
         let noise = Fractal::new(
             seed,
             FractalParams {
@@ -155,7 +156,7 @@ impl Shares {
     }
 
     /// The noise at `(x, y, z)`.
-    fn sample(&self, x: f64, y: f64, z: f64) -> f32 {
+    pub(super) fn sample(&self, x: f64, y: f64, z: f64) -> f32 {
         crate::to_f32(self.noise.sample3(x, y * self.flatten, z))
     }
 
@@ -166,7 +167,7 @@ impl Shares {
 
     /// How far a noise `value` lies inside the part `share` of the volume covers: 0 outside, 1
     /// in its inner [`DISTRICT_CORE`], between at its edge.
-    fn inside(&self, value: f32, share: f32) -> f32 {
+    pub(super) fn inside(&self, value: f32, share: f32) -> f32 {
         if share <= 0.0 {
             return 0.0;
         }
@@ -186,6 +187,7 @@ pub struct CaveCharacter {
     fill: Shares,
     districts: Shares,
     springs: Shares,
+    ground: Ground,
     min_y: f32,
     lined: bool,
 }
@@ -220,6 +222,7 @@ impl CaveCharacter {
             fill: Shares::new(mix64(seed.derive("caves.fill")), FILL_NOISE),
             districts: Shares::new(mix64(seed.derive("caves.districts")), DISTRICT_NOISE),
             springs: Shares::new(mix64(seed.derive("caves.springs")), SPRING_NOISE),
+            ground: Ground::new(&config.ground, seed),
             min_y: crate::as_f32(min_y),
             lined: config.materials,
         })
@@ -298,9 +301,14 @@ impl CaveCharacter {
         self.lined
     }
 
-    /// Whether the provinces change Vanilla's caves at all.
+    /// Whether the provinces or the closed ground change Vanilla's caves at all.
     pub fn modulates(&self) -> bool {
-        self.strength > 0.0
+        self.strength > 0.0 || self.ground.closes()
+    }
+
+    /// The closed ground over the caves.
+    pub fn ground(&self) -> &Ground {
+        &self.ground
     }
 
     /// How far inside the rooms `(x, y, z)` lies, as a density (negative: air), where rooms

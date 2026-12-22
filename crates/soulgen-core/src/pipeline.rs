@@ -24,6 +24,7 @@ pub struct Pipeline {
     feature_rules: Vec<FeatureRule>,
     spawn: Option<Box<dyn SpawnFinder>>,
     feature_factors: Option<Box<dyn FeatureFactors>>,
+    carver_rules: Vec<(String, f32)>,
 }
 
 /// How often the host's built-in features step places a placed feature compared to Vanilla.
@@ -88,6 +89,17 @@ impl Pipeline {
     /// The feature rules, in the order they were added.
     pub fn feature_rules(&self) -> &[FeatureRule] {
         &self.feature_rules
+    }
+
+    /// Starts the host's carver `carver` (`minecraft:cave`, or `#` and a tag) `scale` times as
+    /// often as Vanilla (0 never); a later rule overrides an earlier one.
+    pub fn add_carver_rule(&mut self, carver: impl Into<String>, scale: f32) {
+        self.carver_rules.push((carver.into(), scale));
+    }
+
+    /// The carver rules, in the order they were added.
+    pub fn carver_rules(&self) -> &[(String, f32)] {
+        &self.carver_rules
     }
 
     /// Sets the spawn finder.

@@ -2216,6 +2216,32 @@ default). Ore inside the rock stays.
 
 Type `bool`, default `true`.
 
+### `caves.ground`
+
+The closed ground over the caves.
+
+Table (`GroundOptions`).
+
+### `caves.ground.cover_blocks`
+
+Blocks of rock below the ground that Vanilla's noise caves leave closed, on
+average; 0 leaves the ground as open as Vanilla's.
+
+Type `i32`, default `10`, range `0..=64`.
+
+### `caves.ground.mouths`
+
+Share of the land whose cover thins out, so caves open there as natural mouths.
+
+Type `f64`, default `0.5`, range `0.0..=1.0`.
+
+### `caves.ground.carved`
+
+Share of Vanilla's carved caves that still start near the ground; the rest start
+deep down instead.
+
+Type `f64`, default `0.0`, range `0.0..=1.0`.
+
 ### `caves.layers`
 
 The depth layers.

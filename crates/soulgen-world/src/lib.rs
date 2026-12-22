@@ -205,7 +205,7 @@ pub fn cave_plan(config: &Config, seed: WorldSeed) -> soulgen_core::Result<caves
 }
 
 /// The cave plan of `config` and `seed` on `model`, if any cavern can lie in its world, its
-/// caverns carved through `pipeline`'s densities and the cleanup of rock needles, its cave
+/// caverns and the ravines carved through `pipeline`'s densities and the cleanup of rock needles, its cave
 /// walls, water, life and wonders added as hooks; then the guard that hides a share of the ore
 /// the caves lay bare (it runs after every hook before it), and last the seal keeping every
 /// water from spilling.
@@ -257,7 +257,9 @@ fn caves(
     let caves = plan
         .any()
         .then(|| Arc::new(caves::Caves::on(plan, model.clone())));
-    for density in caves.iter().flat_map(caves::densities) {
+    let ravines = (options.enabled && options.ground.ravine_relief > 0.0)
+        .then(|| caves::Ravines::new(options.ground.ravine_relief, seed));
+    for density in caves::densities(caves.as_ref(), ravines.map(Arc::new).as_ref()) {
         pipeline.add_density(density);
     }
     // Last of all hooks: no water spills, whatever placed it.

@@ -2242,6 +2242,13 @@ deep down instead.
 
 Type `f64`, default `0.0`, range `0.0..=1.0`.
 
+### `caves.ground.ravine_relief`
+
+How rugged the walls of ravines are: ledges, bulges and gullies up to a few blocks
+deep; 0 leaves ravines to Vanilla, long and straight.
+
+Type `f64`, default `1.0`, range `0.0..=1.0`.
+
 ### `caves.layers`
 
 The depth layers.

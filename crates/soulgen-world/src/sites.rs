@@ -560,7 +560,7 @@ fn blocks_to_chunks(blocks: f32) -> i32 {
     (blocks / 16.0).ceil() as i32 + 1
 }
 
-/// Java's `java.util.Random`, as Vanilla's structure placement draws from it.
+/// Java's `java.util.Random`, as Vanilla's structure placement and carvers draw from it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct JavaRandom {
     seed: i64,
@@ -587,6 +587,14 @@ impl JavaRandom {
         )
     }
 
+    /// `WorldgenRandom.setLargeFeatureSeed`.
+    pub(crate) fn large_feature_of_chunk(seed: i64, cx: i32, cz: i32) -> Self {
+        let mut random = Self::new(seed);
+        let x = i64::from(cx).wrapping_mul(random.next_long());
+        let z = i64::from(cz).wrapping_mul(random.next_long());
+        Self::new(x ^ z ^ seed)
+    }
+
     #[expect(
         clippy::cast_possible_truncation,
         reason = "Java's (int) cast of at most 32 bits"
@@ -597,7 +605,7 @@ impl JavaRandom {
     }
 
     /// `nextInt(bound)` for `bound > 0`.
-    fn next_bounded(&mut self, bound: i32) -> i32 {
+    pub(crate) fn next_bounded(&mut self, bound: i32) -> i32 {
         if bound.isolate_lowest_one() == bound {
             #[expect(clippy::cast_possible_truncation, reason = "below bound")]
             return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
@@ -627,7 +635,8 @@ impl JavaRandom {
         bits * f64::from(2.0_f32).powi(-53)
     }
 
-    fn next_float(&mut self) -> f32 {
+    /// `nextFloat()`.
+    pub(crate) fn next_float(&mut self) -> f32 {
         #[expect(clippy::cast_precision_loss, reason = "24 bits are exact in f32")]
         let bits = self.next(24) as f32;
         bits / 16_777_216.0

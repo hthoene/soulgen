@@ -221,13 +221,17 @@ outline (a mouth, a district, the land beside a river) stands upright: together 
 plane walls of up to 22 × 13 blocks. So everything that closes or opens the host's caves is as
 shallow as they are (`CLOSED_SLOPE`, `FILL_STEEPNESS`), joins them by `max` instead of adding
 to them, and comes and goes over a slope (`MOUTH_CORE`, `DISTRICT_CORE`). Where the cover has
-to end at once, beside a river, that slope runs in bays and spurs (`SLANT`).
+to end at once, beside a river, that slope runs in bays and spurs (`SLANT`), and the cover's
+lower side bends in and out everywhere (`BEND`).
 Vanilla's wide tunnels have flat stretches of their own, and an even offset only moves those
 walls: so the entrances and the spaghetti get a relief of 16 blocks (`CaveCharacter::uneven`),
 under half as strong as their air, and labyrinths get their passages from noodles rather than
-from wider spaghetti. The census counts what is left under "Flat walls": Vanilla's ravines,
-long and straight as its carver makes them, and Vanilla's own caves, of which SoulGen's high,
-dry land shows more than Vanilla's.
+from wider spaghetti. Vanilla's canyon carver cuts ravines whose walls stand upright and
+straight for dozens of blocks, and a carver knows no relief: so SoulGen switches it off and
+carves the same ravines, drawn from the same random numbers, through the cave functions
+(`caves/ravines.rs`), with walls that lean, bulge and step back into ledges and gullies
+(`caves.ground.ravine_relief`). The census counts what is left under "Flat walls": Vanilla's own
+caves, of which SoulGen's high, dry land shows more than Vanilla's.
 
 **A'. Aquifers.** With all router fields as targets (A2), SoulGen sets the aquifer's
 floodedness, barrier and lava noises per province and per cavern: drowned galleries in flooded

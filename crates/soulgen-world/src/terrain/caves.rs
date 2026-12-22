@@ -100,10 +100,12 @@ impl CaveDensity {
             let at = [x, f64::from(y), z];
             match self.wrapped {
                 Wrapped::CaveNoodle => *o += modulation[NOODLE] * fade,
-                Wrapped::CaveSpaghetti2d => *o += modulation[SPAGHETTI] * fade,
+                Wrapped::CaveSpaghetti2d => {
+                    *o += character.uneven(at, modulation[SPAGHETTI]) * fade;
+                }
                 Wrapped::AquiferFloodedness => *o += modulation[FLOOD] * fade,
                 Wrapped::CaveEntrances => {
-                    *o += modulation[ENTRANCES] * fade;
+                    *o += character.uneven(at, modulation[ENTRANCES]) * fade;
                     if let Some(room) = character.room(at, modulation[ROOMS] * fade) {
                         *o = o.min(room);
                     }

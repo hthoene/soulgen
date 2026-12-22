@@ -8,6 +8,7 @@
 //! soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] [--only MAPS] [--from X,Z --to X,Z] [--vanilla DIR] [--out DIR]
 //! soulgen-render census  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--scale N] --vanilla DIR [--dimension NAME] [--out FILE]
 //! soulgen-render pacing  [--seeds N,...] [--preset NAME] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]] [--walks N] [--out FILE]
+//! soulgen-render rivers  <world> [--area X0,Z0,X1,Z1] [--level-seed S] [--preset NAME] [--config FILE] [--out FILE]
 //! soulgen-render trees   [--seed N] [--config FILE] [--zoom N] [--out DIR]
 //! soulgen-render spawn   [--seed N] [--config FILE]
 //! ```
@@ -25,6 +26,7 @@ mod iso;
 mod maps;
 mod material;
 mod pacing;
+mod rivers;
 mod section;
 mod table;
 mod trees;
@@ -99,6 +101,12 @@ USAGE:
       river, a lake, a slope, a cliff, a sight of each tier and kind, and the relief within
       256 blocks, per seed, as Markdown (FILE, default: printed). Default seeds 1,2, 400 walks
       per seed starting in the 24000 blocks around 0,0.
+  soulgen-render rivers  <world> [--area X0,Z0,X1,Z1] [--level-seed S] [--preset NAME]
+                         [--config FILE] [--out FILE]
+      Whether every planned river of SoulGen's model (level seed S, default soulgen) runs on in
+      the world's generated chunks: closed steps (the water starts anew right behind a row of
+      blocks) and dry gaps per km of river, and how wide the water runs over its steps, by
+      river width, as a Markdown table; each break as a line of FILE (default rivers.csv).
   soulgen-render trees   [--seed N] [--config FILE] [--zoom N] [--out DIR]
       Gallery of SoulGen's tree species, no server or world needed: each species alone on a
       flat 64 x 64 plot of its home biome, drawn isometric (default zoom 6):
@@ -142,6 +150,11 @@ fn run(raw: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     if args.command == "caves" {
         let out = caves::run(&args, threads)?;
+        println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
+        return Ok(());
+    }
+    if args.command == "rivers" {
+        let out = rivers::run(&args, threads)?;
         println!("wrote {out} in {:.2} s", started.elapsed().as_secs_f64());
         return Ok(());
     }

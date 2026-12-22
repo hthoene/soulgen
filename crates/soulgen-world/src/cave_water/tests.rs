@@ -161,8 +161,8 @@ fn pools_fill_fall_and_never_spill() {
 }
 
 /// A river stepping down a block: the seal leaves the air above the lower water open so the
-/// upper surface flows over its lip, also under lily pads and onto seagrass, but still closes
-/// air beside water with no water below.
+/// upper surface flows over its lip, also under lily pads and onto seagrass
+/// and ice, but still closes air beside water with no water below.
 #[test]
 fn seal_keeps_river_steps_open() {
     let names = Names::default();
@@ -186,6 +186,7 @@ fn seal_keeps_river_steps_open() {
     for x in (16..32).step_by(3) {
         blocks[at(x, 13, 23)] = id("minecraft:lily_pad");
         blocks[at(x + 1, 11, 24)] = id("minecraft:seagrass");
+        blocks[at(x + 2, 11, 24)] = id("minecraft:ice");
     }
     // A dry shaft beside the upper water, down to rock.
     for y in 4..=12 {

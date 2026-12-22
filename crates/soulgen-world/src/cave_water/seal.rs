@@ -35,6 +35,7 @@ pub(crate) struct SpillSeal {
     stone: BlockId,
     /// Still water and the plants that stand in it.
     wet: Vec<BlockId>,
+    ice: BlockId,
     /// Rock the seal copies from a neighbour.
     rock: Vec<BlockId>,
 }
@@ -74,6 +75,7 @@ impl SpillSeal {
             water: b("water", "level=0")?,
             stone: b("stone", "")?,
             wet,
+            ice: b("ice", "")?,
             rock,
         })
     }
@@ -99,7 +101,8 @@ impl SpillSeal {
 
     /// Whether the air at `(x, y, z)` of the area lets the surface water beside it at `(wx, y,
     /// wz)` (no water above it, open or under a lily pad) flow over: the first block below the
-    /// air that is not open is still water (or a plant in it), which the flow falls into.
+    /// air that is not open is still water (or a plant in it), which the flow falls into, or ice on
+    /// it: a frozen river's lower water freezes with its own chunk, maybe before the upper.
     fn falls_over(
         &self,
         chunk: &ChunkData<'_>,
@@ -118,7 +121,8 @@ impl SpillSeal {
         while self.open(chunk.get(x, below, z)) {
             below -= 1;
         }
-        self.wet(chunk.get(x, below, z))
+        let below = chunk.get(x, below, z);
+        self.wet(below) || below == Some(self.ice)
     }
 
     fn wet(&self, b: Option<BlockId>) -> bool {

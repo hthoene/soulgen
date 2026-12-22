@@ -13,6 +13,8 @@ mod spill;
 mod walk;
 mod walls;
 
+pub(crate) use set::level_seed;
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

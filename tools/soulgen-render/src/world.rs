@@ -62,6 +62,20 @@ impl World {
         })
     }
 
+    /// The positions of every stored chunk.
+    pub(crate) fn chunks(&self) -> Result<Vec<(i32, i32)>, soulgen_anvil::Error> {
+        let mut out = Vec::new();
+        for pos in self.dir.regions()? {
+            let region = RegionFile::open(self.dir.file(pos))?;
+            out.extend(
+                region
+                    .chunks()
+                    .map(|(lx, lz)| (pos.x * 32 + lx.cast_signed(), pos.z * 32 + lz.cast_signed())),
+            );
+        }
+        Ok(out)
+    }
+
     /// The smallest area holding every stored chunk, `None` for an empty world.
     pub(crate) fn bounds(&self) -> Result<Option<Area>, soulgen_anvil::Error> {
         let mut bounds: Option<(i32, i32, i32, i32)> = None;
@@ -127,6 +141,8 @@ fn warn(cx: i32, cz: i32, e: &soulgen_anvil::Error) {
 #[derive(Debug)]
 pub(crate) struct ChunkIds {
     pub(crate) pos: (i32, i32),
+    /// Whether the chunk is generated to the end.
+    pub(crate) full: bool,
     /// Lowest section y and the ids of each section from there up; `None` if not generated.
     pub(crate) sections: Option<(i32, Vec<Box<[Id; SECTION_BLOCKS]>>)>,
 }
@@ -141,15 +157,18 @@ impl ChunkIds {
         let Some(chunk) = loader.chunk(world, pos.0, pos.1) else {
             return Self {
                 pos,
+                full: false,
                 sections: None,
             };
         };
         let Some(first) = chunk.sections.first().map(|s| i32::from(s.y)) else {
             return Self {
                 pos,
+                full: false,
                 sections: None,
             };
         };
+        let full = chunk.status.ends_with("full");
         let last = chunk.sections.last().map_or(first, |s| i32::from(s.y));
         let air = resolver.air();
         let mut sections: Vec<Box<[Id; SECTION_BLOCKS]>> = (first..=last)
@@ -161,6 +180,7 @@ impl ChunkIds {
         }
         Self {
             pos,
+            full,
             sections: Some((first, sections)),
         }
     }

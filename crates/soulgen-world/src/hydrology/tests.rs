@@ -275,3 +275,29 @@ fn a_world_start_computes_each_plan_once() {
         );
     }
 }
+
+/// No lake lies below the sea's level, whose water would rise over its shores: a hollow behind
+/// the coast with a low rim in the test server's world (seed `soulgen`).
+#[test]
+fn lakes_never_lie_below_the_sea() {
+    let model = Model::new(&Config::default(), WorldSeed::new(-2_022_051_715)).unwrap();
+    let cell = model.column(5168.0, -3704.0).0.continent.cell;
+    let seed = WorldSeed::new(-2_022_051_715);
+    let s = Drainage::new(&RiversConfig::default(), &LakesConfig::default(), seed, 63).settings;
+    let plan = Plan::compute(cell, &model, &s).unwrap();
+    let (width, depth) = plan.size();
+    let mut lakes = 0;
+    for k in 0..width * depth {
+        let node = plan.node_at(k);
+        if node.kind == Kind::Lake {
+            lakes += 1;
+            assert!(
+                node.level >= s.sea_level,
+                "{:?}: {}",
+                plan.position(k),
+                node.level
+            );
+        }
+    }
+    assert!(lakes > 0, "no lake");
+}

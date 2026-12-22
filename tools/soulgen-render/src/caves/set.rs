@@ -43,22 +43,30 @@ pub(crate) fn run(
     dir: &std::path::Path,
 ) -> Result<String, Error> {
     let set = args.set.as_deref().unwrap_or_default();
-    if set != "representative" {
-        return Err(format!("unknown set {set}: representative").into());
-    }
-    let areas = areas(REPRESENTATIVE)?;
+    let own = match set {
+        "representative" => REPRESENTATIVE.to_owned(),
+        file => std::fs::read_to_string(file)
+            .map_err(|e| format!("set {file}: representative or a file of areas ({e})"))?,
+    };
+    let areas = areas(&own)?;
     let provinces = Provinces::new(args, threads)?;
     let mut worlds = Vec::new();
     for spec in specs {
         let started = std::time::Instant::now();
         let world = World::open(&spec.path)?;
-        let mut tiles = Vec::new();
+        let (mut tiles, mut list) = (Vec::new(), String::from("area,x,y,z,faces\n"));
         for (k, (name, area)) in areas.iter().enumerate() {
             let (mut g, _) = super::grid::load(&world, *area, &[], threads)
                 .map_err(|e| format!("{}, area {name}: {e}", spec.label))?;
             let (census, _) = super::measure::volume(&mut g, threads);
+            for o in &census.openings {
+                let [x, y, z] = o.at;
+                let _ = writeln!(list, "{name},{x},{y},{z},{}", o.faces);
+            }
             tiles.extend(census.tiles.into_iter().map(|t| (k, t)));
         }
+        let file = format!("openings-{}.csv", super::file_name(&spec.label));
+        std::fs::write(dir.join(file), list)?;
         eprintln!(
             "{}: {} areas in {:.1} s",
             spec.label,
@@ -358,6 +366,8 @@ fn render(set: &str, areas: &[(&str, Area)], provinces: &Provinces, worlds: &[Me
         out.push('\n');
     }
 
+    out.push_str(&openings(areas, provinces, worlds));
+
     out.push_str("\n## Per area\n\n");
     header(&mut out, "area", " centre | provinces of its tiles |");
     for (k, (label, area)) in areas.iter().enumerate() {
@@ -383,6 +393,94 @@ fn render(set: &str, areas: &[(&str, Area)], provinces: &Provinces, worlds: &[Me
         );
         let sums: Vec<Sum> = per_area.iter().map(|a| a[k]).collect();
         cells(&mut out, &sums);
+    }
+    out
+}
+
+/// The ground of a set of tiles: how whole it is.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ground {
+    land: u64,
+    broken: u64,
+    openings: u64,
+    big: u64,
+    near: u64,
+    near_air: u64,
+}
+
+impl Ground {
+    fn add(&mut self, t: &Tile) {
+        self.land += t.land;
+        self.broken += t.broken;
+        self.openings += t.openings;
+        self.big += t.big_openings;
+        self.near += t.near;
+        self.near_air += t.near_air;
+    }
+
+    /// Openings and big openings per km² of dry land, broken columns and air near the ground
+    /// in percent.
+    fn values(&self) -> [f64; 4] {
+        [
+            1e6 * super::measure::ratio(self.openings, self.land),
+            1e6 * super::measure::ratio(self.big, self.land),
+            100.0 * super::measure::ratio(self.broken, self.land),
+            100.0 * super::measure::ratio(self.near_air, self.near),
+        ]
+    }
+}
+
+/// The tables of the openings of caves on dry land: per province and per area.
+fn openings(areas: &[(&str, Area)], provinces: &Provinces, worlds: &[Measured]) -> String {
+    use super::openings::{BIG, NEAR};
+    let mut out = format!(
+        "\n## Openings on dry land\n\nPer world: openings of caves of 500+ blocks to the open \
+         air per km² of dry land / big ones ({BIG}+ faces) / land columns whose ground a cave \
+         breaks through / cave air in the top {NEAR} blocks. Every opening with its place: \
+         openings-WORLD.csv.\n\n"
+    );
+    let head = |out: &mut String, first: &str| {
+        let _ = write!(out, "| {first} | land km² |");
+        for w in worlds {
+            let _ = write!(out, " {} |", w.label);
+        }
+        let _ = writeln!(out, "\n|---|---:|{}", "---:|".repeat(worlds.len()));
+    };
+    let row = |out: &mut String, name: &str, take: &dyn Fn(usize, &Tile) -> bool| {
+        let sums: Vec<Ground> = worlds
+            .iter()
+            .map(|w| {
+                let mut sum = Ground::default();
+                for (_, t) in w.tiles.iter().filter(|(k, t)| take(*k, t)) {
+                    sum.add(t);
+                }
+                sum
+            })
+            .collect();
+        #[expect(clippy::cast_precision_loss, reason = "a few million columns")]
+        let land = sums.first().map_or(0.0, |s| s.land as f64 / 1e6);
+        let _ = write!(out, "| {name} | {land:.2} |");
+        for s in sums {
+            let [n, big, broken, air] = s.values();
+            let _ = write!(out, " {n:.0} / {big:.0} / {broken:.2} % / {air:.2} % |");
+        }
+        out.push('\n');
+    };
+    head(&mut out, "province");
+    for c in Character::ALL {
+        let of = |k: usize, t: &Tile| provinces.of(areas[k].1, t) == Some(c);
+        if worlds
+            .first()
+            .is_some_and(|w| w.tiles.iter().any(|(k, t)| of(*k, t)))
+        {
+            row(&mut out, c.name(), &of);
+        }
+    }
+    row(&mut out, "all", &|_, _| true);
+    out.push('\n');
+    head(&mut out, "area");
+    for (k, (name, _)) in areas.iter().enumerate() {
+        row(&mut out, name, &|a, _| a == k);
     }
     out
 }

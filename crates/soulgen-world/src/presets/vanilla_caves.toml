@@ -1,5 +1,6 @@
 # vanilla_caves: SoulGen's surface over Vanilla's underground, for servers that want exactly
-# that.
+# that. Its caves open to the air as Vanilla's do, more often in SoulGen's relief: [caves.ground]
+# is off with the rest.
 
 [caves]
 enabled = false

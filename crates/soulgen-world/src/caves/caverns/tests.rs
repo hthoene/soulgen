@@ -241,6 +241,29 @@ fn passages_follow_their_points() {
 }
 
 #[test]
+fn passages_keep_rock_under_their_floor_but_bar_no_other_passage() {
+    let line = [[0.0, 40.0, 0.0, 5.0, 11.0], [90.0, 20.0, 0.0, 5.0, 11.0]];
+    let passage = |y: f64| line.iter().map(move |p| [p[0], p[1] + y, p[2], p[3], p[4]]);
+    let one = Shape::new(
+        vec![Part::Passage(Passage::new(passage(0.0).collect(), 5))],
+        Vec::new(),
+    );
+    assert!(one.kept([45.0, 24.0, 0.0]) > 2.0);
+    assert!(one.kept([45.0, 34.0, 0.0]) < 0.0);
+    assert!(one.kept([45.0, 10.0, 0.0]) < 0.0);
+    // Another passage of the same cavern right below stays open.
+    let two = Shape::new(
+        vec![
+            Part::Passage(Passage::new(passage(0.0).collect(), 5)),
+            Part::Passage(Passage::new(passage(-14.0).collect(), 5)),
+        ],
+        Vec::new(),
+    );
+    assert!(two.depth([45.0, 21.0, 0.0]) > 0.0);
+    assert!(two.kept([45.0, 21.0, 0.0]) < 0.0);
+}
+
+#[test]
 fn funnels_are_walkable_and_open_at_the_rim() {
     let f = Funnel::new([0.0, 0.0], [40.0, 70.0], 10.0, 2);
     assert!(f.radius() >= 37.5);

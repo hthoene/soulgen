@@ -109,9 +109,13 @@ Further targets, measured with the cave census (T-C1):
   country above 15 %.
 - **Volume:** cave air in the world mean 0.9–1.2× Vanilla (ore exposure follows it); a
   province between 0.4× and 2×.
-- **Discoverable:** almost everywhere on land a cave entrance (walk-in mouth, sinkhole,
-  chasm, cenote) lies within 150–300 blocks; every highlight cavern has a walkable route to
-  the surface within about 200 blocks.
+- **Whole ground, chosen mouths** (since #130, in place of the first plan's cave entrance
+  within 150–300 blocks almost everywhere, which read as holes everywhere): the land looks
+  solid. Caves open to the air on dry land about a third as often as in Vanilla on the same
+  areas and break through half as much of the ground; what opens is a mouth, a sinkhole or a
+  ravine, not a pockmark, and one lies about 60 blocks away. Every highlight cavern keeps its
+  approach from the surface, most of them walkable without a jump (a carved cave may still cut
+  one). Measured by the census's "Openings on dry land".
 - **Cave biomes:** each of the five has 0.8–1.5× its Vanilla share and forms coherent regions;
   ancient cities stay within ±20 % of Vanilla's count.
 - **Riches:** diamond ore exposed to cave air at most 0.5× Vanilla per km²; other ores at most
@@ -185,6 +189,25 @@ density follows by itself: aquifers fill the new space, structure beards keep an
 and trial chambers encased, surface rules, carvers, features and light see real caves. Shapes
 are sampled on the 4 × 8 × 4 cells: at least 8–12 blocks thick vertically, 4–6 horizontally;
 finer detail is tool B or C.
+
+**The closed ground** (`caves/ground.rs`, `[caves.ground]`). Vanilla's noise caves run on up
+to the ground, and its carved caves start at every height up to Y 180, so in SoulGen's
+stronger relief they broke through it far more often than in Vanilla (346 against 221
+openings per km² of dry land on nine areas; 96 % of them from Vanilla's caves: switched off
+alone, the noodles take away 47 %, the carved caves 36 %, the entrances 17 %; SoulGen's
+caverns and provinces about nothing). So `entrances`, `spaghetti_2d` and `noodle` close over
+an uneven cover of rock below the lowest ground around each column, but for ragged patches of
+land where the cover thins out and entrances open as natural mouths; carver rules start the
+carved caves deep instead of at any height. The patches are small, so each holds one mouth:
+large ones tear whole hillsides open. The mouths widen from 12 blocks below the hole on, so
+they lead down. SoulGen's own caverns are carved after the cover and keep their mouths, and
+with fewer holes beside them their passages are what leads in: at least 9 blocks wide and 11
+high, so none pinches shut between two samples, free of Vanilla's pillars, and on a bed of rock
+about 13 blocks thick, uneven and thinner towards its sides, that keeps the caves below from
+cutting the floor: a natural bridge where the passage crosses a cave, a ramp where it enters its
+hall. The bed gives way to other passages, shafts and water. Over all 21 areas 53 openings per
+km² are left (Vanilla 187, before 316), three quarters of them with 30 faces or more, and
+0.50 % of the ground is broken (Vanilla 0.94 %, before 1.71 %).
 
 **A'. Aquifers.** With all router fields as targets (A2), SoulGen sets the aquifer's
 floodedness, barrier and lava noises per province and per cavern: drowned galleries in flooded

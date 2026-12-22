@@ -24,6 +24,7 @@ pub mod biomes;
 mod caverns;
 pub mod character;
 mod density;
+pub mod ground;
 mod highlights;
 mod kinds;
 mod legendary;
@@ -55,6 +56,7 @@ use underground::Underground;
 use biomes::CaveBiomesOptions;
 
 pub(crate) use density::densities;
+pub use ground::GroundOptions;
 pub use materials::CaveLinings;
 pub use provinces::ProvincesOptions;
 
@@ -140,6 +142,8 @@ soulgen_config::options! {
         /// diamonds stay as rare as the ore settings make them (at most half Vanilla's by
         /// default). Ore inside the rock stays.
         pub hide_exposed_diamonds: bool = true;
+        /// The closed ground over the caves.
+        pub ground: GroundOptions = GroundOptions::default();
         /// The depth layers.
         pub layers: LayerOptions = LayerOptions::default();
         /// The provinces.

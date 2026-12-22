@@ -8,17 +8,18 @@ use std::sync::Arc;
 use soulgen_core::density::{Density, Grid, Role, Wrapped};
 use soulgen_core::scratch::{ColumnOwner, with_scratch};
 
-use super::{HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, bilinear, fill};
+use super::{COVER, HEIGHT, LATTICE, LATTICE_SHIFT, MODULATION, bilinear, fill, lowest};
 use crate::caves::character::{ENTRANCES, FILL, FLOOD, Modulation, NOODLE, ROOMS, SPAGHETTI};
+use crate::caves::ground::{CLOSED, Ground};
 use crate::model::Model;
 
 /// The wrapped functions, with the bounds of what each writes in place of the host's value:
 /// the host's noodles reach 64 outside their bands, the spaghetti stay within ±1 and an
 /// offset, rooms and fill stay within ±1.
 const WRAPPED: [(Wrapped, (f32, f32)); 5] = [
-    (Wrapped::CaveNoodle, (-1.0, 65.0)),
-    (Wrapped::CaveSpaghetti2d, (-1.5, 1.5)),
-    (Wrapped::CaveEntrances, (-1.5, 1.5)),
+    (Wrapped::CaveNoodle, (-1.0, 66.0)),
+    (Wrapped::CaveSpaghetti2d, (-1.5, 2.5)),
+    (Wrapped::CaveEntrances, (-1.6, 2.5)),
     (Wrapped::CavePillars, (-1.0, 1.0)),
     (Wrapped::AquiferFloodedness, (-1.5, 1.5)),
 ];
@@ -55,6 +56,25 @@ struct CaveDensity {
 }
 
 impl CaveDensity {
+    /// Closes the host's noise caves `out` of one grid column towards the open air and, in
+    /// mouths, opens its entrances wider: the ground's cover there and the lowest ground around
+    /// it as `cover` and `low`.
+    #[inline]
+    fn cover(&self, grid: &Grid, cover: f32, low: f32, out: &mut [f32]) {
+        let mouth = self.wrapped == Wrapped::CaveEntrances && cover < 0.0;
+        for (i, o) in (0..grid.count[1]).zip(out.iter_mut()).rev() {
+            let below = low - crate::as_f32(grid.coordinate(1, i));
+            if mouth {
+                *o -= Ground::widening(cover, below);
+            }
+            let closing = Ground::closing(cover, below);
+            if closing <= 0.0 && !mouth {
+                break;
+            }
+            *o += CLOSED * closing;
+        }
+    }
+
     /// Changes the host's values `out` of one grid column at `(x, z)` with the provinces'
     /// `modulation` there, the ground at `height`.
     #[inline]
@@ -115,8 +135,22 @@ impl Density for CaveDensity {
             return;
         }
         let mut columns = out.chunks_exact_mut(cy);
+        let closes = matches!(
+            self.wrapped,
+            Wrapped::CaveNoodle | Wrapped::CaveSpaghetti2d | Wrapped::CaveEntrances
+        ) && self
+            .model
+            .cave_character()
+            .is_some_and(|c| c.ground().closes());
+        let noodles = self
+            .model
+            .cave_character()
+            .filter(|_| self.wrapped == Wrapped::CaveNoodle)
+            .map(|c| c.ground().noodle_cover());
         with_scratch(|scratch| {
             let cache = scratch.lattice();
+            // The lowest ground around the corners of the cell at hand.
+            let mut corners = ([i32::MAX; 2], [0.0; 4]);
             for z in 0..grid.count[2] {
                 let bz = grid.coordinate(2, z);
                 for x in 0..grid.count[0] {
@@ -130,6 +164,20 @@ impl Density for CaveDensity {
                     let p = [point(0, 0), point(1, 0), point(0, 1), point(1, 1)];
                     let (dx, dz) = (bx - (i << LATTICE_SHIFT), bz - (j << LATTICE_SHIFT));
                     let at = |k: usize| bilinear(p.map(|p| p[k]), dx, dz);
+                    if closes {
+                        if corners.0 != [i, j] {
+                            let mut low = |di: i32, dj: i32| {
+                                lowest(&self.model, self.owner, cache, [i + di, j + dj])
+                            };
+                            corners = ([i, j], [low(0, 0), low(1, 0), low(0, 1), low(1, 1)]);
+                        }
+                        self.cover(
+                            grid,
+                            noodles.unwrap_or_else(|| at(COVER)),
+                            bilinear(corners.1, dx, dz),
+                            out,
+                        );
+                    }
                     let modulation: Modulation = std::array::from_fn(|k| at(MODULATION + k));
                     if modulation.iter().all(|m| *m == 0.0) {
                         continue;

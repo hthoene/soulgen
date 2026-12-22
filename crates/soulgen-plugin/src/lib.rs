@@ -30,6 +30,7 @@ impl Plugin for SoulGen {
         slots::Generator::named("soulgen")
             .densities()
             .feature_rules()
+            .carver_rules()
             .spawn()
             .register(move |world| generator::create(&dir, world))?;
         Ok(SoulGen)

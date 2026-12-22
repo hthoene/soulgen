@@ -202,26 +202,38 @@ impl Shape {
     /// The depth at `pos`: the deepest of its parts' (positive in air), [`ROCK`] outside all.
     /// Rock a part keeps standing stays rock where another part's air reaches it.
     pub(crate) fn depth(&self, pos: [f64; 3]) -> f64 {
-        if !self.bounds.contains(pos) {
-            return ROCK;
-        }
-        let (mut air, mut kept) = (ROCK, ROCK);
-        for (_, p) in self.parts.iter().filter(|(b, _)| b.contains(pos)) {
-            air = air.max(p.depth(pos));
-            kept = kept.max(p.kept(pos));
-        }
+        let (air, kept) = self.air_and_kept(pos, ROCK);
         air.min(-kept)
     }
 
     /// How deep `pos` lies inside rock a part keeps standing: the deepest, [`ROCK`] outside all.
     pub(crate) fn kept(&self, pos: [f64; 3]) -> f64 {
+        self.air_and_kept(pos, ROCK).1
+    }
+
+    /// The deepest air of its parts at `pos` and the deepest rock they keep. The bed under a
+    /// passage reaches into the halls it leads to, as a ramp or bridge, but ends where any
+    /// other part's air begins, or `beside` it (the depth in a river or lake of the cavern): it
+    /// never bars another passage, a shaft or water.
+    pub(crate) fn air_and_kept(&self, pos: [f64; 3], beside: f64) -> (f64, f64) {
         if !self.bounds.contains(pos) {
-            return ROCK;
+            return (beside, ROCK);
         }
-        self.parts
-            .iter()
-            .filter(|(b, _)| b.contains(pos))
-            .fold(ROCK, |d, (_, p)| d.max(p.kept(pos)))
+        let (mut halls, mut open) = (ROCK, beside);
+        let (mut kept, mut bed) = (ROCK, ROCK);
+        for (_, p) in self.parts.iter().filter(|(b, _)| b.contains(pos)) {
+            let air = p.depth(pos);
+            match p {
+                Part::Hall(_) => halls = halls.max(air),
+                Part::Passage(p) => {
+                    open = open.max(air);
+                    bed = bed.max(p.bed(pos));
+                }
+                _ => open = open.max(air),
+            }
+            kept = kept.max(p.kept(pos));
+        }
+        (halls.max(open), kept.max(bed.min(-open)))
     }
 
     /// The floor and ceiling of its main space at column `(x, z)`: the highest-reaching part's.

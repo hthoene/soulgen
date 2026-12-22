@@ -216,6 +216,11 @@ fn caves(
     model: &Arc<model::Model>,
     pipeline: &mut Pipeline,
 ) -> soulgen_core::Result<Option<Arc<caves::Caves>>> {
+    if let Some(character) = model.cave_character() {
+        for (carver, scale) in character.ground().carver_rules() {
+            pipeline.add_carver_rule(carver, scale);
+        }
+    }
     pipeline.add_hook(Box::new(cave_needles::CaveNeedles::new(resolver)?));
     if let Some(hook) = caves::CaveLinings::new(model, seed, resolver)? {
         pipeline.add_hook(Box::new(hook));

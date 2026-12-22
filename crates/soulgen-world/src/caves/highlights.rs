@@ -400,12 +400,13 @@ impl CavernShape for Lake {
 
     fn carve(&self, x: f64, y: f64, z: f64) -> f32 {
         let pos = [x, y, z];
-        let air = self.shape.depth(pos).max(self.basin.depth(pos));
-        crate::to_f32(-air.min(-self.shape.kept(pos)))
+        let (air, kept) = self.shape.air_and_kept(pos, self.basin.depth(pos));
+        crate::to_f32(-air.min(-kept))
     }
 
     fn fill(&self, x: f64, y: f64, z: f64) -> f32 {
-        crate::to_f32(self.shape.kept([x, y, z]))
+        let pos = [x, y, z];
+        crate::to_f32(self.shape.air_and_kept(pos, self.basin.depth(pos)).1)
     }
 
     fn span(&self, x: f64, z: f64) -> Option<(f32, f32)> {

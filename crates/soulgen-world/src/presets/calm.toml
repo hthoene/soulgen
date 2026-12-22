@@ -71,6 +71,9 @@ glaciers = 0.35
 
 # A natural, regional underground: fantasy caverns are off with [fantasy], natural highlights
 # at about half frequency, provinces at half strength.
+[caves.ground]
+mouths = 0.3
+
 [caves.highlight]
 fill = 0.4
 

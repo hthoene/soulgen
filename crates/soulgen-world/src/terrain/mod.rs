@@ -66,7 +66,10 @@ const CAVE_BIOME: usize = CAVE_LEVEL + 1;
 /// The lattice values after that: how the point's provinces change Vanilla's caves
 /// ([`crate::caves::character::Modulation`]).
 const MODULATION: usize = CAVE_BIOME + 1;
-const _: () = assert!(MODULATION + 6 <= LATTICE_FIELDS);
+/// The lattice value after those: the blocks of rock Vanilla's caves leave closed below the
+/// ground ([`crate::caves::ground`]).
+const COVER: usize = MODULATION + 6;
+const _: () = assert!(COVER < LATTICE_FIELDS);
 
 /// The lowest and highest surface the density functions report; the model stays well inside.
 const SURFACE_BOUNDS: (f32, f32) = (-128.0, 448.0);
@@ -136,19 +139,9 @@ impl ModelDensity {
         }
     }
 
-    /// The lowest ground of the lattice points within [`COVER_REACH`] of lattice point `at`.
+    /// [`lowest`] around lattice point `at`.
     fn low(&self, cache: &mut LatticeCache, at: [i32; 2]) -> f32 {
-        let mut low = f32::INFINITY;
-        for dj in -COVER_REACH..=COVER_REACH {
-            for di in -COVER_REACH..=COVER_REACH {
-                if di * di + dj * dj <= COVER_REACH * COVER_REACH + 1 {
-                    let p = [at[0] + di, at[1] + dj];
-                    let v = cache.get_or_fill(self.owner, p, |values| fill(&self.model, p, values));
-                    low = low.min(v[HEIGHT]);
-                }
-            }
-        }
-        low
+        lowest(&self.model, self.owner, cache, at)
     }
 
     /// Writes the values of one grid column whose field value is `v` to `out` (Y in order);
@@ -210,6 +203,21 @@ impl ModelDensity {
             *o = terrain_density(depth).clamp(min, max);
         }
     }
+}
+
+/// The lowest ground of the lattice points within [`COVER_REACH`] of lattice point `at`.
+fn lowest(model: &Model, owner: ColumnOwner, cache: &mut LatticeCache, at: [i32; 2]) -> f32 {
+    let mut low = f32::INFINITY;
+    for dj in -COVER_REACH..=COVER_REACH {
+        for di in -COVER_REACH..=COVER_REACH {
+            if di * di + dj * dj <= COVER_REACH * COVER_REACH + 1 {
+                let p = [at[0] + di, at[1] + dj];
+                let v = cache.get_or_fill(owner, p, |values| fill(model, p, values));
+                low = low.min(v[HEIGHT]);
+            }
+        }
+    }
+    low
 }
 
 /// How deep block `y` lies below the ground at `height` for the terrain density, with the

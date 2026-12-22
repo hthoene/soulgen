@@ -11,6 +11,18 @@ pub(crate) type Waypoint = [f64; 5];
 /// How far the passage's space is pushed around by noise, in blocks.
 const WARP: f64 = 2.5;
 
+/// The narrowest a passage gets: half its width and its height, in blocks. The host samples it
+/// every 4 blocks across and 8 up; between two samples less would pinch shut.
+const NARROWEST: (f64, f64) = (4.5, 11.0);
+
+/// How thick the rock under a passage's floor is on average, in blocks: at least one of the
+/// host's samples every 8 blocks lies well inside it.
+const BED: f64 = 13.0;
+/// How much thicker or thinner the bed gets along the passage, in blocks.
+const BED_UNEVEN: f64 = 3.0;
+/// How far the bed reaches beyond the passage's sides, in blocks.
+const BED_SIDE: f64 = 2.0;
+
 /// A passage.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Passage {
@@ -19,8 +31,12 @@ pub(crate) struct Passage {
 }
 
 impl Passage {
-    /// A passage along `points`, drawn from `seed`.
-    pub(crate) fn new(points: Vec<Waypoint>, seed: u64) -> Self {
+    /// A passage along `points`, drawn from `seed`; nowhere narrower than [`NARROWEST`].
+    pub(crate) fn new(mut points: Vec<Waypoint>, seed: u64) -> Self {
+        for p in &mut points {
+            p[3] = p[3].max(NARROWEST.0);
+            p[4] = p[4].max(NARROWEST.1);
+        }
         Self { points, seed }
     }
 
@@ -41,9 +57,11 @@ impl Passage {
             .fold(0.0, f64::max)
     }
 
-    /// A box holding its air.
+    /// A box holding its air and the bed under it.
     pub(crate) fn bounds(&self) -> Box3 {
-        Self::around(&self.points)
+        let mut b = Self::around(&self.points);
+        b.min[1] -= BED + BED_UNEVEN;
+        b
     }
 
     /// Boxes holding the air of each stretch between two points.
@@ -71,9 +89,33 @@ impl Passage {
 
     /// The depth at `pos`.
     pub(crate) fn depth(&self, pos: [f64; 3]) -> f64 {
+        let y = pos[1];
+        self.deepest(pos, |lateral, floor, half, height| {
+            let q = (lateral / half).min(1.0);
+            let ceiling = floor + height * (1.0 - q * q * q * q).sqrt();
+            (half - lateral).min(y - floor).min(ceiling - y)
+        })
+    }
+
+    /// How deep `pos` lies in the bed of rock under its floor, whose underside hangs lowest
+    /// under the middle: other caves below never cut the way.
+    pub(crate) fn bed(&self, pos: [f64; 3]) -> f64 {
+        let y = pos[1];
+        let uneven = BED_UNEVEN * noise2(sub(self.seed, 4), pos[0], pos[2], 19.0);
+        self.deepest(pos, |lateral, floor, half, _| {
+            let side = half + BED_SIDE;
+            let q = (lateral / side).min(1.0);
+            let underside = floor - (BED + uneven) * (1.0 - 0.6 * q * q);
+            (side - lateral).min(floor - y).min(y - underside)
+        })
+    }
+
+    /// The highest value of `section` at `pos` over the passage's stretches, given the distance
+    /// from their line, their floor's Y, half width and height there.
+    #[inline]
+    fn deepest(&self, pos: [f64; 3], section: impl Fn(f64, f64, f64, f64) -> f64) -> f64 {
         let x = pos[0] + WARP * noise3(sub(self.seed, 1), pos, 17.0);
         let z = pos[2] + WARP * noise3(sub(self.seed, 2), pos, 17.0);
-        let y = pos[1];
         let bump = 1.2 * noise2(sub(self.seed, 3), x, z, 7.0);
         let mut best = super::ROCK;
         for w in self.points.windows(2) {
@@ -83,11 +125,7 @@ impl Passage {
             let t = (((x - a[0]) * ex + (z - a[2]) * ez) / len2).clamp(0.0, 1.0);
             let lerp = |i: usize| a[i] + (b[i] - a[i]) * t;
             let lateral = (x - lerp(0)).hypot(z - lerp(2));
-            let (floor, half, height) = (lerp(1) + bump, lerp(3), lerp(4));
-            let q = (lateral / half).min(1.0);
-            let ceiling = floor + height * (1.0 - q * q * q * q).sqrt();
-            let d = (half - lateral).min(y - floor).min(ceiling - y);
-            best = best.max(d);
+            best = best.max(section(lateral, lerp(1) + bump, lerp(3), lerp(4)));
         }
         best
     }

@@ -45,7 +45,19 @@ struct Entry<K, V> {
 impl<K: Copy + Eq + Hash, V> Cache<K, V> {
     /// A cache keeping at most `capacity` values (at least one per shard).
     pub fn new(capacity: usize) -> Self {
-        let shards = capacity.div_ceil(ENTRIES_PER_SHARD).clamp(1, MAX_SHARDS);
+        Self::with_shards(
+            capacity,
+            capacity.div_ceil(ENTRIES_PER_SHARD).clamp(1, MAX_SHARDS),
+        )
+    }
+
+    /// A cache keeping exactly the `capacity` values used last, for few values so expensive that
+    /// none may go while another shard has room.
+    pub fn unsharded(capacity: usize) -> Self {
+        Self::with_shards(capacity, 1)
+    }
+
+    fn with_shards(capacity: usize, shards: usize) -> Self {
         let per_shard = capacity.div_ceil(shards).max(1);
         Self {
             shards: (0..shards)

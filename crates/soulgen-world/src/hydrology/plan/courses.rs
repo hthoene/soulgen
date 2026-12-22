@@ -52,12 +52,11 @@ impl Plan {
     pub(super) fn course_extent(&self) -> f64 {
         let mut extent: f64 = 0.0;
         for j in 0..to_i32(self.depth) {
-            let (_, row) = self.row(j, 0, to_i32(self.width));
-            for (i, node) in (0..).zip(row) {
+            for (i, node) in self.row(j, 0, to_i32(self.width)) {
                 if node.kind != Kind::River {
                     continue;
                 }
-                let Some(reach) = self.reach_at(i, j, *node) else {
+                let Some(reach) = self.reach_at(i, j, node) else {
                     continue;
                 };
                 let course = reach.course();
@@ -73,7 +72,7 @@ impl Plan {
     /// The reach of river `node` at lattice position `(i, j)` to its receiver.
     pub(in crate::hydrology) fn reach_at(&self, i: i32, j: i32, node: Node) -> Option<Reach> {
         let (ri, rj, below) = self.receiver_at(i, j, node)?;
-        let receiver = self.node(ri, rj)?.1;
+        let receiver = self.node(ri, rj)?;
         let (from, to) = (self.position_at(i, j), self.position_at(ri, rj));
         let chord = [to[0] - from[0], to[1] - from[1]];
         let length = (chord[0] * chord[0] + chord[1] * chord[1]).sqrt();
@@ -129,7 +128,7 @@ impl Plan {
             let Some((ri, rj, below)) = self.receiver_at(i, j, node) else {
                 continue;
             };
-            let Some((_, receiver)) = self.node(ri, rj) else {
+            let Some(receiver) = self.node(ri, rj) else {
                 continue;
             };
             let (from, to) = (self.position_at(i, j), self.position_at(ri, rj));

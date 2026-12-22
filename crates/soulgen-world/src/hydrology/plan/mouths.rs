@@ -7,7 +7,7 @@ use soulgen_core::course::Course;
 use soulgen_core::role::{Form, Land, Reach};
 use soulgen_noise::hash::{mix64, unit};
 
-use super::{Kind, Plan, Settings, Terrain};
+use super::{Kind, Plan, Settings, Terrain, to_i32_usize};
 use crate::hydrology::delta;
 
 /// Spacing of the ground samples on the way to the open sea, blocks.
@@ -111,16 +111,18 @@ impl Plan {
     /// The outlets and delta arms of the rivers that end at the sea.
     pub(super) fn open_mouths(&self, land: &dyn Land) -> Box<[Mouth]> {
         let mut mouths = Vec::new();
-        for (k, node) in self.nodes.iter().enumerate() {
+        let (width, depth) = (to_i32_usize(self.width), to_i32_usize(self.depth));
+        let nodes =
+            (0..depth).flat_map(|j| self.row(j, 0, width).map(move |(i, node)| (i, j, node)));
+        for (i, j, node) in nodes {
             let sea = self
-                .receiver(k)
-                .is_some_and(|(r, _)| self.nodes[r].kind == Kind::Sea);
+                .receiver_at(i, j, node)
+                .and_then(|(ri, rj, _)| self.node(ri, rj))
+                .is_some_and(|receiver| receiver.kind == Kind::Sea);
             if node.kind != Kind::River || !sea {
                 continue;
             }
-            let i = super::to_i32_usize(k % self.width);
-            let j = super::to_i32_usize(k / self.width);
-            let Some(reach) = self.reach_at(i, j, *node) else {
+            let Some(reach) = self.reach_at(i, j, node) else {
                 continue;
             };
             let h = mix64(reach.seed() ^ MOUTH_SALT);

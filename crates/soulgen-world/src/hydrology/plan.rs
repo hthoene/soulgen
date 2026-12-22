@@ -12,9 +12,11 @@ use soulgen_core::role::{Bounds, Lake, Land, WaterBodies};
 use soulgen_noise::hash::{at2, mix64, unit};
 
 use courses::SHIFT_UNITS;
+use packed::Marks;
 
 mod courses;
 mod mouths;
+mod packed;
 
 pub(super) use mouths::Mouth;
 
@@ -155,8 +157,8 @@ pub(super) struct Forms {
     pub(super) deltas: f32,
 }
 
-/// The drainage of one continent cell. Memory: 12 bytes per node, at most
-/// [`MAX_SIDE_NODES`]² nodes (about 1.7 MiB); a default continent has about 30 000 (360 KiB).
+/// The drainage of one continent cell. Memory: 14 bytes per river or lake node and 2 bits per
+/// lattice node, of at most [`MAX_SIDE_NODES`]².
 #[derive(Debug)]
 pub(super) struct Plan {
     /// Lattice index of node 0 along X and Z.
@@ -174,8 +176,11 @@ pub(super) struct Plan {
     pool: f32,
     valley_slope: f32,
     forms: Forms,
+    /// Which nodes `nodes` and `shifts` hold; empty while they hold every node of the lattice,
+    /// as until the plan is finished ([`Plan::pack`]).
+    marks: Box<[Marks]>,
     nodes: Box<[Node]>,
-    /// How far each river node is moved to smooth its river's course, spacings /
+    /// How far each node in `nodes` is moved to smooth its river's course, spacings /
     /// [`SHIFT_UNITS`] (empty before rivers are known).
     shifts: Box<[[i8; 2]]>,
     lakes: Box<[Lake]>,
@@ -209,6 +214,7 @@ impl Plan {
             pool: s.pool,
             valley_slope: s.valley_slope,
             forms: s.forms,
+            marks: Box::default(),
             nodes: Box::default(),
             shifts: Box::default(),
             lakes: Box::default(),
@@ -226,15 +232,17 @@ impl Plan {
         plan.lower_to_reaches(land, &incised, &mut second, &flow, s);
         plan.assemble(land, &incised, &second, (&flow, &ups), s);
         plan.place_falls();
+        plan.pack();
         plan.extent = plan.course_extent();
         plan.mouths = plan.open_mouths(land);
         Some(plan)
     }
 
-    /// Moves the first waterfall of node `k`'s reach to `at` (`0..=1`), dropping in `steps`
-    /// falls.
-    pub(super) fn settle_fall(&mut self, k: usize, at: f32, steps: u8) {
-        if let Some(node) = self.nodes.get_mut(k) {
+    /// Moves the first waterfall of the reach of the node at lattice position `(i, j)` to `at`
+    /// (`0..=1`), dropping in `steps` falls.
+    pub(super) fn settle_fall(&mut self, (i, j): (i32, i32), at: f32, steps: u8) {
+        let slot = self.index(i, j).and_then(|k| self.slot(k));
+        if let Some(node) = slot.and_then(|slot| self.nodes.get_mut(slot)) {
             node.set_fall(at, steps);
         }
     }
@@ -245,33 +253,16 @@ impl Plan {
     }
 
     /// The node at lattice position `(i, j)` of the plan, if inside.
-    pub(super) fn node(&self, i: i32, j: i32) -> Option<(usize, Node)> {
-        let k = self.index(i, j)?;
-        self.nodes.get(k).map(|n| (k, *n))
+    pub(super) fn node(&self, i: i32, j: i32) -> Option<Node> {
+        self.index(i, j).map(|k| self.node_at(k))
     }
 
-    /// The nodes of row `j` from column `i0` to `i1` (clamped to the plan), and the index of
-    /// the first.
-    pub(super) fn row(&self, j: i32, i0: i32, i1: i32) -> (usize, &[Node]) {
-        let Ok(j) = usize::try_from(j) else {
-            return (0, &[]);
-        };
-        let clamp = |i: i32| usize::try_from(i.max(0)).unwrap_or(0).min(self.width);
-        let (i0, i1) = (clamp(i0), clamp(i1.saturating_add(1)));
-        if j >= self.depth || i0 >= i1 {
-            return (0, &[]);
-        }
-        let start = j * self.width + i0;
-        (
-            start,
-            self.nodes.get(start..start + (i1 - i0)).unwrap_or(&[]),
-        )
-    }
-
-    /// Node `k`.
-    #[cfg(test)]
-    pub(super) fn node_at(&self, k: usize) -> Option<Node> {
-        self.nodes.get(k).copied()
+    /// Node `k`: a sea node where the packed plan holds none.
+    pub(super) fn node_at(&self, k: usize) -> Node {
+        self.slot(k)
+            .and_then(|slot| self.nodes.get(slot))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// How much wider rivers get at the sea, as a share of their width.
@@ -298,6 +289,7 @@ impl Plan {
     #[cfg(test)]
     pub(super) fn memory(&self) -> usize {
         size_of::<Self>()
+            + self.marks.len() * size_of::<Marks>()
             + self.nodes.len() * size_of::<Node>()
             + self.lakes.len() * size_of::<Lake>()
             + self.mouths.len() * size_of::<Mouth>()
@@ -330,7 +322,7 @@ impl Plan {
         let jz = JITTER * (2.0 * unit(mix64(h)) - 1.0);
         let [sx, sz] = self
             .index(i, j)
-            .and_then(|k| self.shifts.get(k))
+            .and_then(|k| self.shifts.get(self.slot(k)?))
             .map_or([0.0; 2], |s| s.map(|v| f64::from(v) / SHIFT_UNITS));
         [
             (f64::from(gx) + 0.5 + jx + sx) * self.spacing,
@@ -343,7 +335,7 @@ impl Plan {
     pub(super) fn receiver_at(&self, i: i32, j: i32, node: Node) -> Option<(i32, i32, f32)> {
         let &(dx, dz) = DIRS.get(usize::from(node.down))?;
         let (ri, rj) = (i + dx, j + dz);
-        let level = match self.nodes.get(self.index(ri, rj)?)? {
+        let level = match self.node(ri, rj)? {
             n if n.kind == Kind::Sea => self.sea_level,
             n => n.level,
         };
@@ -352,9 +344,8 @@ impl Plan {
 
     /// The receiver of node `k` and its water level (the sea's at sea nodes).
     pub(super) fn receiver(&self, k: usize) -> Option<(usize, f32)> {
-        let node = self.nodes.get(k)?;
-        let r = self.neighbour(k, node.down)?;
-        let level = match self.nodes.get(r)? {
+        let r = self.neighbour(k, self.node_at(k).down)?;
+        let level = match self.node_at(r) {
             n if n.kind == Kind::Sea => self.sea_level,
             n => n.level,
         };
@@ -368,13 +359,11 @@ impl Plan {
         let (i0, j0) = self.locate(area.x0 - pad, area.z0 - pad);
         let (i1, j1) = self.locate(area.x1 + pad, area.z1 + pad);
         for j in j0..=j1 + 1 {
-            let (first, row) = self.row(j, i0, i1 + 1);
-            let i0 = i32::try_from(first % self.width.max(1)).unwrap_or(0);
-            for (i, node) in (i0..).zip(row) {
+            for (i, node) in self.row(j, i0, i1 + 1) {
                 if node.kind != Kind::River {
                     continue;
                 }
-                let Some(reach) = self.reach_at(i, j, *node) else {
+                let Some(reach) = self.reach_at(i, j, node) else {
                     continue;
                 };
                 let near = reach.reach_blocks();
@@ -402,9 +391,7 @@ impl Plan {
         )]
         let n = (radius / self.spacing).ceil().clamp(0.0, 64.0) as i32 + 1;
         (j - n..=j + n).any(|nj| {
-            let (first, row) = self.row(nj, i - n, i + n);
-            let i0 = to_i32_usize(first % self.width.max(1));
-            (i0..).zip(row).any(|(ni, node)| {
+            self.row(nj, i - n, i + n).any(|(ni, node)| {
                 matches!(node.kind, Kind::River | Kind::Lake) && {
                     let [px, pz] = self.position_at(ni, nj);
                     (px - x) * (px - x) + (pz - z) * (pz - z) < radius * radius

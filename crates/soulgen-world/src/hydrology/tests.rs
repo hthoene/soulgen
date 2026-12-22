@@ -57,7 +57,7 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
     let (width, depth) = plan.size();
     let (mut rivers, mut lakes, mut top_order, mut widest) = (0, 0, 0, 0.0_f32);
     for k in 0..width * depth {
-        let node = plan.node_at(k).unwrap();
+        let node = plan.node_at(k);
         lakes += usize::from(node.kind == Kind::Lake);
         if node.kind != Kind::River {
             continue;
@@ -70,7 +70,7 @@ fn rivers_flow_downhill_into_the_sea_or_a_lake() {
             assert!(step < width * depth, "river from {k} loops");
             let (next, next_level) = plan.receiver(at).unwrap();
             assert!(next_level <= level, "river from {k} rises at {next}");
-            let kind = plan.node_at(next).unwrap().kind;
+            let kind = plan.node_at(next).kind;
             if matches!(kind, Kind::Sea | Kind::Lake) {
                 break;
             }
@@ -107,7 +107,7 @@ fn rivers_do_not_run_raised_through_lakes() {
     let plan = Plan::compute(cell, &model, &s).unwrap();
     let (width, depth) = plan.size();
     for k in 0..width * depth {
-        let node = plan.node_at(k).unwrap();
+        let node = plan.node_at(k);
         if node.kind != Kind::River {
             continue;
         }
@@ -174,7 +174,7 @@ fn lakes_near_each_other_keep_their_own_levels() {
     let (width, depth) = plan.size();
     let lakes: Vec<_> = (0..width * depth)
         .filter_map(|k| {
-            let node = plan.node_at(k)?;
+            let node = plan.node_at(k);
             (node.kind == Kind::Lake).then(|| (plan.position(k), node.level))
         })
         .collect();
@@ -237,5 +237,41 @@ fn rivers_open_into_the_sea() {
         }
         let [x, z] = reach.to;
         assert!(model.column(x, z).1 < 61.0, "no open sea at {x} {z}");
+    }
+}
+
+/// The biome searches of a new world's start ask for the plans of about 50 continents over and
+/// over, from every thread: each is computed once, also in worlds pinned with the former default
+/// of 8 cached plans.
+#[test]
+fn a_world_start_computes_each_plan_once() {
+    let model = Model::new(&Config::default(), SEED).unwrap();
+    let config = RiversConfig {
+        lattice_spacing_blocks: 256,
+        cached_plans: 8,
+        ..RiversConfig::default()
+    };
+    let drainage = Drainage::new(&config, &LakesConfig::default(), SEED, 63);
+    let cells: Vec<[i32; 2]> = (0..49).map(|n| [n % 7 - 3, n / 7 - 3]).collect();
+    let rounds: Vec<Vec<Arc<Option<Plan>>>> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..4)
+            .map(|t| {
+                let (drainage, model, cells) = (&drainage, &model, &cells);
+                s.spawn(move || {
+                    let ask = |n: usize| drainage.plan(cells[(n + 12 * t) % 49], model);
+                    let mut plans: Vec<_> = (0..49).map(ask).collect();
+                    plans.rotate_right(12 * t);
+                    plans
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for (n, cell) in cells.iter().enumerate() {
+        let again = drainage.plan(*cell, &model);
+        assert!(
+            rounds.iter().all(|plans| Arc::ptr_eq(&plans[n], &again)),
+            "the plan of {cell:?} was computed again"
+        );
     }
 }

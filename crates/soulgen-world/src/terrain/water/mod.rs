@@ -540,6 +540,7 @@ mod tests {
     use soulgen_core::block::BiomeId;
     use soulgen_core::headless::OwnedChunk;
     use soulgen_core::pos::ChunkPos;
+    use soulgen_core::role::Form;
     use soulgen_core::seed::WorldSeed;
 
     use super::*;
@@ -624,7 +625,13 @@ mod tests {
         let reach = bodies
             .reaches
             .iter()
-            .find(|r| r.order >= 2 && r.fall.is_none() && r.level[1] > 70.0 && r.width[0] > 4.0)
+            .find(|r| {
+                r.form == Form::Plain
+                    && r.order >= 2
+                    && r.fall.is_none()
+                    && r.level[1] > 70.0
+                    && r.width[0] > 4.0
+            })
             .unwrap();
         let [px, pz] = reach.point(0.5).map(|v| to_i32_f(v.floor()));
         let pos = ChunkPos {

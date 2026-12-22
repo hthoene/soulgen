@@ -46,6 +46,17 @@ impl Bounds {
         self.x0 <= other.x1 && other.x0 <= self.x1 && self.z0 <= other.z1 && other.z0 <= self.z1
     }
 
+    /// The rectangle `margin` blocks larger on every side.
+    #[must_use]
+    pub fn grown(&self, margin: f64) -> Self {
+        Self {
+            x0: self.x0 - margin,
+            z0: self.z0 - margin,
+            x1: self.x1 + margin,
+            z1: self.z1 + margin,
+        }
+    }
+
     /// Whether `(x, z)` lies inside.
     pub fn contains(&self, x: f64, z: f64) -> bool {
         (self.x0..=self.x1).contains(&x) && (self.z0..=self.z1).contains(&z)

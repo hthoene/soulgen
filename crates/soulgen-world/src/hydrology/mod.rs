@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::cache::Cache;
+use soulgen_core::course::Course;
 use soulgen_core::role::{
     Bounds, ColumnContext, Form, Hydrology, Land, Reach, WaterBodies, WaterSample,
 };
@@ -355,21 +356,39 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
         river: 0.0,
         carve: 0.0,
     };
-    if past(i, width) || past(j, depth) {
+    let outside = past(i, width) || past(j, depth);
+    // Where the last reaches of rivers run on to the open sea.
+    let mouths = plan.mouths().iter().filter(|mouth| {
+        let half = mouth.reach.reach_blocks() * 0.5;
+        mouth
+            .course
+            .bounds
+            .grown(valley(shape, half))
+            .contains(x, z)
+    });
+    if outside && mouths.clone().next().is_none() {
         return out;
     }
     let (shaped, lake) = lake_shore(plan, shape, x, z, f64::from(ground));
     if let Some(level) = lake {
         out.level = level;
     }
-    // The lowest valley floor and channel bed of the reaches nearby, and the highest bank.
-    let (mut valley_floor, mut bed, mut bank) = (shaped, f64::INFINITY, f64::NEG_INFINITY);
-    // The water of oxbow lakes and delta channels nearby: their floor and level.
-    let mut beside: Option<(f64, f32)> = None;
-    // The highest ground a delta builds out into the sea.
-    let mut built = f64::NEG_INFINITY;
+    let at = Spot {
+        x,
+        z,
+        shaped,
+        sea: plan.sea_level(),
+    };
+    let mut cuts = Cuts {
+        valley_floor: shaped,
+        bed: f64::INFINITY,
+        bank: f64::NEG_INFINITY,
+        beside: None,
+        built: f64::NEG_INFINITY,
+    };
     // Valley walls rise from the water, never below the sea: they meet the ground in reach.
     let rise = (shaped - f64::from(plan.sea_level()) - 1.0).max(0.0) / shape.valley_slope;
+    let near = |half: f64| valley(shape, half).min(3.0 * half + BANK_BLOCKS + rise);
     let widen = 1.0 + f64::from(plan.estuary());
     let sea = plan.sea_level();
     for nj in j - reach..=j + reach {
@@ -380,8 +399,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
                 continue;
             }
             let from = plan.position_at(ni, nj);
-            let half = f64::from(node.width()) * 0.5 * widen;
-            let near = valley(shape, half).min(3.0 * half + BANK_BLOCKS + rise) + longest;
+            let near = near(f64::from(node.width()) * 0.5 * widen) + longest;
             let far = if node.width() >= FORM_WIDTH {
                 near.max(FORM_BLOCKS + longest)
             } else {
@@ -394,48 +412,25 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
             let Some(reach) = plan.reach_at(ni, nj, *node) else {
                 continue;
             };
-            let water = match reach.form {
-                Form::Oxbow => oxbow(&reach, x, z, shaped),
-                Form::Delta => delta(&reach, sea, x, z, shaped),
-                Form::Plain | Form::Island | Form::Braided => None,
-            };
-            if let Some((ground, water)) = water {
-                if ground > shaped {
-                    built = built.max(ground);
-                } else {
-                    valley_floor = valley_floor.min(ground);
-                }
-                if let Some((floor, level)) = water
-                    && beside.is_none_or(|(f, _)| floor < f)
-                {
-                    beside = Some((floor, level));
-                }
-            }
-            if d2 > near * near {
-                continue;
-            }
-            let Some(cut) = reach_cut(&reach, shape, x, z, shaped) else {
-                continue;
-            };
-            out.river = out.river.max(cut.weight);
-            if cut.channel {
-                if cut.height < bed {
-                    bed = cut.height;
-                    out.level = cut.level;
-                }
-            } else {
-                // Blended only well below the land: at a valley's edge, where another ends,
-                // the ground stays continuous.
-                let below = shaped - valley_floor.min(cut.height);
-                valley_floor = smooth_min(valley_floor, cut.height, BLEND_BLOCKS.min(below));
-                // Banks hold a river above the sea on dry land; on the sea's floor they would
-                // dam its mouth off from the sea.
-                if cut.bank && cut.level >= sea + MOUTH_BLOCKS && shaped > f64::from(sea) {
-                    bank = bank.max(f64::from(cut.level) + 1.0);
-                }
+            cuts.add_form(&reach, at);
+            if d2 <= near * near {
+                cuts.add(&reach, &reach.course(), shape, at, &mut out);
             }
         }
     }
+    for mouth in mouths {
+        let half = mouth.reach.reach_blocks() * 0.5;
+        if mouth.course.bounds.grown(near(half)).contains(x, z) {
+            cuts.add(&mouth.reach, &mouth.course, shape, at, &mut out);
+        }
+    }
+    let Cuts {
+        valley_floor,
+        bed,
+        bank,
+        beside,
+        built,
+    } = cuts;
     // Channels and banks hold the water even where the land lies lower, except in a lake.
     // Near the sea's level, the sea holds the water: channels only deepen the ground there.
     let at_sea = bed.is_finite() && out.level < sea + MOUTH_BLOCKS;
@@ -444,8 +439,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
         (false, true) => bed,
         (false, false) => valley_floor.max(bank),
     };
-    // Deltas build land out into the sea; oxbow lakes and delta channels lie beside the
-    // rivers, below their banks.
+    // Deltas build land out into the sea; oxbow lakes lie beside the rivers, below their banks.
     if !bed.is_finite() && !bank.is_finite() && lake.is_none() {
         height = height.max(built);
         if let Some((floor, level)) = beside {
@@ -455,6 +449,84 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     }
     out.carve = ground - crate::to_f32(height);
     out
+}
+
+/// A column the reaches near it carve: its ground as lakes shaped it, and the sea's level.
+#[derive(Debug, Clone, Copy)]
+struct Spot {
+    x: f64,
+    z: f64,
+    shaped: f64,
+    sea: f32,
+}
+
+/// What the reaches near a column carve there.
+struct Cuts {
+    /// The lowest valley floor and channel bed, and the highest bank.
+    valley_floor: f64,
+    bed: f64,
+    bank: f64,
+    /// The water of oxbow lakes: their floor and level.
+    beside: Option<(f64, f32)>,
+    /// The highest ground a delta builds out into the sea.
+    built: f64,
+}
+
+impl Cuts {
+    /// Adds the land and water the form of `reach` shapes beside its valley at the column `at`.
+    fn add_form(&mut self, reach: &Reach, at: Spot) {
+        let Spot { x, z, shaped, sea } = at;
+        match reach.form {
+            Form::Oxbow => {
+                if let Some((ground, water)) = oxbow(reach, x, z, shaped) {
+                    self.valley_floor = self.valley_floor.min(ground);
+                    if let Some((floor, level)) = water
+                        && self.beside.is_none_or(|(f, _)| floor < f)
+                    {
+                        self.beside = Some((floor, level));
+                    }
+                }
+            }
+            Form::Delta => match delta(reach, sea, x, z, shaped) {
+                Some(ground) if ground > shaped => self.built = self.built.max(ground),
+                Some(ground) => self.valley_floor = self.valley_floor.min(ground),
+                None => {}
+            },
+            Form::Plain | Form::Island | Form::Braided => {}
+        }
+    }
+
+    /// Adds what `reach` along `course` carves at the column `at`; `out` gets its
+    /// weight and, in its channel, its level.
+    fn add(
+        &mut self,
+        reach: &Reach,
+        course: &Course,
+        shape: &Shape,
+        at: Spot,
+        out: &mut WaterSample,
+    ) {
+        let Some(cut) = reach_cut(reach, course, shape, [at.x, at.z], at.shaped) else {
+            return;
+        };
+        out.river = out.river.max(cut.weight);
+        if cut.channel {
+            if cut.height < self.bed {
+                self.bed = cut.height;
+                out.level = cut.level;
+            }
+            return;
+        }
+        // Blended only well below the land: at a valley's edge, where another ends, the ground
+        // stays continuous.
+        let below = at.shaped - self.valley_floor.min(cut.height);
+        self.valley_floor = smooth_min(self.valley_floor, cut.height, BLEND_BLOCKS.min(below));
+        // Banks hold a river above the sea on dry land; on the sea's floor they would dam its
+        // mouth off from the sea.
+        if cut.bank && cut.level >= at.sea + MOUTH_BLOCKS && at.shaped > f64::from(at.sea) {
+            self.bank = self.bank.max(f64::from(cut.level) + 1.0);
+        }
+    }
 }
 
 /// Moves each waterfall of `plan` upstream to where the land beside its river, as the rivers
@@ -592,16 +664,9 @@ fn oxbow(reach: &Reach, x: f64, z: f64, ground: f64) -> Option<(f64, Option<(f64
 }
 
 /// The land of delta `reach` at `(x, z)` with `ground` (the sea at `sea`): levelled just above
-/// the sea in a fan from the reach out into the shallow sea, with channels branching through
-/// it whose floors lie below the sea. `None` outside the fan; else the ground and, in a channel, its
-/// floor and the sea's level.
-fn delta(
-    reach: &Reach,
-    sea: f32,
-    x: f64,
-    z: f64,
-    ground: f64,
-) -> Option<(f64, Option<(f64, f32)>)> {
+/// the sea in a fan from the reach out into the shallow sea, through which its arms and its outlet
+/// ([`plan::Mouth`]) run; `None` outside the fan.
+fn delta(reach: &Reach, sea: f32, x: f64, z: f64, ground: f64) -> Option<f64> {
     let (dx, dz) = (reach.to[0] - reach.from[0], reach.to[1] - reach.from[1]);
     let length = (dx * dx + dz * dz).sqrt();
     if length <= 0.0 {
@@ -631,31 +696,7 @@ fn delta(
     // Low land is levelled just above the sea, and the shallow sea before it filled up to there:
     // the delta grows out into the sea, not where it is deep.
     let shelf = smoothstep(sea64 - 14.0, sea64 - 4.0, ground);
-    let ground = ground + (sea64 + 1.0 - ground) * w * shelf.max(f64::from(ground > sea64 + 1.0));
-    // Distributaries fan out from the apex, each wandering.
-    // An odd number of channels: the middle one continues the river.
-    let channels = 3 + 2 * (seed % 2);
-    let mut water = None;
-    if u > 0.15 * extent {
-        let wide = (0.45 * half).max(2.0) * (1.0 - 0.4 * u / extent);
-        for k in 0..channels {
-            let h = soulgen_noise::hash::mix64(seed ^ k);
-            #[expect(clippy::cast_precision_loss, reason = "a handful of channels")]
-            let share = k as f64 / (channels - 1) as f64;
-            let jitter = 0.15 * (soulgen_noise::hash::unit(h) - 0.5);
-            let angle = DELTA_SPREAD * 0.85 * (2.0 * share - 1.0 + jitter);
-            let phase =
-                soulgen_noise::hash::unit(soulgen_noise::hash::mix64(h)) * std::f64::consts::TAU;
-            let line =
-                u * angle.tan() + 0.1 * u * (0.6 * (u / 18.0 + phase).sin() + 0.4 * wander(h, u));
-            let s = (v - line).abs() / wide;
-            if s < 1.0 && w > 0.5 {
-                let floor = sea64 - 1.0 - 2.0 * (1.0 - s * s);
-                water = Some(water.map_or(floor, |f: f64| f.min(floor)));
-            }
-        }
-    }
-    Some((ground, water.map(|floor| (floor, sea))))
+    Some(ground + (sea64 + 1.0 - ground) * w * shelf.max(f64::from(ground > sea64 + 1.0)))
 }
 
 /// A wandering value along `u` (blocks) drawn from `seed`, about `-1..=1`: two waves of
@@ -778,11 +819,16 @@ struct Cut {
     weight: f32,
 }
 
-/// The cut of `reach` at `(x, z)` with `ground`, `None` beyond its valley.
-fn reach_cut(reach: &Reach, shape: &Shape, x: f64, z: f64, ground: f64) -> Option<Cut> {
+/// The cut of `reach` along `course` at `(x, z)` with `ground`, `None` beyond its valley.
+fn reach_cut(
+    reach: &Reach,
+    course: &Course,
+    shape: &Shape,
+    [x, z]: [f64; 2],
+    ground: f64,
+) -> Option<Cut> {
     let widest = valley(shape, reach.reach_blocks() * 0.5);
-    let course = reach.course();
-    let c = reach.channel(&course, x, z, widest)?;
+    let c = reach.channel(course, x, z, widest)?;
     let (half, distance) = (c.half_width, c.distance);
     let valley = valley(shape, half);
     if distance >= valley && c.bed.is_none() {

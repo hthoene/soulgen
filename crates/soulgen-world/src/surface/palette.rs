@@ -62,6 +62,7 @@ pub(super) struct Blocks {
     /// dirt, coarse dirt, podzol.
     soil: [BlockId; 4],
     pub(super) grass: BlockId,
+    pub(super) dirt: BlockId,
     pub(super) coarse_dirt: BlockId,
     pub(super) podzol: BlockId,
     pub(super) rooted_dirt: BlockId,
@@ -93,7 +94,7 @@ impl Blocks {
                 .collect()
         };
         let (coarse_dirt, podzol) = (block("minecraft:coarse_dirt")?, block("minecraft:podzol")?);
-        let grass = block("minecraft:grass_block")?;
+        let (grass, dirt) = (block("minecraft:grass_block")?, block("minecraft:dirt")?);
         let mut terracotta = [BlockId(0); TERRACOTTA.len()];
         for (id, name) in terracotta.iter_mut().zip(TERRACOTTA) {
             *id = block(name)?;
@@ -101,8 +102,9 @@ impl Blocks {
         Ok(Self {
             air: block("minecraft:air")?,
             water: block("minecraft:water")?,
-            soil: [grass, block("minecraft:dirt")?, coarse_dirt, podzol],
+            soil: [grass, dirt, coarse_dirt, podzol],
             grass,
+            dirt,
             coarse_dirt,
             podzol,
             rooted_dirt: block("minecraft:rooted_dirt")?,

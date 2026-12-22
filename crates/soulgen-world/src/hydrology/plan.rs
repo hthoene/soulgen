@@ -14,6 +14,9 @@ use soulgen_noise::hash::{at2, mix64, unit};
 use courses::SHIFT_UNITS;
 
 mod courses;
+mod mouths;
+
+pub(super) use mouths::Mouth;
 
 /// The most nodes along each side of a plan: larger continents get a coarser lattice.
 const MAX_SIDE_NODES: f64 = 384.0;
@@ -176,6 +179,8 @@ pub(super) struct Plan {
     /// [`SHIFT_UNITS`] (empty before rivers are known).
     shifts: Box<[[i8; 2]]>,
     lakes: Box<[Lake]>,
+    /// The reaches taking rivers on to the open sea.
+    mouths: Box<[Mouth]>,
     /// See [`Plan::extent`].
     extent: f64,
 }
@@ -207,6 +212,7 @@ impl Plan {
             nodes: Box::default(),
             shifts: Box::default(),
             lakes: Box::default(),
+            mouths: Box::default(),
             extent: 0.0,
         };
         let terrain = plan.sample(cell, land, s);
@@ -221,6 +227,7 @@ impl Plan {
         plan.assemble(land, &incised, &second, (&flow, &ups), s);
         plan.place_falls();
         plan.extent = plan.course_extent();
+        plan.mouths = plan.open_mouths(land);
         Some(plan)
     }
 
@@ -277,6 +284,11 @@ impl Plan {
         self.extent
     }
 
+    /// The outlets and delta arms taking rivers on to the open sea.
+    pub(super) fn mouths(&self) -> &[Mouth] {
+        &self.mouths
+    }
+
     /// The sea's level.
     pub(super) fn sea_level(&self) -> f32 {
         self.sea_level
@@ -288,6 +300,7 @@ impl Plan {
         size_of::<Self>()
             + self.nodes.len() * size_of::<Node>()
             + self.lakes.len() * size_of::<Lake>()
+            + self.mouths.len() * size_of::<Mouth>()
             + self.shifts.len() * size_of::<[i8; 2]>()
     }
 
@@ -364,15 +377,16 @@ impl Plan {
                 let Some(reach) = self.reach_at(i, j, *node) else {
                     continue;
                 };
-                let b = reach.course().bounds;
                 let near = reach.reach_blocks();
-                if b.x0 - near <= area.x1
-                    && area.x0 <= b.x1 + near
-                    && b.z0 - near <= area.z1
-                    && area.z0 <= b.z1 + near
-                {
+                if reach.course().bounds.grown(near).overlaps(&area) {
                     out.reaches.push(reach);
                 }
+            }
+        }
+        for mouth in &self.mouths {
+            let near = mouth.reach.reach_blocks();
+            if mouth.course.bounds.grown(near).overlaps(&area) {
+                out.reaches.push(mouth.reach);
             }
         }
         out.lakes
@@ -431,6 +445,7 @@ impl Plan {
             land: vec![false; n],
             rain: vec![0.0; n],
         };
+        let mut hollow = vec![false; n];
         let node_km2 = crate::to_f32(self.spacing * self.spacing * 1e-6);
         let nodes = terrain
             .ground
@@ -444,15 +459,17 @@ impl Plan {
             }
             let [x, z] = self.position(k);
             let (at, height) = land.column(x, z);
-            if at.continent.cell != cell || height <= s.sea_level {
+            if at.continent.cell != cell {
                 continue;
             }
             *ground = height;
-            *is_land = true;
+            hollow[k] = height <= s.sea_level;
+            *is_land = !hollow[k];
             // Dry land gets a third of the average rain, wet land 1.7 times.
             let wet = f32::midpoint(at.climate.humidity.clamp(-1.0, 1.0), 1.0);
             *rain = node_km2 * (0.3 + 1.4 * wet);
         }
+        self.drain_hollows(&mut terrain, &hollow, s);
         terrain
     }
 

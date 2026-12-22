@@ -740,8 +740,10 @@ impl Plan {
             for &c in flood.order.iter().rev() {
                 let node = &mut self.nodes[c];
                 match node.kind {
-                    Kind::River => node.level = node.level.min(cap[c]).max(s.sea_level),
-                    Kind::Lake => node.level = node.level.min(cap[c]),
+                    // The sea's water would rise over a river or lake lying lower.
+                    Kind::River | Kind::Lake => {
+                        node.level = node.level.min(cap[c]).max(s.sea_level);
+                    }
                     Kind::Land | Kind::Sea => continue,
                 }
                 let level = node.level;

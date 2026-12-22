@@ -79,6 +79,10 @@ const PERCH_BLOCKS: f64 = 2.0;
 /// Spacing of the samples along a reach where the land beside it is checked, blocks.
 const PERCH_STEP_BLOCKS: f64 = 3.0;
 
+/// The fewest plans kept, whatever [`RiversConfig::cached_plans`] says: worlds pinned with the
+/// former default of 8 would compute every plan of their start dozens of times.
+const MIN_PLANS: usize = 64;
+
 soulgen_config::options! {
     /// Rivers and lakes: where rivers begin, how wide and deep they grow, how deep their valleys
     /// cut into the land, and which depressions hold lakes. Every river flows downhill into the
@@ -149,9 +153,9 @@ soulgen_config::options! {
         /// The deepest cut that opens a depression, in blocks: deeper ones stay lakes however
         /// small they are.
         pub max_breach_blocks: f64 = 24.0, 0.0..=120.0;
-        /// Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for a
-        /// default continent).
-        pub cached_plans: u32 = 8, 1..=64;
+        /// Drainage plans of continents kept in memory, about 25 KiB each. At least 64 are kept: a
+        /// new world's start asks for about 50, and plans thrown away are computed again.
+        pub cached_plans: u32 = 64, 1..=1024;
     }
 }
 
@@ -270,7 +274,9 @@ impl Drainage {
                     },
                 ),
             },
-            plans: Cache::new(usize::try_from(config.cached_plans).unwrap_or(8)),
+            plans: Cache::unsharded(
+                usize::try_from(config.cached_plans).map_or(MIN_PLANS, |n| n.max(MIN_PLANS)),
+            ),
             basins: Basins::new(lakes, seed, sea_level),
         }
     }
@@ -392,9 +398,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
     let widen = 1.0 + f64::from(plan.estuary());
     let sea = plan.sea_level();
     for nj in j - reach..=j + reach {
-        let (first, row) = plan.row(nj, i - reach, i + reach);
-        let i0 = i32::try_from(first % width.max(1)).unwrap_or(0);
-        for (ni, node) in (i0..).zip(row) {
+        for (ni, node) in plan.row(nj, i - reach, i + reach) {
             if node.kind != Kind::River {
                 continue;
             }
@@ -409,7 +413,7 @@ fn column(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f32) -> WaterSampl
             if d2 > far * far {
                 continue;
             }
-            let Some(reach) = plan.reach_at(ni, nj, *node) else {
+            let Some(reach) = plan.reach_at(ni, nj, node) else {
                 continue;
             };
             cuts.add_form(&reach, at);
@@ -536,24 +540,23 @@ impl Cuts {
 /// the land drops. A terraced cascade whose upper steps would still run raised drops in fewer
 /// falls.
 fn settle_falls(plan: &mut Plan, shape: &Shape, land: &dyn Land) {
-    let (width, depth) = plan.size();
+    let (_, depth) = plan.size();
     let mut settled = Vec::new();
     for j in (0..).take(depth) {
-        let (first, row) = plan.row(j, 0, i32::MAX);
-        for (i, node) in (0..).zip(row) {
+        for (i, node) in plan.row(j, 0, i32::MAX) {
             if node.kind != Kind::River || node.fall().is_none() {
                 continue;
             }
-            let Some(reach) = plan.reach_at(i, j, *node) else {
+            let Some(reach) = plan.reach_at(i, j, node) else {
                 continue;
             };
             if let Some((at, steps)) = settled_fall(plan, shape, land, &reach) {
-                settled.push((first + usize::try_from(i).unwrap_or(width), at, steps));
+                settled.push(((i, j), at, steps));
             }
         }
     }
-    for (k, at, steps) in settled {
-        plan.settle_fall(k, at, steps);
+    for (node, at, steps) in settled {
+        plan.settle_fall(node, at, steps);
     }
 }
 
@@ -717,8 +720,8 @@ fn wander(seed: u64, u: f64) -> f64 {
 fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, Option<f32>) {
     let (i, j) = plan.locate(x, z);
     let lake_near = (j - 1..=j + 2).any(|nj| {
-        let (_, row) = plan.row(nj, i - 1, i + 2);
-        row.iter().any(|n| n.kind == Kind::Lake)
+        plan.row(nj, i - 1, i + 2)
+            .any(|(_, n)| n.kind == Kind::Lake)
     });
     if !lake_near {
         return (ground, None);
@@ -729,10 +732,10 @@ fn lake_shore(plan: &Plan, shape: &Shape, x: f64, z: f64, ground: f64) -> (f64, 
     let (mut count, mut total) = (0, 0.0);
     for nj in j - 1..=j + 2 {
         for ni in i - 1..=i + 2 {
-            let Some((k, node)) = plan.node(ni, nj) else {
+            let Some(node) = plan.node(ni, nj) else {
                 continue;
             };
-            let [nx, nz] = plan.position(k);
+            let [nx, nz] = plan.position_at(ni, nj);
             let d2 = ((nx - x) * (nx - x) + (nz - z) * (nz - z)) / (radius * radius);
             if d2 >= 1.0 {
                 continue;

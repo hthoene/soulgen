@@ -198,8 +198,11 @@ flowchart TB
   into their walls, so valleys have no creases or sharp edges.
 - **Biomes**: the climate module lowers the ridges input along rivers, so Vanilla's table
   chooses `river` / `frozen_river` there.
-- **Cost**: a default continent plan has about 30k lattice nodes (12 bytes each, about
-  360 KiB) and takes 30–50 ms, computed once by the first thread that needs it.
+- **Cost**: a default continent plan has about 30k lattice nodes and takes about 0.2 s, computed
+  once by the first thread that needs it. The finished plan keeps only its river and lake nodes
+  (about 25 KiB), so the cache holds the plans of the about 50 continents a new world's start
+  asks for: the server looks for the biomes of 128 strongholds up to 24 000 blocks away, on
+  every thread at once.
 - **Queries**: `WorldModel::water_bodies` lists the river reaches and lakes of an area, for
   tools and for siting structures and paths beside the water.
 
@@ -266,7 +269,7 @@ the numbers are targets to verify, not results):
 | Item | Budget |
 |---|---|
 | Heap per world, steady state | ≤ 32 MiB in total |
-| Continent plan cache | ≤ 8 plans, ≤ 1 MiB each |
+| Continent plan cache | 64 plans, about 25 KiB each |
 | Region tile cache (river curves, lakes, paths; 256×256 blocks) | ≤ 128 tiles, ≤ 96 KiB each |
 | Scratch per generation thread | ≤ 512 KiB, allocated once |
 | Allocation proportional to world size | none |

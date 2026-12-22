@@ -741,10 +741,10 @@ Type `f64`, default `24.0`, range `0.0..=120.0`.
 
 ### `rivers.cached_plans`
 
-Drainage plans of continents kept in memory, each up to about 1 MiB (360 KiB for a
-default continent).
+Drainage plans of continents kept in memory, about 25 KiB each. At least 64 are kept: a
+new world's start asks for about 50, and plans thrown away are computed again.
 
-Type `u32`, default `8`, range `1..=64`.
+Type `u32`, default `64`, range `1..=1024`.
 
 ## `[lakes]`
 

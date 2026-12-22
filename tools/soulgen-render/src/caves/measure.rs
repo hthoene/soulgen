@@ -43,6 +43,15 @@ pub(crate) struct Tile {
     pub(crate) water: u64,
     /// Air of openness room or hall.
     pub(crate) rooms: u64,
+    /// Columns of dry land, and those whose ground a cave breaks through ([`super::openings`]).
+    pub(crate) land: u64,
+    pub(crate) broken: u64,
+    /// Openings of caves on dry land, and the big ones.
+    pub(crate) openings: u64,
+    pub(crate) big_openings: u64,
+    /// Blocks close below dry ground, and the cave air among them.
+    pub(crate) near: u64,
+    pub(crate) near_air: u64,
 }
 
 impl Tile {
@@ -94,6 +103,8 @@ pub(crate) struct Census {
     pub(crate) lavas: Vec<Body>,
     /// Every 128-block tile with underground.
     pub(crate) tiles: Vec<Tile>,
+    /// Where caves open to the air on dry land.
+    pub(crate) openings: Vec<super::openings::Opening>,
     /// Air, water and lava below ground but open to the sky ([`super::enclose`]): not cave
     /// space.
     pub(crate) open_sky: u64,
@@ -459,6 +470,7 @@ pub(crate) fn volume(g: &mut Grid, threads: usize) -> (Census, Vec<(usize, usize
     };
     let tall = openness(g, threads);
     volumes(g, &mut c);
+    c.openings = super::openings::measure(g, &mut c.tiles);
     (c, tall)
 }
 

@@ -5,6 +5,7 @@
 mod enclose;
 mod grid;
 mod measure;
+mod openings;
 mod report;
 mod set;
 mod slice;

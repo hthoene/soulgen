@@ -72,7 +72,10 @@ USAGE:
       measures (scripts/cave-census.sh generates them), as DIR/caves-set.md: cave air, water
       and both per area, per cave province (each 128-block tile by the province at its centre
       in SoulGen's model of level seed S, default soulgen) and as the world's mean weighted
-      by each province's land share, plus the tiles' spread of room and hall air.
+      by each province's land share, plus the tiles' spread of room and hall air and the
+      openings of caves on dry land (per km², broken ground, cave air near the ground; each
+      opening's place in DIR/openings-WORLD.csv). --set FILE: the areas of a file of
+      NAME X Z lines instead.
   soulgen-render fields  [--seed N] [--config FILE] [--area X0,Z0,X1,Z1 | --center X,Z --size W[,D]]
                          [--scale N] [--only MAPS] [--from X,Z --to X,Z [--zoom N]]
                          [--vanilla DIR] [--out DIR]

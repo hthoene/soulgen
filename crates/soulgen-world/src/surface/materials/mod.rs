@@ -25,16 +25,16 @@ use soulgen_noise::Lobes;
 use soulgen_noise::gradient::gradient2;
 use soulgen_noise::hash::{self, PRIME_Y, lattice, mix64};
 
+use self::basalt::BASALT_WARM;
 use self::blocks::Blocks;
 use super::palette::Rock;
 use super::{
-    ALPINE_BLOCKS, COLD, CONTINENTALNESS, Column, SCULPTED_BLOCKS, SIDE, TEMPERATURE, floor,
-    patches, to_i32,
+    ALPINE_BLOCKS, COLD, Column, SCULPTED_BLOCKS, SIDE, TEMPERATURE, floor, patches, to_i32,
 };
-use crate::continents::coast_blocks;
 use crate::terrain::{self, HEIGHT};
 use crate::wonders::{Wonder, Wonders};
 
+mod basalt;
 mod blocks;
 
 soulgen_config::options! {
@@ -117,33 +117,6 @@ const BULGE_BLOCKS: f64 = 3.0;
 const CREVASSES: (f64, f64) = (11.0, 0.05);
 /// Size of the patches of blue ice in a tongue's core, blocks.
 const BLUE_ICE_BLOCKS: f64 = 7.0;
-
-/// Above this temperature coasts get no basalt columns.
-const BASALT_WARM: f32 = 0.2;
-/// How far inland basalt columns reach from the coast, blocks.
-const BASALT_REACH: f64 = 28.0;
-/// How high above the sea the columns of a coast stand at most, blocks.
-const BASALT_HEIGHT: i32 = 24;
-/// The deepest water basalt stepping stones rise from, blocks.
-const BASALT_DEPTH: i32 = 3;
-/// Size of the stretches of coast with and without basalt, blocks.
-const BASALT_BLOCKS: f64 = 220.0;
-/// Width of a hexagonal basalt column across its flats, blocks.
-const HEX_BLOCKS: f64 = 3.0;
-/// Size of the clusters of basalt stepping stones, blocks.
-const STONE_BLOCKS: f64 = 18.0;
-/// How far the outlines of the clusters of stepping stones are warped, blocks.
-const STONE_WARP: f64 = 8.0;
-/// Cluster noise above which stepping stones rise, at the heart of a basalt coast and where it
-/// fades (so the stones thin out there).
-const STONE_THRESHOLD: (f64, f64) = (0.1, 0.35);
-/// How much each hexagonal column's own height varies, in cluster noise.
-const STONE_JITTER: f64 = 0.16;
-/// Blocks a stepping stone rises per unit of cluster noise above the threshold; the lowest stay
-/// a block under the water.
-const STONE_RISE: f64 = 9.0;
-/// The most blocks a stepping stone stands above the water.
-const STONE_HEIGHT: i32 = 3;
 
 /// How far the edge of a region (of strata, glaciers, basalt) fades, in noise above its
 /// threshold.
@@ -413,25 +386,7 @@ impl Materials {
             self.bulge(chunk, c, water, g);
             return true;
         }
-        let b = if water < self.sea_level && water - c.top <= BASALT_DEPTH {
-            self.basalt_coast(c)
-        } else {
-            0.0
-        };
-        if b <= 0.0 {
-            return false;
-        }
-        self.cover(chunk, c, c.top, 2, |_| self.blocks.basalt);
-        if let Some(target) = self.stepping_stone(c.x, c.z, water, b) {
-            let h = self.cell(c);
-            for y in c.top + 1..=target {
-                let here = chunk.get(c.lx, y, c.lz);
-                if here == Some(self.blocks.water) || here == Some(self.blocks.air) {
-                    chunk.set(c.lx, y, c.lz, self.column_top(h, y == target));
-                }
-            }
-        }
-        true
+        self.basalt_under_water(chunk, c, water)
     }
 
     /// How the bare rock of a steep column with climate `rock` is layered, `None` for its
@@ -766,97 +721,6 @@ impl Materials {
         }
     }
 
-    /// How much dry column `c` lies on a basalt coast, `0..=1`: fading inland.
-    fn basalt_coast(&self, c: &Column) -> f64 {
-        if self.basalt > 1.0 || c.top - self.sea_level > BASALT_HEIGHT {
-            return 0.0;
-        }
-        let inland = coast_blocks(f64::from(c.fields[CONTINENTALNESS]));
-        if inland > BASALT_REACH {
-            return 0.0;
-        }
-        self.basalt_coast_stretch(c)
-            .min(1.0 - inland / BASALT_REACH)
-    }
-
-    /// How much column `c` lies in a stretch of basalt coast, `0..=1`, fading at its ends.
-    fn basalt_coast_stretch(&self, c: &Column) -> f64 {
-        if self.basalt > 1.0 || c.fields[TEMPERATURE] >= BASALT_WARM {
-            return 0.0;
-        }
-        let [broad, detail, ..] = self.seeds.basalt;
-        let n = Self::region(&[broad, detail], c.x, c.z, BASALT_BLOCKS);
-        ((n - self.basalt) / EDGE).clamp(0.0, 1.0)
-    }
-
-    /// Basalt columns on dry column `c`, `b` into a basalt coast: each hexagonal column its own
-    /// height near the sea, tuff and moss where they fade inland.
-    fn dry_basalt(&self, chunk: &mut ChunkData<'_>, c: &Column, b: f64) {
-        let h = self.cell(c);
-        let blocks = &self.blocks;
-        if b < 0.35 {
-            let fringe = if h & 0x100 == 0 {
-                blocks.moss
-            } else {
-                blocks.tuff
-            };
-            self.cover(chunk, c, c.top, 1, |_| fringe);
-            return;
-        }
-        let rise = if b > 0.6 {
-            i32::try_from(h % 3).unwrap_or(0)
-        } else {
-            0
-        };
-        self.cover(chunk, c, c.top, WONDER_DEPTH, |d| {
-            self.column_top(h, d == 0 && rise == 0)
-        });
-        for y in c.top + 1..=c.top + rise {
-            if chunk.get(c.lx, y, c.lz) != Some(blocks.air) {
-                break;
-            }
-            chunk.set(c.lx, y, c.lz, self.column_top(h, y == c.top + rise));
-        }
-    }
-
-    /// The top of the basalt stepping stone at block `(x, z)` in shallow water up to `water`,
-    /// `b` into a basalt coast; `None` where the water stays open. The stones gather
-    /// in clusters with warped, ragged outlines that thin out where the coast fades: just under
-    /// or flush with the water at their edges, each hexagonal column its own height, the cores
-    /// standing up to [`STONE_HEIGHT`] blocks out of the water.
-    fn stepping_stone(&self, x: i32, z: i32, water: i32, b: f64) -> Option<i32> {
-        let [_, _, cells, stones] = self.seeds.basalt;
-        let (x0, z0) = (f64::from(x) / STONE_BLOCKS, f64::from(z) / STONE_BLOCKS);
-        let warp = STONE_WARP / STONE_BLOCKS;
-        let (x0, z0) = (
-            x0 + warp * gradient2(mix64(stones ^ 1), x0 * 2.0, z0 * 2.0),
-            z0 + warp * gradient2(mix64(stones ^ 2), x0 * 2.0, z0 * 2.0),
-        );
-        let cluster = patches::BROAD * gradient2(stones, x0, z0)
-            + (1.0 - patches::BROAD)
-                * gradient2(mix64(stones), x0 * patches::DETAIL, z0 * patches::DETAIL);
-        let (q, r) = hex(x, z);
-        let jitter = hash::unit(mix64(hash::at2(cells, q, r))) - 0.5;
-        let threshold = STONE_THRESHOLD.1 + (STONE_THRESHOLD.0 - STONE_THRESHOLD.1) * b;
-        let above = cluster + jitter * STONE_JITTER - threshold;
-        (above > 0.0).then(|| water + floor(above * STONE_RISE).min(STONE_HEIGHT + 1) - 1)
-    }
-
-    /// The block of a basalt column with hash `h`: smooth basalt on top of some.
-    fn column_top(&self, h: u64, top: bool) -> BlockId {
-        if top && h & 0x30 == 0 {
-            self.blocks.smooth_basalt
-        } else {
-            self.blocks.basalt
-        }
-    }
-
-    /// The hash of the hexagonal basalt column holding column `c`.
-    fn cell(&self, c: &Column) -> u64 {
-        let (q, r) = hex(c.x, c.z);
-        hash::at2(self.seeds.basalt[2], q, r)
-    }
-
     /// A random value of column `c` for `salt`, `0..1`.
     fn dither(&self, c: &Column, salt: u64) -> f64 {
         hash::unit(hash::at2(self.seeds.strata[0] ^ salt, c.x, c.z))
@@ -899,81 +763,4 @@ fn distance(w: &Wonder, c: &Column) -> f64 {
 fn outline(w: &Wonder, c: &Column) -> f64 {
     let lobes = Lobes::new(w.seed ^ 0x0071_17e5, 2, 5);
     0.5 + 0.5 * lobes.towards(f64::from(c.x - w.x), f64::from(c.z - w.z))
-}
-
-/// The axial coordinates of the cell of a hexagonal grid ([`HEX_BLOCKS`] across its flats)
-/// holding block `(x, z)`.
-fn hex(x: i32, z: i32) -> (i32, i32) {
-    let size = HEX_BLOCKS / 3.0_f64.sqrt();
-    let (x, z) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
-    let q = (3.0_f64.sqrt() / 3.0 * x - z / 3.0) / size;
-    let r = (2.0 / 3.0 * z) / size;
-    let s = -q - r;
-    let round = |v: f64| floor(v + 0.5);
-    let (mut rq, mut rr, rs) = (round(q), round(r), round(s));
-    let (dq, dr, ds) = (
-        (f64::from(rq) - q).abs(),
-        (f64::from(rr) - r).abs(),
-        (f64::from(rs) - s).abs(),
-    );
-    if dq > dr && dq > ds {
-        rq = -rr - rs;
-    } else if dr > ds {
-        rr = -rq - rs;
-    }
-    (rq, rr)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex_cells_are_about_three_blocks_across() {
-        let mut cells = Vec::new();
-        for z in 0..30 {
-            for x in 0..30 {
-                cells.push(hex(x, z));
-            }
-        }
-        cells.sort_unstable();
-        cells.dedup();
-        // 900 blocks over cells of about 7.8 blocks (a hexagon 3 across its flats).
-        assert!((100..130).contains(&cells.len()), "{}", cells.len());
-    }
-
-    #[test]
-    fn stepping_stones_vary_in_height_and_leave_open_water() {
-        let names = soulgen_core::headless::Names::default();
-        let materials = Materials::new(
-            MaterialsConfig::default(),
-            1.0,
-            WorldSeed::new(7),
-            &names,
-            None,
-            63,
-        )
-        .unwrap()
-        .unwrap();
-        // Tops at the heart of a basalt coast in water up to 62: open water, a block under the
-        // water, flush, 1, 2 and 3 blocks above it.
-        let mut tops = [0_u32; 6];
-        for z in 0..256 {
-            for x in 0..256 {
-                let top = materials
-                    .stepping_stone(x, z, 62, 1.0)
-                    .map_or(-2, |t| t - 62);
-                tops[usize::try_from(top + 2).unwrap()] += 1;
-            }
-        }
-        let stones: u32 = tops[1..].iter().sum();
-        assert!(
-            (0.2..0.6).contains(&(f64::from(stones) / 65536.0)),
-            "{tops:?}"
-        );
-        assert!(tops[1..].iter().all(|&n| n > 0), "{tops:?}");
-        assert!(tops[1..].iter().all(|&n| n * 2 < stones), "{tops:?}");
-        // A few stand tall.
-        assert!(tops[5] * 8 < stones, "{tops:?}");
-    }
 }

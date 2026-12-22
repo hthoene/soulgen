@@ -102,6 +102,7 @@ fn resolve(registry: &Registry, plot: &Plot, area: Area) -> Vec<ChunkIds> {
             })
             .collect();
         out.push(ChunkIds {
+            full: true,
             pos: (pos.x, pos.z),
             sections: Some((0, sections)),
         });

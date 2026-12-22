@@ -48,6 +48,13 @@ const EDGE_BLOCKS: f64 = 6.0;
 const FALL_MARGIN_BLOCKS: f64 = 4.0;
 /// Air the hook clears above a river's water in its channel, blocks.
 const HEADROOM_BLOCKS: i32 = 2;
+/// How far above that air, or above its bank, it clears the terrain, blocks: beside steep
+/// banks the terrain's lattice reaches over a narrow channel, and its top layers would lie
+/// across the river as a row of blocks, or stand beside it as a trench. Thicker rock is a
+/// mountain the river runs through.
+const ROOF_BLOCKS: i32 = 10;
+/// The open air above such layers, blocks: less is a cave inside the rock.
+const OPEN_BLOCKS: i32 = 4;
 /// How far below a waterfall the hook clears the air up to the water above it, blocks along
 /// the river, on average: past the slope the terrain's lattice makes of the fall (a lattice
 /// cell's diagonal), so the water falls freely into its pool.
@@ -104,12 +111,15 @@ struct Column {
     bed: Option<i32>,
     /// Y of the highest block cleared to air above the water.
     clear: i32,
+    /// Y above which the terrain of a bank beside a channel is cut down to its slope, if so.
+    slope: Option<i32>,
 }
 
 const NONE: Column = Column {
     top: DRY,
     bed: None,
     clear: DRY,
+    slope: None,
 };
 
 impl WaterHook {
@@ -198,8 +208,7 @@ impl WaterHook {
                 let level = lakes[cell(i)][cell(j)];
                 Column {
                     top: water_top(level),
-                    bed: None,
-                    clear: DRY,
+                    ..NONE
                 }
             });
             if o.top < self.sea_level - 1 {
@@ -245,6 +254,9 @@ impl WaterHook {
     fn place(&self, chunk: &mut ChunkData<'_>, x: usize, z: usize, column: Column) -> bool {
         let is_air = |chunk: &ChunkData<'_>, y: i32| chunk.get(x, y, z) == Some(self.air);
         let top = column.top;
+        if let Some(slope) = column.slope {
+            self.open(chunk, x, z, slope + 1);
+        }
         let mut y = match column.bed {
             Some(bed) if bed <= top => {
                 for y in top + 1..=column.clear {
@@ -255,6 +267,7 @@ impl WaterHook {
                         chunk.set(x, y, z, self.air);
                     }
                 }
+                self.open(chunk, x, z, column.clear + 1);
                 for y in bed..=top {
                     chunk.set(x, y, z, self.water);
                 }
@@ -272,6 +285,18 @@ impl WaterHook {
             chunk.set(x, y, z, self.stone);
         }
         true
+    }
+
+    /// Clears the terrain of column `(x, z)` of the chunk from `from` up to the open air, if that
+    /// lies within [`ROOF_BLOCKS`].
+    fn open(&self, chunk: &mut ChunkData<'_>, x: usize, z: usize, from: i32) {
+        let is_air = |y: i32| chunk.get(x, y, z) == Some(self.air);
+        let top = (from..from + ROOF_BLOCKS)
+            .find(|&y| is_air(y))
+            .filter(|&y| (y..y + OPEN_BLOCKS).all(is_air));
+        for y in from..top.unwrap_or(from) {
+            chunk.set(x, y, z, self.air);
+        }
     }
 
     /// Raises the dry columns of the chunk near water to a bank: level with the water's surface
@@ -452,10 +477,14 @@ fn river(courses: &[(Reach, Course)], x: i32, z: i32) -> Option<Column> {
         }
         let top = water_top(c.level);
         let bed = c.bed.map(|b| to_i32_f(b.ceil()));
+        // Beside the channel the bank rises about a block with each block away, raggedly.
+        let beside = to_i32_f((c.distance - c.half_width).max(0.0));
+        let ragged = i32::from(at2(BANK_SALT, x, z).is_multiple_of(4));
         let channel = Column {
             top,
             bed,
             clear: top + HEADROOM_BLOCKS,
+            slope: (bed.is_none() && !c.pool).then_some(top + 1 + beside + ragged),
         };
         let column = if !c.pool {
             channel
@@ -615,8 +644,8 @@ mod tests {
             })
     }
 
-    /// The middle of a river's channel above the sea fills with water up to its level, the
-    /// same way every time.
+    /// The middle of a river's channel above the sea fills with water up to its level, open to
+    /// the sky though the terrain reaches over it, the same way every time.
     #[test]
     fn rivers_fill_their_channels_to_their_level() {
         let model = Arc::new(Model::new(&Config::default(), WorldSeed::new(7)).unwrap());
@@ -638,17 +667,27 @@ mod tests {
             x: px >> 4,
             z: pz >> 4,
         };
-        let mut chunk = terrain(&hook, pos);
-        hook.run(&mut chunk.data());
         let (lx, lz) = (
             usize::try_from(px & 15).unwrap(),
             usize::try_from(pz & 15).unwrap(),
         );
         let top = water_top(reach.level_at(0.5));
+        // Layers of the banks' terrain that reach over the channel.
+        let roofed = || {
+            let mut chunk = terrain(&hook, pos);
+            for y in top + HEADROOM_BLOCKS..top + HEADROOM_BLOCKS + 3 {
+                chunk.data().set(lx, y, lz, BlockId(STONE));
+            }
+            chunk
+        };
+        let mut chunk = roofed();
+        hook.run(&mut chunk.data());
         let data = chunk.data();
         assert_eq!(data.get(lx, top, lz), Some(BlockId(WATER)));
-        assert_eq!(data.get(lx, top + 1, lz), Some(BlockId(AIR)));
-        let mut again = terrain(&hook, pos);
+        for y in top + 1..top + 12 {
+            assert_eq!(data.get(lx, y, lz), Some(BlockId(AIR)), "roofed at {y}");
+        }
+        let mut again = roofed();
         hook.run(&mut again.data());
         assert_eq!(chunk.blocks, again.blocks);
     }

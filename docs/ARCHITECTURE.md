@@ -178,7 +178,10 @@ flowchart TB
 - **Water**: the noise hook cuts each channel to its bed along the exact course (the terrain's
   4-block lattice only hints at narrow streams), fills it to the river's level, fills lakes and
   channel edges where the terrain lies below the water, and marks water above a step in the
-  level for post-processing (S3), so rapids and waterfalls flow when the chunk is full.
+  level for post-processing (S3), so rapids and waterfalls flow when the chunk is full. The bed
+  lies at least a block below the water's whole-block surface everywhere, also right below a step
+  and in a braided river's main thread, so no river breaks up into ponds; `soulgen-render rivers`
+  checks that in a generated world (closed steps and dry gaps per km).
 - **Lakes**: depressions the flood fills that are large and deep enough (smaller ones are cut
   open and drain as rivers); their level is the outlet's height, lowered to the land sampled
   along their shore, and their shoreline follows the terrain. River levels are likewise kept

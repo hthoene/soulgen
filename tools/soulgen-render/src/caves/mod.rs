@@ -12,6 +12,8 @@ mod slice;
 mod spill;
 mod walk;
 
+pub(crate) use set::level_seed;
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

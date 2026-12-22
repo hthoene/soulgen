@@ -163,8 +163,9 @@ const OVERWORLD: Dimension = Dimension {
     ],
 };
 
-/// Every dimension SoulGen generates.
-pub(crate) const DIMENSIONS: &[Dimension] = &[OVERWORLD];
+/// Every dimension SoulGen generates: a `static`, as worlds are matched by their dimension's
+/// address.
+pub(crate) static DIMENSIONS: &[Dimension] = &[OVERWORLD];
 
 /// The dimension with key `key`.
 pub(crate) fn find(key: &str) -> Option<&'static Dimension> {

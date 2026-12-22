@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
@@ -20,8 +20,8 @@ soulgen-world = { path = "crates/soulgen-world" }
 
 # External crates. Every new one needs a reason here and passes `cargo deny check`.
 # The Soulshale plugin SDK: only `soulgen-plugin` depends on it (docs/ARCHITECTURE.md). From
-# Soulshale's `dev` until a Soulshale release has the plugin API.
-soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", branch = "dev" }
+# the Soulshale release SoulGen needs at least (`soulshale.slots` 1.13, since 0.1.0-beta.36).
+soulshale-plugin = { git = "https://github.com/hthoene/soulshale.git", tag = "v0.1.0-beta.36+mc26.4.1" }
 # Configuration files (TOML) into typed structs, and pinned configurations written back.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }

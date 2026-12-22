@@ -1,8 +1,9 @@
 # The package description Soulshale reads before it loads the library.
 id = "soulgen"
 name = "SoulGen"
-version = "0.1.0"
-# Plugin API version the plugin needs.
+version = "0.2.0"
+# Plugin API version the plugin needs. It also needs Soulshale 0.1.0-beta.36 or newer
+# (`soulshale.slots` 1.13): older servers refuse to load it, naming the missing interface.
 api = "1.0"
 library = "soulgen_plugin"
 description = "Overworld terrain generator: big landscapes, rivers, lakes and rare fantasy highlights."

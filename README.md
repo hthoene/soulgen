@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-in%20development-e2ac3f" alt="Status: in development">
+  <a href="https://github.com/hthoene/soulgen/releases"><img src="https://img.shields.io/github/v/release/hthoene/soulgen?sort=semver&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.99-dea584?logo=rust" alt="Rust 1.99"></a>
 </p>
@@ -73,13 +73,12 @@
 
 ## Installation
 
-SoulGen is a native [Soulshale](https://github.com/hthoene/soulshale) plugin. Download
-`soulgen-<version>.soul` from the [releases](https://github.com/hthoene/soulgen/releases): one
-package for Linux, Windows and macOS. Each release names the Soulshale version it needs; an older
-server refuses to load the plugin.
+SoulGen makes **new** worlds. A world that already exists keeps the generator it was made with.
 
-1. Put `soulgen-<version>.soul` into the server's `plugins/` folder.
-2. Choose SoulGen as the generator of a world in `soulshale.toml`:
+1. Download `soulgen-<version>.soul` from the [releases](https://github.com/hthoene/soulgen/releases). One file works on
+   Linux, Windows and macOS. The release says which Soulshale version it needs.
+2. Put it into the `plugins/` folder of your server.
+3. Add this to `soulshale.toml`:
 
    ```toml
    [worlds."minecraft:overworld".generation]
@@ -87,8 +86,9 @@ server refuses to load the plugin.
    # generator = "plugin:soulgen:calm"  # the calmer, realistic look
    ```
 
-3. Start the server with a new world. The generator only matters when a world is created; an
-   existing world keeps the generator it was made with.
+4. Start the server without an old world. If you have one, move its folder away first and keep it safe.
+
+**It works when** `/plugins` lists SoulGen, and you see its landscape around you.
 
 ### Recommended
 

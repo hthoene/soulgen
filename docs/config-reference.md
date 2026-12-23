@@ -3677,9 +3677,9 @@ Type `bool`, default `true`.
 
 ## `[spawn]`
 
-The spawn: where players of a new world first appear. SoulGen picks dry, fairly flat
-land out of rivers near 0, 0; the server then puts the spawn on a block of that area a
-player can stand on.
+The spawn: where players of a new world first appear. SoulGen picks dry, fairly
+flat, open land out of rivers near 0, 0; the server then puts the spawn on a block of
+that area a player can stand on.
 
 ### `spawn.max_distance_blocks`
 

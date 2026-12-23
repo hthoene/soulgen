@@ -143,6 +143,42 @@ impl Trees {
         hash::unit(mix64(hash::at2(self.seed, gx, gz) ^ 0x5157))
     }
 
+    /// The hash of cell `(gx, gz)`, the point its tree would stand at and whether it is a giant
+    /// site; `None` next to a giant site.
+    fn point(&self, gx: i32, gz: i32) -> Option<(u64, [i32; 2], bool)> {
+        let giant = self.giant_site(gx, gz);
+        if !giant && self.near_giant(gx, gz) {
+            return None;
+        }
+        let h = hash::at2(self.seed, gx, gz);
+        let at = [gx * CELL + jitter(h), gz * CELL + jitter(h >> 8)];
+        Some((h, at, giant))
+    }
+
+    /// Where trees would stand within `reach` blocks of `(x, z)` if all the ground there were
+    /// fitting soil in the first of `biomes` over caves in the others, before any chunk exists.
+    pub(super) fn planned(
+        &self,
+        (x, z): (i32, i32),
+        reach: i32,
+        biomes: [u32; 3],
+    ) -> impl Iterator<Item = [i32; 2]> + '_ {
+        let cells = move |v: i32| (v - reach).div_euclid(CELL)..=(v + reach).div_euclid(CELL);
+        cells(z)
+            .flat_map(move |gz| cells(x).map(move |gx| (gx, gz)))
+            .filter_map(move |(gx, gz)| {
+                let (h, [tx, tz], _) = self.point(gx, gz)?;
+                if (tx - x).abs() > reach || (tz - z).abs() > reach {
+                    return None;
+                }
+                let look = self.variety.look((gx, gz), (tx, tz), biomes[0], h);
+                if look.cleared && !look.lone {
+                    return None;
+                }
+                self.choose(h, biomes, &look).map(|_| [tx, tz])
+            })
+    }
+
     /// The tree of cell `(gx, gz)`, with its species, if one grows there.
     fn tree(
         &self,
@@ -151,13 +187,7 @@ impl Trees {
         gx: i32,
         gz: i32,
     ) -> Option<(Tree, &dyn TreeSpecies)> {
-        let giant = self.giant_site(gx, gz);
-        if !giant && self.near_giant(gx, gz) {
-            return None;
-        }
-        let h = hash::at2(self.seed, gx, gz);
-        let x = gx * CELL + jitter(h);
-        let z = gz * CELL + jitter(h >> 8);
+        let (h, [x, z], giant) = self.point(gx, gz)?;
         if canvas.cleared(x, z, CLEARING_MARGIN) {
             return None;
         }
@@ -290,37 +320,42 @@ impl Trees {
     }
 }
 
-impl Hook for Trees {
+/// The populate hook of a world's trees.
+#[derive(Debug)]
+pub(super) struct TreesHook(pub(super) Arc<Trees>);
+
+impl Hook for TreesHook {
     fn step(&self) -> Step {
         Step::Populate
     }
 
     fn run(&self, chunk: &mut ChunkData<'_>) {
+        let trees = &*self.0;
         let (cx, cz) = (chunk.pos.x, chunk.pos.z);
         let mut discs = [Disc::default(); MAX_CLEARINGS];
-        let n = self.clearings.as_ref().map_or(0, |c| {
+        let n = trees.clearings.as_ref().map_or(0, |c| {
             let (x0, z0) = (cx * 16 - 16, cz * 16 - 16);
             c.discs([x0, z0, x0 + 47, z0 + 47], &mut discs)
         });
-        let lanes = self
+        let lanes = trees
             .paths
             .as_ref()
-            .and_then(|p| p.lanes(&Canvas::new(chunk, &self.kinds), self.model.as_deref()));
+            .and_then(|p| p.lanes(&Canvas::new(chunk, &trees.kinds), trees.model.as_deref()));
         let mut canvas =
-            Canvas::new(chunk, &self.kinds).with_clearings(discs.get(..n).unwrap_or(&[]));
+            Canvas::new(chunk, &trees.kinds).with_clearings(discs.get(..n).unwrap_or(&[]));
         if let Some(lanes) = &lanes {
             canvas = canvas.with_lanes(lanes);
         }
         for j in 0..CELLS {
             for i in 0..CELLS {
                 let cell = (cx * CELLS + i, cz * CELLS + j);
-                if let Some((tree, species)) = self.tree(&canvas, lanes.as_ref(), cell.0, cell.1) {
+                if let Some((tree, species)) = trees.tree(&canvas, lanes.as_ref(), cell.0, cell.1) {
                     canvas.grow_clear(|c| species.grow(&tree, c));
                 }
             }
         }
-        self.variety.grow(&mut canvas, cx, cz);
-        if let (Some(paths), Some(lanes)) = (&self.paths, &lanes) {
+        trees.variety.grow(&mut canvas, cx, cz);
+        if let (Some(paths), Some(lanes)) = (&trees.paths, &lanes) {
             paths.grow(&mut canvas, lanes, cx, cz);
         }
     }

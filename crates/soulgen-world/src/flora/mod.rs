@@ -39,6 +39,7 @@ use soulgen_core::hook::Hook;
 use soulgen_core::seed::WorldSeed;
 use soulgen_core::tree::{Clearings, Spot, TreeSpecies};
 
+use crate::climate::LOWLANDS;
 use blocks::{Decor, Wood};
 pub(crate) use patches::PatchPlants;
 pub use paths::{PathsOptions, TreadBlock};
@@ -268,7 +269,8 @@ pub const VANILLA_BAMBOO: [&str; 2] = ["minecraft:bamboo", "minecraft:bamboo_lig
 /// The leaves of autumn trees, by colour.
 const AUTUMN_LEAVES: [&str; 3] = ["yellow_poplar", "orange_poplar", "red_poplar"];
 
-/// The trees of a world as a populate hook, `None` if they are switched off. Trees keep clear
+/// The trees of a world as a populate hook and what is known of them before they grow, `None`
+/// if they are switched off. Trees keep clear
 /// of `clearings`, the sites of rock features; fallen trunks stand up on the building ground of
 /// structures in `model`.
 pub fn build(
@@ -277,7 +279,7 @@ pub fn build(
     resolver: &dyn Resolver,
     clearings: Option<Arc<dyn Clearings>>,
     model: Option<Arc<dyn WorldModel>>,
-) -> soulgen_core::Result<Option<Box<dyn Hook>>> {
+) -> soulgen_core::Result<Option<(Box<dyn Hook>, Woods)>> {
     if !config.enabled {
         return Ok(None);
     }
@@ -324,15 +326,63 @@ pub fn build(
     if let Some(paths) = &mut paths {
         paths.add_kinds(&mut kinds);
     }
-    let place = place::Trees::new(
+    let trees = Arc::new(place::Trees::new(
         kinds,
         members,
         seed.derive("trees"),
         (config.giants, config.max_slope),
         (clearings, model),
         (variety, paths),
-    );
-    Ok(Some(Box::new(place)))
+    ));
+    let woods = Woods::new(trees.clone(), resolver)?;
+    Ok(Some((Box::new(place::TreesHook(trees)), woods)))
+}
+
+/// The trees of a world before any chunk exists: where they will stand in lowlands.
+#[derive(Debug)]
+pub struct Woods {
+    trees: Arc<place::Trees>,
+    /// The ids of the biomes of [`LOWLANDS`].
+    lowlands: [BiomeId; LOWLANDS.len()],
+    lush_caves: BiomeId,
+}
+
+impl Woods {
+    fn new(trees: Arc<place::Trees>, resolver: &dyn Resolver) -> soulgen_core::Result<Self> {
+        let mut lowlands = [BiomeId(0); LOWLANDS.len()];
+        for (id, name) in lowlands.iter_mut().zip(LOWLANDS) {
+            *id = resolver.biome(name)?;
+        }
+        Ok(Self {
+            trees,
+            lowlands,
+            lush_caves: resolver.biome("minecraft:lush_caves")?,
+        })
+    }
+
+    /// Where trees will stand within `reach` blocks of `(x, z)` in the biome `lowland` (an
+    /// index into [`LOWLANDS`]). Steep ground, rocks and water may keep some from growing.
+    pub(crate) fn trees_near(
+        &self,
+        lowland: usize,
+        at: (i32, i32),
+        reach: i32,
+    ) -> impl Iterator<Item = [i32; 2]> + '_ {
+        let biome = self.lowlands.get(lowland).map(|id| id.0);
+        biome
+            .into_iter()
+            .flat_map(move |b| self.trees.planned(at, reach, [b; 3]))
+    }
+
+    /// Whether a tree may stand within `reach` blocks of `at` in the biome `lowland`, counting
+    /// those that grow only over lush caves, which nobody knows of beforehand.
+    pub(crate) fn may_stand_near(&self, lowland: usize, at: (i32, i32), reach: i32) -> bool {
+        let lush = self.lush_caves.0;
+        self.lowlands.get(lowland).is_some_and(|b| {
+            let mut trees = self.trees.planned(at, reach, [b.0, lush, lush]);
+            trees.next().is_some()
+        })
+    }
 }
 
 /// The resolved densities of a species: `(biome, trees per chunk)`.

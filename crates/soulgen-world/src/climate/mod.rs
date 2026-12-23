@@ -28,6 +28,7 @@
 //! neighbouring biome there (a flower forest in a forest, a meadow in a taiga).
 
 mod glades;
+mod lowland;
 
 use soulgen_config::{Problems, Section};
 use soulgen_core::field::ClimateSample;
@@ -38,6 +39,7 @@ use soulgen_noise::{Fractal, FractalParams, Warp};
 
 use crate::continents::interpolate;
 pub(crate) use glades::Glades;
+pub(crate) use lowland::{LOWLANDS, OPEN, lowland};
 
 /// Temperature levels by share of the world (cumulative share → input): below `-0.8` (ice
 /// caves under frozen seas), frozen, cold, temperate, warm and hot.

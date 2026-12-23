@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(hook) = hook {
             natural.add_hook(hook);
         }
-        if let Some(hook) =
+        if let Some((hook, _)) =
             soulgen_world::flora::build(&config, seed, &bare.names, clearings, Some(model.clone()))?
         {
             natural.add_hook(hook);

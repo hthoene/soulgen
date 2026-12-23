@@ -54,13 +54,13 @@ const RING: [(f64, f64); 4] = [
 const CACHE_CAPACITY: usize = 512;
 
 /// Borders between Vanilla's temperature levels T0 (frozen) to T4 (hot).
-const TEMPERATURE_LEVELS: [f32; 4] = [-0.45, -0.15, 0.2, 0.55];
+pub(super) const TEMPERATURE_LEVELS: [f32; 4] = [-0.45, -0.15, 0.2, 0.55];
 /// Borders between Vanilla's humidity levels H0 (driest) to H4 (wettest).
-const HUMIDITY_LEVELS: [f32; 4] = [-0.35, -0.1, 0.1, 0.3];
+pub(super) const HUMIDITY_LEVELS: [f32; 4] = [-0.35, -0.1, 0.1, 0.3];
 /// Borders of Vanilla's continentalness zones: the sea and the shore, near, mid and far inland.
-const CONTINENTALNESS_LEVELS: [f32; 3] = [SHORE[0], SHORE[1], 0.3];
+pub(super) const CONTINENTALNESS_LEVELS: [f32; 3] = [SHORE[0], SHORE[1], 0.3];
 /// Borders between Vanilla's erosion levels E0 to E6.
-const EROSION_LEVELS: [f32; 6] = [-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55];
+pub(super) const EROSION_LEVELS: [f32; 6] = [-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55];
 /// Borders between the levels of the ridges input's magnitude: low, mid, high and peaks.
 const RIDGES_LEVELS: [f32; 3] = [0.2666, 0.4, 0.5666];
 /// The humidity a glade sets for each level: its middle, and below lush caves (`0.7`) for H4.
@@ -104,7 +104,7 @@ fn host(at: &ColumnContext) -> Host {
 }
 
 /// The level of `v` between `borders` (rising): how many of them it lies above.
-fn level(v: f32, borders: &[f32]) -> usize {
+pub(super) fn level(v: f32, borders: &[f32]) -> usize {
     borders.iter().filter(|b| v > **b).count()
 }
 

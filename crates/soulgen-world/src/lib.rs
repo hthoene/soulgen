@@ -118,27 +118,14 @@ pub fn build(
         (Some(a), Some(b)) => Some(Arc::new(Joined([a, b])) as Arc<dyn Clearings>),
         (a, b) => a.or(b),
     };
-    let trees = config
-        .section::<flora::TreesConfig>()
-        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
-    if let Some(hook) = flora::build(&trees, seed, resolver, clearings, Some(model.clone()))? {
-        pipeline.add_hook(hook);
-        if !trees.vanilla {
-            for feature in flora::VANILLA_TREES {
-                pipeline.add_feature_rule(feature, 0.0);
-            }
-        }
-        if trees.thickets.enabled {
-            for feature in flora::VANILLA_BAMBOO {
-                pipeline.add_feature_rule(feature, 0.0);
-            }
-        }
-    }
-    if trees.enabled
-        && let Some(hook) = flora::giants::build(wonders.as_ref(), resolver, model.clone())?
-    {
-        pipeline.add_hook(hook);
-    }
+    let woods = trees(
+        config,
+        seed,
+        resolver,
+        clearings,
+        (&model, wonders.as_ref()),
+        &mut pipeline,
+    )?;
     if let Some(hook) = crystals::build(wonders.as_ref(), resolver, model.clone())? {
         pipeline.add_hook(hook);
     }
@@ -154,9 +141,47 @@ pub fn build(
     let plan = caves.as_ref().map(|c| c.plan());
     tuning::add_feature_rules(config, seed, &model, plan, &mut pipeline)?;
     pipeline.set_spawn(Box::new(spawn::ModelSpawn::new(
-        model, spawn, wonders, caves,
+        model, spawn, wonders, caves, woods,
     )));
     Ok(pipeline)
+}
+
+/// Adds `config`'s trees, which keep off `clearings`, and the giant trees among the wonders to
+/// `pipeline` and switches off Vanilla's; what is known of the trees before they grow.
+fn trees(
+    config: &Config,
+    seed: WorldSeed,
+    resolver: &dyn Resolver,
+    clearings: Option<Arc<dyn Clearings>>,
+    (model, wonders): (&Arc<model::Model>, Option<&Arc<wonders::Wonders>>),
+    pipeline: &mut Pipeline,
+) -> soulgen_core::Result<Option<flora::Woods>> {
+    let trees = config
+        .section::<flora::TreesConfig>()
+        .map_err(|e| soulgen_core::Error::Config(e.to_string()))?;
+    let mut woods = None;
+    if let Some((hook, planned)) =
+        flora::build(&trees, seed, resolver, clearings, Some(model.clone()))?
+    {
+        pipeline.add_hook(hook);
+        woods = Some(planned);
+        if !trees.vanilla {
+            for feature in flora::VANILLA_TREES {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
+        if trees.thickets.enabled {
+            for feature in flora::VANILLA_BAMBOO {
+                pipeline.add_feature_rule(feature, 0.0);
+            }
+        }
+    }
+    if trees.enabled
+        && let Some(hook) = flora::giants::build(wonders, resolver, model.clone())?
+    {
+        pipeline.add_hook(hook);
+    }
+    Ok(woods)
 }
 
 /// The world model of `config` and `seed` with the sculpts of its wonders, and the wonders on

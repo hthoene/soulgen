@@ -70,7 +70,7 @@ fn pipeline(plot: &Plot, config: &NatureConfig, landform: &'static str, trees: b
     if trees {
         let trees = TreesConfig::default();
         let hook = crate::flora::build(&trees, SEED, &plot.names, clearings, None).unwrap();
-        pipeline.add_hook(hook.unwrap());
+        pipeline.add_hook(hook.unwrap().0);
     }
     pipeline
 }

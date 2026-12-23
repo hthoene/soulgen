@@ -293,9 +293,21 @@ fn spawn(args: &Args) -> Result<(), Error> {
     let caves = plan
         .any()
         .then(|| soulgen_world::caves::Caves::on(std::sync::Arc::new(plan), model.clone()));
-    let Some([x, y, z]) =
-        soulgen_world::spawn::find(model.as_ref(), &rules, wonders, caves.as_ref())
-    else {
+    let woods = soulgen_world::flora::build(
+        &config(args)?.section()?,
+        soulgen_core::seed::WorldSeed::new(seed),
+        &soulgen_core::headless::Names::default(),
+        None,
+        None,
+    )?
+    .map(|(_, woods)| woods);
+    let Some([x, y, z]) = soulgen_world::spawn::find(
+        model.as_ref(),
+        &rules,
+        wonders,
+        caves.as_ref(),
+        woods.as_ref(),
+    ) else {
         println!("seed {seed}: no fitting land within the search; the server searches around 0, 0");
         return Ok(());
     };

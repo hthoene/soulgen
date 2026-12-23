@@ -296,14 +296,14 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "soulgen-anvil"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "soulgen-config"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_path_to_error",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "soulgen-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "rustc-hash",
  "soulgen-noise",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "soulgen-coverage"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fastnbt",
  "flate2",
@@ -334,11 +334,11 @@ dependencies = [
 
 [[package]]
 name = "soulgen-noise"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "soulgen-plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "soulgen-config",
  "soulgen-core",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "soulgen-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "png",
  "rustc-hash",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "soulgen-world"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "soulgen-config",
@@ -371,18 +371,18 @@ dependencies = [
 
 [[package]]
 name = "soulshale-abi"
-version = "0.1.0-beta.36"
-source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.36%2Bmc26.4.1#f904556d085647f86f3bb1dbb3856ea5908ca675"
+version = "0.1.0-beta.37"
+source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.37%2Bmc26.4.1#00a313a416aa18d40f03d2a37bdf4c0bc885a3bd"
 
 [[package]]
 name = "soulshale-keys"
 version = "1.0.0"
-source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.36%2Bmc26.4.1#f904556d085647f86f3bb1dbb3856ea5908ca675"
+source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.37%2Bmc26.4.1#00a313a416aa18d40f03d2a37bdf4c0bc885a3bd"
 
 [[package]]
 name = "soulshale-plugin"
 version = "1.0.1"
-source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.36%2Bmc26.4.1#f904556d085647f86f3bb1dbb3856ea5908ca675"
+source = "git+https://github.com/hthoene/soulshale.git?tag=v0.1.0-beta.37%2Bmc26.4.1#00a313a416aa18d40f03d2a37bdf4c0bc885a3bd"
 dependencies = [
  "soulshale-abi",
  "soulshale-keys",

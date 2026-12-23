@@ -129,7 +129,7 @@ cargo build --release -p soulgen-plugin   # the plugin: target/release/libsoulge
 scripts/check.sh                          # formatting, clippy and tests
 ```
 
-SoulGen needs Soulshale 0.1.0-beta.36 or newer (plugin API `soulshale.slots` 1.13) and builds
+SoulGen needs Soulshale 0.1.0-beta.37 or newer (plugin API `soulshale.slots` 1.14) and builds
 against that release.
 `scripts/build-soulshale.sh` builds a matching Soulshale server together with the plugin.
 

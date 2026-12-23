@@ -58,6 +58,9 @@ static WORLDS: Mutex<Vec<(String, String, Weak<World>)>> = Mutex::new(Vec::new()
 struct World {
     dimension: &'static Dimension,
     pipeline: Pipeline,
+    /// The effective configuration as text: all the pipeline depends on besides SoulGen's code
+    /// and what the server passes. Soulshale keeps the stronghold positions for it.
+    settings: String,
 }
 
 /// SoulGen's generator for one world.
@@ -96,6 +99,7 @@ pub(crate) fn create(dir: &Path, world: &GenWorldView<'_>) -> Result<Box<dyn Chu
     let shared = Arc::new(World {
         dimension,
         pipeline,
+        settings: config.to_toml(),
     });
     let mut worlds = WORLDS.lock().unwrap_or_else(PoisonError::into_inner);
     worlds.retain(|(name, dim, w)| {
@@ -180,6 +184,10 @@ pub(crate) fn create_density(
         }
     };
     let mut density = Density::new(function, min, max);
+    // Empty only if the configuration could not be written as text: then nothing is kept.
+    if !shared.settings.is_empty() {
+        density = density.keyed(&shared.settings);
+    }
     if let Source::Role { role, .. } = input.source
         && role.wraps()
     {
